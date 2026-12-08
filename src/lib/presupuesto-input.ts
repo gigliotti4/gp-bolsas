@@ -1,0 +1,101 @@
+import { z } from "zod";
+import { calcularItem, precioVenta } from "./pricing/engine";
+import {
+  CONDICIONES,
+  PricingError,
+  type Condicion,
+  type ItemEntrada,
+  type ResultadoItem,
+  type Tarifas,
+} from "./pricing/types";
+
+/**
+ * Validacion y calculo de un presupuesto completo. Lo usa el servidor al
+ * guardar (siempre recalcula) y el editor en el navegador para el precio en vivo.
+ */
+
+const entradaSchema = z.object({
+  unidadVenta: z.enum(["Unid", "Kg"]),
+  ancho: z.number({ error: "Ingresá el ancho." }).positive("El ancho debe ser mayor a 0.").max(300, "El ancho máximo es 300 cm."),
+  largo: z.number({ error: "Ingresá el largo." }).positive("El largo debe ser mayor a 0.").max(1000, "El largo máximo es 1000 cm."),
+  fuelle: z.number().min(0).max(100).optional(),
+  micrones: z.number({ error: "Ingresá los micrones." }).positive("Los micrones deben ser mayores a 0.").max(500, "Los micrones máximos son 500."),
+  material: z.string().min(1, "Elegí el material."),
+  masterPct: z.number().min(0).max(0.5),
+  colorMaster: z.string(),
+  colores: z.number().int().min(0).max(6),
+  caras: z.number().int().min(1).max(2),
+  confeccion: z.string(),
+  adicional: z.string(),
+  extra: z.number().min(0),
+  margen: z.number().min(0).max(5),
+});
+
+export const itemSchema = z.object({
+  descripcion: z.string().trim().max(200),
+  codigoInterno: z.string().trim().max(50),
+  /** Unidades o kg pedidos. Opcional: sin cantidad solo se informa el precio. */
+  cantidad: z.number().positive().nullable(),
+  entrada: entradaSchema,
+});
+
+export const presupuestoSchema = z.object({
+  clienteId: z.number().int().positive("Elegí el cliente."),
+  condicion: z.enum(CONDICIONES),
+  conFactura: z.boolean(),
+  validezDias: z.number().int().min(1).max(90),
+  notas: z.string().trim().max(2000),
+  /** Version de parametros y dolar con los que el usuario vio los precios. */
+  parametrosId: z.number().int(),
+  dolar: z.number().positive(),
+  items: z.array(itemSchema).min(1, "Agregá al menos un ítem.").max(100),
+});
+
+export type ItemPayload = z.infer<typeof itemSchema>;
+export type PresupuestoPayload = z.infer<typeof presupuestoSchema>;
+
+export type ItemCalculado = {
+  descripcion: string;
+  codigoInterno: string;
+  cantidad: number | null;
+  entrada: ItemEntrada;
+  resultado: ResultadoItem;
+  /** Precio por unidad o por kg segun la condicion elegida. */
+  precio: number;
+};
+
+export type CalculoPresupuesto =
+  | { ok: true; items: ItemCalculado[]; total: number }
+  | { ok: false; errores: { item: number; mensaje: string }[] };
+
+/** Calcula todos los items. Si alguno falla, informa cual y por que. */
+export function calcularPresupuesto(
+  p: Pick<PresupuestoPayload, "items" | "condicion" | "conFactura">,
+  tarifas: Tarifas,
+): CalculoPresupuesto {
+  const items: ItemCalculado[] = [];
+  const errores: { item: number; mensaje: string }[] = [];
+
+  p.items.forEach((it, i) => {
+    try {
+      const resultado = calcularItem(it.entrada as ItemEntrada, tarifas, {
+        conFactura: p.conFactura,
+      });
+      items.push({
+        descripcion: it.descripcion,
+        codigoInterno: it.codigoInterno,
+        cantidad: it.cantidad,
+        entrada: it.entrada as ItemEntrada,
+        resultado,
+        precio: precioVenta(resultado, it.entrada.unidadVenta, p.condicion as Condicion),
+      });
+    } catch (e) {
+      if (e instanceof PricingError) errores.push({ item: i, mensaje: e.message });
+      else throw e;
+    }
+  });
+
+  if (errores.length > 0) return { ok: false, errores };
+  const total = items.reduce((acc, it) => acc + (it.cantidad ?? 0) * it.precio, 0);
+  return { ok: true, items, total };
+}

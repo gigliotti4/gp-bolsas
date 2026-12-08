@@ -1,0 +1,487 @@
+"use client";
+
+import { useActionState, useMemo, useState } from "react";
+import { calcularItem, precioVenta } from "@/lib/pricing/engine";
+import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
+import { CONDICIONES, PricingError, type Condicion, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
+import type { ContextoPublico } from "@/lib/parametros";
+import { guardarPresupuesto, type GuardarState } from "../actions";
+
+type ClienteOpcion = { id: number; razonSocial: string; cuit: string | null; condicionIva: string | null };
+
+type ItemForm = {
+  key: number;
+  descripcion: string;
+  codigoInterno: string;
+  cantidad: string;
+  unidadVenta: "Unid" | "Kg";
+  ancho: string;
+  largo: string;
+  fuelle: string;
+  micrones: string;
+  material: string;
+  masterPct: string; // en %
+  colorMaster: string;
+  colores: string;
+  caras: string;
+  confeccion: string;
+  adicional: string;
+  extra: string;
+  margen: string; // en %
+};
+
+const nuevoItem = (key: number): ItemForm => ({
+  key,
+  descripcion: "",
+  codigoInterno: "",
+  cantidad: "",
+  unidadVenta: "Unid",
+  ancho: "",
+  largo: "",
+  fuelle: "",
+  micrones: "",
+  material: "B/D",
+  masterPct: "0",
+  colorMaster: "",
+  colores: "0",
+  caras: "1",
+  confeccion: "",
+  adicional: "",
+  extra: "0",
+  margen: "15",
+});
+
+/** "12,5" o "12.5" -> 12.5; vacio -> NaN. */
+function num(t: string): number {
+  const s = t.trim().replace(",", ".");
+  return s === "" ? NaN : Number(s);
+}
+
+function aPayload(f: ItemForm): unknown {
+  const fuelle = num(f.fuelle);
+  return {
+    descripcion: f.descripcion,
+    codigoInterno: f.codigoInterno,
+    cantidad: Number.isNaN(num(f.cantidad)) ? null : num(f.cantidad),
+    entrada: {
+      unidadVenta: f.unidadVenta,
+      ancho: num(f.ancho),
+      largo: num(f.largo),
+      fuelle: Number.isNaN(fuelle) ? undefined : fuelle,
+      micrones: num(f.micrones),
+      material: f.material,
+      masterPct: (Number.isNaN(num(f.masterPct)) ? 0 : num(f.masterPct)) / 100,
+      colorMaster: f.colorMaster,
+      colores: Number.isNaN(num(f.colores)) ? 0 : num(f.colores),
+      caras: Number.isNaN(num(f.caras)) ? 1 : num(f.caras),
+      confeccion: f.confeccion,
+      adicional: f.adicional,
+      extra: Number.isNaN(num(f.extra)) ? 0 : num(f.extra),
+      margen: (Number.isNaN(num(f.margen)) ? 0 : num(f.margen)) / 100,
+    },
+  };
+}
+
+type Calculado =
+  | { estado: "incompleto"; mensaje: string }
+  | { estado: "error"; mensaje: string }
+  | { estado: "ok"; payload: ItemPayload; resultado: ResultadoItem; precio: number };
+
+const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2 });
+const dos = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function Campo({ etiqueta, children, ancho }: { etiqueta: string; children: React.ReactNode; ancho?: string }) {
+  return (
+    <label className={`etiqueta ${ancho ?? ""}`}>
+      {etiqueta}
+      {children}
+    </label>
+  );
+}
+
+function Desglose({ r, unidadVenta }: { r: ResultadoItem; unidadVenta: "Unid" | "Kg" }) {
+  const filas: [string, number][] = [
+    ["Material", r.desglose.material],
+    ["Fasón de extrusión", r.desglose.fason],
+    ["Impresión", r.desglose.impresion],
+    ["Master", r.desglose.master],
+    ["Confección", r.desglose.confeccion],
+    ["Pegado", r.desglose.pegado],
+    ["Adicionales", r.desglose.adicionales],
+  ];
+  const costoUnidad = r.precioUnidad["Costo"];
+  const costoKg = r.precioKg["Costo"];
+  return (
+    <details className="mt-3 text-xs">
+      <summary className="cursor-pointer font-semibold text-brand">Ver costos</summary>
+      <table className="mt-2 w-full max-w-md">
+        <tbody>
+          {filas.map(([n, v]) => (
+            <tr key={n}>
+              <td className="py-0.5">{n}</td>
+              <td className="py-0.5 text-right">{peso.format(v)}</td>
+            </tr>
+          ))}
+          <tr className="border-t border-line font-semibold">
+            <td className="py-0.5">Total cada 1000 m (con margen y costo fijo)</td>
+            <td className="py-0.5 text-right">{peso.format(r.total)}</td>
+          </tr>
+          <tr>
+            <td className="py-0.5">Costo por {unidadVenta === "Unid" ? "unidad" : "kg"}</td>
+            <td className="py-0.5 text-right">{peso.format(unidadVenta === "Unid" ? costoUnidad : costoKg)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+/** Datos para precargar el editor: al duplicar un presupuesto o al editar un borrador. */
+export type InicialEditor = {
+  /** Si viene, se edita ese presupuesto (borrador); si no, se crea uno nuevo. */
+  presupuestoId?: number;
+  clienteId: number;
+  condicion: Condicion;
+  conFactura: boolean;
+  validezDias: number;
+  notas: string;
+  items: { descripcion: string; codigoInterno: string; cantidad: number | null; entrada: ItemEntrada }[];
+};
+
+const aTexto = (n: number | undefined) => (n === undefined ? "" : String(n));
+const pctTexto = (fraccion: number) => String(Math.round(fraccion * 10000) / 100);
+
+function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
+  const e = it.entrada;
+  return {
+    key,
+    descripcion: it.descripcion,
+    codigoInterno: it.codigoInterno,
+    cantidad: aTexto(it.cantidad ?? undefined),
+    unidadVenta: e.unidadVenta,
+    ancho: aTexto(e.ancho),
+    largo: aTexto(e.largo),
+    fuelle: aTexto(e.fuelle),
+    micrones: aTexto(e.micrones),
+    material: e.material,
+    masterPct: pctTexto(e.masterPct),
+    colorMaster: e.colorMaster,
+    colores: String(e.colores),
+    caras: String(e.caras),
+    confeccion: e.confeccion,
+    adicional: e.adicional,
+    extra: aTexto(e.extra),
+    margen: pctTexto(e.margen),
+  };
+}
+
+export function EditorPresupuesto({
+  clientes,
+  contexto,
+  inicial,
+}: {
+  clientes: ClienteOpcion[];
+  contexto: ContextoPublico;
+  inicial?: InicialEditor;
+}) {
+  const [state, action, pending] = useActionState<GuardarState, FormData>(guardarPresupuesto, undefined);
+  // Si el servidor avisa que cambio el dolar o los parametros, se usan los nuevos.
+  const ctx = state?.contextoNuevo ?? contexto;
+  const { tarifas } = ctx;
+
+  const [clienteId, setClienteId] = useState(inicial ? String(inicial.clienteId) : "");
+  const [condicion, setCondicion] = useState<Condicion>(inicial?.condicion ?? "30 dias");
+  const [conFactura, setConFactura] = useState(inicial?.conFactura ?? false);
+  const [validezDias, setValidezDias] = useState(String(inicial?.validezDias ?? 7));
+  const [notas, setNotas] = useState(inicial?.notas ?? "");
+  const [items, setItems] = useState<ItemForm[]>(
+    inicial && inicial.items.length > 0 ? inicial.items.map((it, i) => itemAForm(i + 1, it)) : [nuevoItem(1)],
+  );
+  const [siguienteKey, setSiguienteKey] = useState((inicial?.items.length ?? 1) + 1);
+
+  const materiales = Object.keys(tarifas.coefMaterial).filter((k) => k in tarifas.precioMaterialKg);
+  const masters = Object.keys(tarifas.masterKg);
+  const colores = Object.keys(tarifas.impresionPor1000m).map(Number).sort((a, b) => a - b);
+  const confecciones = Object.keys(tarifas.confeccionPor1000u);
+  const adicionales = Object.keys(tarifas.adicional);
+
+  const calculados: Calculado[] = useMemo(
+    () =>
+      items.map((f): Calculado => {
+        const parsed = itemSchema.safeParse(aPayload(f));
+        if (!parsed.success) {
+          return { estado: "incompleto", mensaje: parsed.error.issues[0]?.message ?? "Completá los datos del ítem." };
+        }
+        try {
+          const resultado = calcularItem(parsed.data.entrada as ItemEntrada, tarifas, { conFactura });
+          return {
+            estado: "ok",
+            payload: parsed.data,
+            resultado,
+            precio: precioVenta(resultado, parsed.data.entrada.unidadVenta, condicion),
+          };
+        } catch (e) {
+          if (e instanceof PricingError) return { estado: "error", mensaje: e.message };
+          throw e;
+        }
+      }),
+    [items, tarifas, conFactura, condicion],
+  );
+
+  const total = calculados.reduce(
+    (acc, c) => (c.estado === "ok" ? acc + (c.payload.cantidad ?? 0) * c.precio : acc),
+    0,
+  );
+  const todosOk = calculados.every((c) => c.estado === "ok");
+  const listo = todosOk && clienteId !== "";
+
+  const payloadJson = useMemo(
+    () =>
+      JSON.stringify({
+        clienteId: Number(clienteId),
+        condicion,
+        conFactura,
+        validezDias: Number(validezDias),
+        notas,
+        parametrosId: ctx.parametrosId,
+        dolar: ctx.dolar.venta,
+        items: calculados.flatMap((c) => (c.estado === "ok" ? [c.payload] : [])),
+      }),
+    [clienteId, condicion, conFactura, validezDias, notas, ctx, calculados],
+  );
+
+  const cambiar = (key: number, patch: Partial<ItemForm>) =>
+    setItems((prev) => prev.map((it) => (it.key === key ? { ...it, ...patch } : it)));
+  const agregar = (base?: ItemForm) => {
+    setItems((prev) => [...prev, { ...(base ?? nuevoItem(0)), key: siguienteKey }]);
+    setSiguienteKey((k) => k + 1);
+  };
+  const quitar = (key: number) => setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.key !== key) : prev));
+
+  const f = ctx.dolar;
+  const fuenteTxt = { bna: "Banco Nación", dolarapi: "respaldo", manual: "valor manual" }[f.fuente];
+
+  return (
+    <form action={action} className="flex max-w-6xl flex-col gap-6">
+      <input type="hidden" name="payload" value={payloadJson} />
+      {inicial?.presupuestoId !== undefined && (
+        <input type="hidden" name="presupuestoId" value={inicial.presupuestoId} />
+      )}
+
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-btn border border-line bg-tint px-4 py-3 text-sm">
+        <span>
+          Dólar de cotización: <strong className="text-brand">{peso.format(f.venta)}</strong>
+        </span>
+        <span className="text-xs">
+          Venta · {fuenteTxt}
+          {f.fechaFuente && <> · informado {f.fechaFuente}</>}
+        </span>
+        {f.desactualizado && (
+          <span role="alert" className="rounded-btn bg-amber-50 px-2 py-0.5 text-xs text-amber-900">
+            Dato de más de 24 hs: no se pudo actualizar
+          </span>
+        )}
+      </div>
+
+      {state?.error && (
+        <p role="alert" className="rounded-btn bg-red-50 px-4 py-3 text-sm text-red-800">
+          {state.error}
+        </p>
+      )}
+      {state?.erroresItems?.map((e) => (
+        <p key={e.item} role="alert" className="rounded-btn bg-red-50 px-4 py-3 text-sm text-red-800">
+          Ítem {e.item + 1}: {e.mensaje}
+        </p>
+      ))}
+
+      <section className="grid grid-cols-1 gap-4 rounded-btn border border-line p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Campo etiqueta="Cliente *" ancho="lg:col-span-2">
+          <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} className="input" required>
+            <option value="">Elegí un cliente…</option>
+            {clientes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.razonSocial}
+                {c.cuit ? ` · ${c.cuit}` : ""}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo etiqueta="Condición de venta">
+          <select value={condicion} onChange={(e) => setCondicion(e.target.value as Condicion)} className="input">
+            {CONDICIONES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </Campo>
+        <Campo etiqueta="Validez (días)">
+          <input value={validezDias} onChange={(e) => setValidezDias(e.target.value)} inputMode="numeric" className="input" />
+        </Campo>
+        <label className="flex items-center gap-2 text-sm font-semibold text-strong">
+          <input type="checkbox" checked={conFactura} onChange={(e) => setConFactura(e.target.checked)} />
+          Con factura (el material no suma IVA)
+        </label>
+        <Campo etiqueta="Notas para el presupuesto" ancho="sm:col-span-2 lg:col-span-3">
+          <input value={notas} onChange={(e) => setNotas(e.target.value)} className="input" />
+        </Campo>
+      </section>
+
+      {items.map((it, i) => {
+        const c = calculados[i];
+        return (
+          <section key={it.key} className="rounded-btn border border-line p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base">Ítem {i + 1}</h2>
+              <div className="flex gap-3 text-sm">
+                <button type="button" onClick={() => agregar(it)} className="font-semibold text-brand hover:underline">
+                  Duplicar
+                </button>
+                {items.length > 1 && (
+                  <button type="button" onClick={() => quitar(it.key)} className="text-foreground/70 hover:underline">
+                    Quitar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
+              <Campo etiqueta="Descripción" ancho="col-span-2 sm:col-span-3 lg:col-span-4">
+                <input value={it.descripcion} onChange={(e) => cambiar(it.key, { descripcion: e.target.value })} className="input" />
+              </Campo>
+              <Campo etiqueta="Cód. interno" ancho="col-span-2">
+                <input value={it.codigoInterno} onChange={(e) => cambiar(it.key, { codigoInterno: e.target.value })} className="input" />
+              </Campo>
+
+              <Campo etiqueta="Ancho (cm) *">
+                <input value={it.ancho} onChange={(e) => cambiar(it.key, { ancho: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Largo (cm) *">
+                <input value={it.largo} onChange={(e) => cambiar(it.key, { largo: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Fuelle (cm)">
+                <input value={it.fuelle} onChange={(e) => cambiar(it.key, { fuelle: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Micrones *">
+                <input value={it.micrones} onChange={(e) => cambiar(it.key, { micrones: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Material">
+                <select value={it.material} onChange={(e) => cambiar(it.key, { material: e.target.value })} className="input">
+                  {materiales.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </Campo>
+              <Campo etiqueta="Master">
+                <select value={it.colorMaster} onChange={(e) => cambiar(it.key, { colorMaster: e.target.value })} className="input">
+                  <option value="">Sin master</option>
+                  {masters.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </Campo>
+
+              <Campo etiqueta="% de master">
+                <input value={it.masterPct} onChange={(e) => cambiar(it.key, { masterPct: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Colores de impresión">
+                <select value={it.colores} onChange={(e) => cambiar(it.key, { colores: e.target.value })} className="input">
+                  {colores.map((n) => (
+                    <option key={n} value={n}>
+                      {n === 0 ? "Sin impresión" : n}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+              <Campo etiqueta="Caras impresas">
+                <select value={it.caras} onChange={(e) => cambiar(it.key, { caras: e.target.value })} className="input">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                </select>
+              </Campo>
+              <Campo etiqueta="Confección">
+                <select value={it.confeccion} onChange={(e) => cambiar(it.key, { confeccion: e.target.value })} className="input">
+                  <option value="">Sin confección</option>
+                  {confecciones.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </Campo>
+              <Campo etiqueta="Adicional">
+                <select value={it.adicional} onChange={(e) => cambiar(it.key, { adicional: e.target.value })} className="input">
+                  <option value="">Ninguno</option>
+                  {adicionales.map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+              </Campo>
+              <Campo etiqueta="Margen (%)">
+                <input value={it.margen} onChange={(e) => cambiar(it.key, { margen: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+
+              <Campo etiqueta="Vender por">
+                <select value={it.unidadVenta} onChange={(e) => cambiar(it.key, { unidadVenta: e.target.value as "Unid" | "Kg" })} className="input">
+                  <option value="Unid">Unidad</option>
+                  <option value="Kg">Kilo</option>
+                </select>
+              </Campo>
+              <Campo etiqueta={`Cantidad (${it.unidadVenta === "Unid" ? "unidades" : "kg"})`}>
+                <input value={it.cantidad} onChange={(e) => cambiar(it.key, { cantidad: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Extra ($)">
+                <input value={it.extra} onChange={(e) => cambiar(it.key, { extra: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+            </div>
+
+            <div className="mt-4 rounded-btn bg-tint px-4 py-3" aria-live="polite">
+              {c.estado === "ok" ? (
+                <>
+                  <p className="text-sm">
+                    Precio por {it.unidadVenta === "Unid" ? "unidad" : "kg"} ({condicion}):{" "}
+                    <strong className="text-xl text-brand">{peso.format(c.precio)}</strong>
+                    {c.payload.cantidad !== null && (
+                      <>
+                        {" "}
+                        · Total: <strong className="text-strong">{peso.format(c.payload.cantidad * c.precio)}</strong>
+                      </>
+                    )}
+                  </p>
+                  <p className="mt-1 text-xs">
+                    ≈ {dos.format((c.resultado.kgPor1000m / c.resultado.unidPor1000m) * 1000)} g por bolsa
+                  </p>
+                  <Desglose r={c.resultado} unidadVenta={it.unidadVenta} />
+                </>
+              ) : (
+                <p className={`text-sm ${c.estado === "error" ? "text-red-800" : ""}`}>{c.mensaje}</p>
+              )}
+            </div>
+          </section>
+        );
+      })}
+
+      <div>
+        <button type="button" onClick={() => agregar()} className="btn btn-secondary">
+          + Agregar ítem
+        </button>
+      </div>
+
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-btn border border-line bg-tint p-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Total del presupuesto (sin IVA)</p>
+          <p className="text-3xl font-bold text-brand">{peso.format(total)}</p>
+          {items.some((_, i) => calculados[i].estado === "ok" && (calculados[i] as { payload: ItemPayload }).payload.cantidad === null) && (
+            <p className="text-xs">Los ítems sin cantidad no suman al total.</p>
+          )}
+        </div>
+        <div className="flex flex-col items-end gap-1">
+          <button type="submit" disabled={!listo || pending} className="btn btn-primary disabled:opacity-50">
+            {pending ? "Guardando…" : inicial?.presupuestoId !== undefined ? "Guardar cambios" : "Guardar presupuesto"}
+          </button>
+          {!listo && (
+            <p className="text-xs">{clienteId === "" ? "Elegí un cliente." : "Completá los datos de todos los ítems."}</p>
+          )}
+        </div>
+      </section>
+    </form>
+  );
+}

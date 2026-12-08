@@ -1,0 +1,47 @@
+import type { OtCalculo } from "./calculo";
+import type { OtDatos } from "./input";
+import { DIAS_ENTREGA_DEFECTO } from "./opciones";
+
+export const ZONA_HORARIA = "America/Argentina/Buenos_Aires";
+
+/** Minutos a "10:41 h". Cero o negativo -> "—". */
+export function formatearMinutos(min: number): string {
+  if (!Number.isFinite(min) || min <= 0) return "—";
+  const total = Math.round(min);
+  const horas = Math.floor(total / 60);
+  const resto = total % 60;
+  return `${horas}:${String(resto).padStart(2, "0")} h`;
+}
+
+/** Medida de la bolsa para imprimir: "40 x 50" o, si es bobina, "40 cm (bobina)". */
+export function medidaTexto(d: OtDatos, c: OtCalculo): string {
+  const num = (n: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 }).format(n);
+  if (d.embalaje.tipo === "Bob" || c.largo === null) return `${num(c.ancho)} cm (bobina)`;
+  return `${num(c.ancho)} x ${num(c.largo)}`;
+}
+
+/** Cartel Pallet L22: kg del pallet segun la cantidad de unidades que lleva. */
+export function pesoAproxPallet(d: OtDatos, c: OtCalculo, cantidad: number): number {
+  if (d.embalaje.tipo === "Bob") return c.kgPorBobina * cantidad;
+  return c.bolsasAprox === 0 ? 0 : (c.kgTotal / c.bolsasAprox) * cantidad;
+}
+
+/** Fecha "AAAA-MM-DD" en la zona horaria de la fabrica. */
+export function fechaIso(fecha: Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: ZONA_HORARIA,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(fecha);
+}
+
+/** E73: fecha de entrega por defecto = hoy + 15 dias. */
+export function fechaEntregaDefecto(hoy: Date, dias = DIAS_ENTREGA_DEFECTO): string {
+  return fechaIso(new Date(hoy.getTime() + dias * 86_400_000));
+}
+
+/** "2026-12-22" -> "22/12/2026" sin pasar por Date (evita corrimientos de zona horaria). */
+export function fechaCorta(iso: string): string {
+  return iso.split("-").reverse().join("/");
+}

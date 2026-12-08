@@ -1,0 +1,26 @@
+import { NextResponse } from "next/server";
+import type { NextRequest } from "next/server";
+import { COOKIE_SESION, verificarSesion } from "@/lib/session-token";
+
+/**
+ * Redireccion rapida: sin una cookie de sesion valida solo se puede ver /login.
+ * Es una primera barrera optimista. La verificacion real (usuario existente,
+ * activo y con el rol correcto) se repite en cada pagina y accion.
+ */
+export async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const uid = await verificarSesion(request.cookies.get(COOKIE_SESION)?.value);
+
+  // /login siempre es accesible: la pagina misma redirige si la sesion es valida en la base.
+  // (Redirigir aca causaba un bucle con cookies de usuarios borrados o desactivados.)
+  if (pathname === "/login") return NextResponse.next();
+  if (uid === null) {
+    return NextResponse.redirect(new URL("/login", request.url));
+  }
+  return NextResponse.next();
+}
+
+export const config = {
+  // Todo menos assets de Next, la carpeta publica y los iconos.
+  matcher: ["/((?!_next/static|_next/image|brand/|icon.png|.*\\.(?:png|jpg|jpeg|webp|svg|ico)$).*)"],
+};

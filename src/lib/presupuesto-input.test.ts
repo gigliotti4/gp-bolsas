@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { calcularPresupuesto, presupuestoSchema, type PresupuestoPayload } from "./presupuesto-input";
+import { PARAMETROS_USD_DEFECTO, tarifasDesdeUsd } from "./pricing/tarifas";
+
+const tarifas = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1630);
+
+const itemFarmacia = {
+  descripcion: "Camiseta farmacia",
+  codigoInterno: "FAR-001",
+  cantidad: 10000,
+  entrada: {
+    unidadVenta: "Unid" as const,
+    ancho: 15,
+    largo: 25,
+    fuelle: 3,
+    micrones: 20,
+    material: "B/D",
+    masterPct: 0.07,
+    colorMaster: "Bco",
+    colores: 1,
+    caras: 1,
+    confeccion: "Bs C/Fuelle",
+    adicional: "Camiseta",
+    extra: 0,
+    margen: 0.15,
+  },
+};
+
+const base: PresupuestoPayload = {
+  clienteId: 1,
+  condicion: "30 dias",
+  conFactura: false,
+  validezDias: 7,
+  notas: "",
+  parametrosId: 1,
+  dolar: 1630,
+  items: [itemFarmacia],
+};
+
+describe("calcularPresupuesto", () => {
+  it("reproduce el precio del Excel (Farmacia $33,35) y suma cantidad x precio", () => {
+    const r = calcularPresupuesto(base, tarifas);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.items[0].precio).toBeCloseTo(33.35067255728209, 6);
+    expect(r.total).toBeCloseTo(10000 * 33.35067255728209, 3);
+  });
+
+  it("items sin cantidad no suman al total", () => {
+    const r = calcularPresupuesto({ ...base, items: [{ ...itemFarmacia, cantidad: null }] }, tarifas);
+    expect(r.ok && r.total).toBe(0);
+  });
+
+  it("informa que item falla y por que", () => {
+    const malo = { ...itemFarmacia, entrada: { ...itemFarmacia.entrada, material: "XX" } };
+    const r = calcularPresupuesto({ ...base, items: [itemFarmacia, malo] }, tarifas);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.errores).toHaveLength(1);
+    expect(r.errores[0].item).toBe(1);
+    expect(r.errores[0].mensaje).toMatch(/XX/);
+  });
+});
+
+describe("presupuestoSchema", () => {
+  it("acepta un presupuesto valido", () => {
+    expect(presupuestoSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("rechaza sin items, con medidas invalidas y condicion desconocida", () => {
+    expect(presupuestoSchema.safeParse({ ...base, items: [] }).success).toBe(false);
+    const sinAncho = { ...itemFarmacia, entrada: { ...itemFarmacia.entrada, ancho: 0 } };
+    expect(presupuestoSchema.safeParse({ ...base, items: [sinAncho] }).success).toBe(false);
+    expect(presupuestoSchema.safeParse({ ...base, condicion: "gratis" }).success).toBe(false);
+  });
+});
+
+describe("mensajes de validacion", () => {
+  it("campos vacios dan un mensaje claro en espanol (no 'NaN')", () => {
+    const vacio = { ...itemFarmacia, entrada: { ...itemFarmacia.entrada, ancho: NaN } };
+    const r = presupuestoSchema.safeParse({ ...base, items: [vacio] });
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    expect(r.error.issues[0].message).toBe("Ingresá el ancho.");
+  });
+});

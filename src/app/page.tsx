@@ -1,69 +1,102 @@
-import Image from "next/image";
+import Link from "next/link";
+import { Suspense } from "react";
+import { desc, eq, sql } from "drizzle-orm";
+import { AppShell } from "@/components/AppShell";
+import { db } from "@/db";
+import { clientes, presupuestos } from "@/db/schema";
+import { getUsuarioActual } from "@/lib/auth";
+import { dolarEfectivo } from "@/lib/dolar";
+import { parametrosVigentes } from "@/lib/parametros";
 
 export default function Home() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <AppShell active="/" title="Inicio">
+      <Suspense fallback={<p className="text-sm">Cargando…</p>}>
+        <Contenido />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
+const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
+
+async function Contenido() {
+  const usuario = await getUsuarioActual();
+  const inicioMes = new Date();
+  inicioMes.setDate(1);
+  inicioMes.setHours(0, 0, 0, 0);
+
+  const params = await parametrosVigentes();
+  const [dolar, conteo, ultimos] = await Promise.all([
+    dolarEfectivo(params.dolarModo, params.dolar),
+    db
+      .select({
+        mes: sql<number>`count(*) filter (where ${presupuestos.creadoEn} >= ${inicioMes})`,
+        pendientes: sql<number>`count(*) filter (where ${presupuestos.estado} = 'enviado')`,
+        aceptados: sql<number>`count(*) filter (where ${presupuestos.estado} = 'aceptado' and ${presupuestos.creadoEn} >= ${inicioMes})`,
+      })
+      .from(presupuestos),
+    db
+      .select({
+        id: presupuestos.id,
+        numero: presupuestos.numero,
+        creadoEn: presupuestos.creadoEn,
+        estado: presupuestos.estado,
+        cliente: clientes.razonSocial,
+      })
+      .from(presupuestos)
+      .innerJoin(clientes, eq(presupuestos.clienteId, clientes.id))
+      .orderBy(desc(presupuestos.id))
+      .limit(5),
+  ]);
+  const c = conteo[0];
+
+  const stats = [
+    { label: "Presupuestos del mes", value: String(Number(c.mes)) },
+    { label: "Enviados, sin respuesta", value: String(Number(c.pendientes)) },
+    { label: "Aceptados del mes", value: String(Number(c.aceptados)) },
+    {
+      label: dolar.fuente === "manual" ? "Dólar (manual)" : "Dólar oficial (venta BNA)",
+      value: peso.format(dolar.venta),
+    },
+  ];
+
+  return (
+    <>
+      <p className="mb-4 text-sm">
+        Hola, <span className="font-semibold text-strong">{usuario.nombre}</span>.
+      </p>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((s) => (
+          <div key={s.label} className="rounded-btn border border-line bg-tint p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">{s.label}</p>
+            <p className="mt-2 text-3xl font-bold text-brand">{s.value}</p>
+          </div>
+        ))}
+      </div>
+
+      <section className="mt-8 rounded-btn border border-line p-6">
+        <h2 className="text-lg">Últimos presupuestos</h2>
+        {ultimos.length === 0 ? (
+          <p className="mt-2 text-sm">
+            Todavía no hay presupuestos cargados. Creá el primero con{" "}
+            <span className="font-semibold text-brand">+ Nuevo presupuesto</span>.
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+        ) : (
+          <ul className="mt-3 divide-y divide-line text-sm">
+            {ultimos.map((u) => (
+              <li key={u.id} className="flex items-center justify-between py-2">
+                <Link href={`/presupuestos/${u.id}`} className="font-semibold text-brand hover:underline">
+                  {u.numero}
+                </Link>
+                <span className="mx-4 flex-1 truncate">{u.cliente}</span>
+                <span className="text-xs">{fecha.format(u.creadoEn)} · {u.estado}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
   );
 }

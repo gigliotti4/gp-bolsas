@@ -1,0 +1,52 @@
+import { notFound, redirect } from "next/navigation";
+import { Suspense } from "react";
+import { asc, eq } from "drizzle-orm";
+import { AppShell } from "@/components/AppShell";
+import { db } from "@/db";
+import { clientes } from "@/db/schema";
+import { requerirAdmin } from "@/lib/auth";
+import { formatearCuit } from "@/lib/cuit";
+import { ESTADOS_OT_EDITABLES } from "@/lib/ot/opciones";
+import { cargarOrden } from "@/lib/ordenes";
+import { EditorOrden } from "../../EditorOrden";
+import { aInicialOrden } from "../../inicial-editor";
+
+export default function EditarOrdenPage({ params }: PageProps<"/ordenes/[id]/editar">) {
+  return (
+    <AppShell active="/ordenes" title="Editar orden de trabajo" action={<span />}>
+      <Suspense fallback={<p className="text-sm">Cargando…</p>}>
+        <Contenido params={params} />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/editar">["params"] }) {
+  await requerirAdmin();
+  const { id } = await params;
+  const n = Number(id);
+  if (!Number.isInteger(n)) notFound();
+
+  const orden = await cargarOrden(n);
+  if (!orden) notFound();
+  if (!ESTADOS_OT_EDITABLES.includes(orden.o.estado)) redirect(`/ordenes/${n}`);
+
+  const filas = await db
+    .select({ id: clientes.id, razonSocial: clientes.razonSocial, cuit: clientes.cuit })
+    .from(clientes)
+    .where(eq(clientes.activo, true))
+    .orderBy(asc(clientes.razonSocial));
+
+  return (
+    <>
+      <p className="mb-4 rounded-btn bg-tint px-4 py-3 text-sm">
+        Editando la OT <strong>{orden.o.numero}</strong>. Los cálculos se rehacen al guardar.
+      </p>
+      <EditorOrden
+        clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
+        inicial={aInicialOrden(orden)}
+        ordenId={orden.o.id}
+      />
+    </>
+  );
+}

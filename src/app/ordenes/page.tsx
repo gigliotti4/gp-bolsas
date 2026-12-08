@@ -1,0 +1,139 @@
+import Link from "next/link";
+import { Suspense } from "react";
+import { and, desc, eq, ilike, like, or } from "drizzle-orm";
+import { AppShell } from "@/components/AppShell";
+import { db } from "@/db";
+import { clientes, ordenesTrabajo } from "@/db/schema";
+import { requerirAdmin } from "@/lib/auth";
+import { fechaCorta } from "@/lib/ot/formato";
+import { ESTADOS_OT, ETIQUETA_ESTADO_OT, type EstadoOt } from "@/lib/ot/opciones";
+
+export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
+  return (
+    <AppShell
+      active="/ordenes"
+      title="Órdenes de trabajo"
+      action={
+        <Link href="/ordenes/nueva" className="btn btn-primary">
+          + Nueva OT
+        </Link>
+      }
+    >
+      <Suspense fallback={<p className="text-sm">Cargando órdenes…</p>}>
+        <Lista searchParams={searchParams} />
+      </Suspense>
+    </AppShell>
+  );
+}
+
+const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
+const kg = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
+
+async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["searchParams"] }) {
+  await requerirAdmin();
+  const sp = await searchParams;
+  const q = typeof sp.q === "string" ? sp.q.trim() : "";
+  const estado =
+    typeof sp.estado === "string" && (ESTADOS_OT as readonly string[]).includes(sp.estado) ? (sp.estado as EstadoOt) : "";
+  const mes = typeof sp.mes === "string" && /^\d{4}-\d{2}$/.test(sp.mes) ? sp.mes : "";
+
+  const patron = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
+  const filas = await db
+    .select({
+      id: ordenesTrabajo.id,
+      numero: ordenesTrabajo.numero,
+      creadoEn: ordenesTrabajo.creadoEn,
+      estado: ordenesTrabajo.estado,
+      trabajo: ordenesTrabajo.trabajo,
+      codigoInterno: ordenesTrabajo.codigoInterno,
+      fechaEntrega: ordenesTrabajo.fechaEntrega,
+      calculo: ordenesTrabajo.calculo,
+      cliente: clientes.razonSocial,
+    })
+    .from(ordenesTrabajo)
+    .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
+    .where(
+      and(
+        q
+          ? or(
+              ilike(clientes.razonSocial, patron),
+              ilike(ordenesTrabajo.numero, patron),
+              ilike(ordenesTrabajo.trabajo, patron),
+              ilike(ordenesTrabajo.codigoInterno, patron),
+            )
+          : undefined,
+        estado ? eq(ordenesTrabajo.estado, estado) : undefined,
+        mes ? like(ordenesTrabajo.numero, `${mes}-%`) : undefined,
+      ),
+    )
+    .orderBy(desc(ordenesTrabajo.id))
+    .limit(200);
+
+  const hayFiltros = Boolean(q || estado || mes);
+
+  return (
+    <>
+      <form className="mb-4 flex flex-wrap items-center gap-3" action="/ordenes">
+        <input name="q" defaultValue={q} placeholder="Buscar por cliente, número, trabajo o código" className="input max-w-xs" />
+        <select name="estado" defaultValue={estado} className="input max-w-[11rem]">
+          <option value="">Todos los estados</option>
+          {ESTADOS_OT.map((s) => (
+            <option key={s} value={s}>
+              {ETIQUETA_ESTADO_OT[s]}
+            </option>
+          ))}
+        </select>
+        <input type="month" name="mes" defaultValue={mes} className="input max-w-[11rem]" />
+        <button type="submit" className="btn btn-secondary">
+          Filtrar
+        </button>
+        {hayFiltros && (
+          <Link href="/ordenes" className="text-sm font-semibold text-brand hover:underline">
+            Limpiar
+          </Link>
+        )}
+      </form>
+
+      {filas.length === 0 ? (
+        <p className="rounded-btn border border-line p-6 text-sm">
+          {hayFiltros ? "No hay órdenes con esos filtros." : "Todavía no hay órdenes de trabajo. Creá la primera con + Nueva OT."}
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-btn border border-line">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-tint text-xs uppercase tracking-wide">
+              <tr>
+                <th className="px-4 py-3">Número</th>
+                <th className="px-4 py-3">Fecha</th>
+                <th className="px-4 py-3">Cliente</th>
+                <th className="px-4 py-3">Trabajo</th>
+                <th className="px-4 py-3">Cód. int.</th>
+                <th className="px-4 py-3 text-right">Kg aprox.</th>
+                <th className="px-4 py-3">Entrega</th>
+                <th className="px-4 py-3">Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filas.map((f) => (
+                <tr key={f.id} className="border-t border-line">
+                  <td className="px-4 py-3">
+                    <Link href={`/ordenes/${f.id}`} className="font-semibold text-brand hover:underline">
+                      {f.numero}
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3">{fecha.format(f.creadoEn)}</td>
+                  <td className="px-4 py-3 font-semibold text-strong">{f.cliente}</td>
+                  <td className="px-4 py-3">{f.trabajo}</td>
+                  <td className="px-4 py-3">{f.codigoInterno ?? "—"}</td>
+                  <td className="px-4 py-3 text-right">{kg.format(f.calculo.kgTotal)}</td>
+                  <td className="px-4 py-3">{fechaCorta(f.fechaEntrega)}</td>
+                  <td className="px-4 py-3">{ETIQUETA_ESTADO_OT[f.estado]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

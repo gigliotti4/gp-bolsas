@@ -1,26 +1,104 @@
 @import "tailwindcss";
 
+/*
+ * Marca GP Bolsas (tomada de gpbolsas.com.ar).
+ * Verde primario #077A0A, secundario #09980D, acento WhatsApp #25D366,
+ * texto #4E4E4E, Montserrat, radio de botones 6px. Tema claro unicamente.
+ */
 :root {
+  --brand-primary: #077a0a;
+  --brand-primary-hover: #05600a;
+  --brand-secondary: #09980d;
+  --brand-accent: #25d366;
+  --brand-tint: #f1f7f1;
+  --brand-border: #d9e5d9;
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #4e4e4e;
+  --foreground-strong: #2b2b2b;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-strong: var(--foreground-strong);
+  --color-brand: var(--brand-primary);
+  --color-brand-hover: var(--brand-primary-hover);
+  --color-brand-2: var(--brand-secondary);
+  --color-accent: var(--brand-accent);
+  --color-tint: var(--brand-tint);
+  --color-line: var(--brand-border);
+  --font-sans: var(--font-montserrat), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-btn: 6px;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 15px;
+}
+
+h1, h2, h3 {
+  color: var(--foreground-strong);
+  font-weight: 700;
+}
+
+/* Botones de la marca */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: var(--radius-btn);
+  padding: 0.5rem 1rem;
+  font-weight: 600;
+  transition: background-color 0.15s, color 0.15s;
+  cursor: pointer;
+}
+.btn-primary {
+  background: var(--brand-primary);
+  color: #fff;
+}
+.btn-primary:hover {
+  background: var(--brand-primary-hover);
+}
+.btn-secondary {
+  background: transparent;
+  color: var(--brand-primary);
+  border: 1px solid var(--brand-primary);
+}
+.btn-secondary:hover {
+  background: var(--brand-tint);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-secondary);
+  outline-offset: 2px;
+}
+
+/* Campos de formulario */
+.input {
+  width: 100%;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--radius-btn);
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  color: var(--foreground);
+  font-weight: 400;
+}
+.input[aria-invalid="true"] {
+  border-color: #b91c1c;
+}
+.etiqueta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--foreground-strong);
+}
+.error-campo {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: #b91c1c;
 }

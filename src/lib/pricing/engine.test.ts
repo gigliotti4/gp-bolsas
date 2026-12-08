@@ -1,0 +1,206 @@
+import { describe, expect, it } from "vitest";
+import { calcularItem, precioVenta } from "./engine";
+import { PARAMETROS_USD_DEFECTO, tarifasDesdeUsd } from "./tarifas";
+import { PricingError, type ItemEntrada } from "./types";
+
+/**
+ * Casos reales: las 4 cotizaciones del cliente (Excel, hoja Calculo).
+ * Los valores esperados son los que el Excel tenia calculados en cache, para
+ * la condicion "30 dias", vendiendo por unidad y "Sin Factura".
+ */
+
+function item(parcial: Partial<ItemEntrada>): ItemEntrada {
+  return {
+    unidadVenta: "Unid",
+    ancho: 0,
+    largo: 0,
+    micrones: 0,
+    material: "B/D",
+    masterPct: 0,
+    colorMaster: "",
+    colores: 0,
+    caras: 1,
+    confeccion: "",
+    adicional: "",
+    extra: 0,
+    margen: 0.15,
+    ...parcial,
+  };
+}
+
+const SIN_FACTURA = { conFactura: false };
+
+describe("motor de cotizacion vs. Excel de GP Bolsas", () => {
+  it("Farmacia (dolar 1630): camiseta 15x25 fuelle 3, 20 mic, 1 color", () => {
+    const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1630);
+    const r = calcularItem(
+      item({
+        ancho: 15,
+        largo: 25,
+        fuelle: 3,
+        micrones: 20,
+        masterPct: 0.07,
+        colorMaster: "Bco",
+        colores: 1,
+        caras: 1,
+        confeccion: "Bs C/Fuelle",
+        adicional: "Camiseta",
+      }),
+      t,
+      SIN_FACTURA,
+    );
+    expect(r.kgPor1000m).toBeCloseTo(5.52, 6);
+    expect(r.unidPor1000m).toBe(4000);
+    expect(r.desglose.material).toBeCloseTo(29155.643088, 4);
+    expect(r.desglose.fason).toBeCloseTo(8259.7968, 4);
+    expect(r.desglose.impresion).toBeCloseTo(39336.627, 3);
+    expect(r.desglose.master).toBeCloseTo(6487.2696, 4);
+    expect(r.costoConMargen).toBeCloseTo(95725.2369612, 3);
+    expect(r.total).toBeCloseTo(99554.246439648, 3);
+    expect(r.precioUnidad["Costo"]).toBeCloseTo(24.888561609912003, 6);
+    expect(r.precioUnidad["30 dias"]).toBeCloseTo(33.35067255728209, 6);
+    expect(r.precioKg["Costo"]).toBeCloseTo(17341.53, 1);
+  });
+
+  it("Focu (dolar 1645): rinon 40x25, 60 mic, 2 caras - item 1", () => {
+    const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1645);
+    const r = calcularItem(
+      item({
+        ancho: 40,
+        largo: 25,
+        micrones: 60,
+        masterPct: 0.07,
+        colorMaster: "Bco",
+        colores: 1,
+        caras: 2,
+        confeccion: "Bs Riñon",
+        adicional: "Lateral",
+      }),
+      t,
+      SIN_FACTURA,
+    );
+    expect(r.kgPor1000m).toBeCloseTo(44.16, 6);
+    expect(r.desglose.material).toBeCloseTo(235391.572416, 3);
+    expect(r.desglose.fason).toBeCloseTo(55572.048, 3);
+    expect(r.desglose.impresion).toBeCloseTo(79397.241, 3);
+    expect(r.desglose.master).toBeCloseTo(52375.7472, 3);
+    expect(r.total).toBeCloseTo(505592.98390473594, 2);
+    expect(r.precioUnidad["30 dias"]).toBeCloseTo(169.37364960808654, 6);
+  });
+
+  it("Focu (dolar 1645): rinon 50x35, 60 mic, 2 caras - item 2", () => {
+    const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1645);
+    const r = calcularItem(
+      item({
+        ancho: 50,
+        largo: 35,
+        micrones: 60,
+        masterPct: 0.07,
+        colorMaster: "Bco",
+        colores: 1,
+        caras: 2,
+        confeccion: "Bs Riñon",
+        adicional: "Lateral",
+      }),
+      t,
+      SIN_FACTURA,
+    );
+    expect(r.kgPor1000m).toBeCloseTo(55.2, 6);
+    expect(r.unidPor1000m).toBeCloseTo(2857.142857, 5);
+    expect(r.precioUnidad["30 dias"]).toBeCloseTo(285.2699323114805, 6);
+  });
+
+  it("Andrea (dolar 1645): camiseta 40x50 cristal, margen 30%, sin master", () => {
+    const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1645);
+    const r = calcularItem(
+      item({
+        ancho: 40,
+        largo: 50,
+        fuelle: 8,
+        micrones: 50,
+        colorMaster: "Cristal",
+        colores: 1,
+        caras: 1,
+        confeccion: "Bs C/Fuelle",
+        adicional: "Camiseta",
+        margen: 0.3,
+      }),
+      t,
+      SIN_FACTURA,
+    );
+    expect(r.kgPor1000m).toBeCloseTo(36.8, 6);
+    expect(r.desglose.master).toBe(0);
+    expect(r.total).toBeCloseTo(381491.54725135997, 2);
+    expect(r.precioUnidad["30 dias"]).toBeCloseTo(255.5993366584112, 6);
+  });
+
+  it("Cridbull (dolar 1570): rinon 40x35, 60 mic, master 5%", () => {
+    const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1570);
+    const r = calcularItem(
+      item({
+        ancho: 40,
+        largo: 35,
+        micrones: 60,
+        masterPct: 0.05,
+        colorMaster: "Bco",
+        colores: 1,
+        caras: 1,
+        confeccion: "Bs Riñon",
+        adicional: "Lateral",
+      }),
+      t,
+      SIN_FACTURA,
+    );
+    expect(r.desglose.impresion).toBeCloseTo(37888.65, 1);
+    expect(r.desglose.fason).toBeCloseTo(53038.37, 1);
+    expect(r.precioUnidad["30 dias"]).toBeCloseTo(197.04812662847897, 6);
+  });
+});
+
+describe("reglas del motor", () => {
+  const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1645);
+  const base = item({ ancho: 30, largo: 40, micrones: 40, colores: 1 });
+
+  it("con factura no suma IVA al material", () => {
+    const sin = calcularItem(base, t, SIN_FACTURA);
+    const con = calcularItem(base, t, { conFactura: true });
+    expect(sin.desglose.material / con.desglose.material).toBeCloseTo(1.21, 10);
+  });
+
+  it("el extra se suma una sola vez, en cualquier item", () => {
+    const a = calcularItem(base, t, SIN_FACTURA);
+    const b = calcularItem({ ...base, extra: 1000 }, t, SIN_FACTURA);
+    expect(b.total - a.total).toBeCloseTo(1000 * 1.04, 6);
+  });
+
+  it("el ancho hasta 20 cm usa el fason de menos de 20", () => {
+    const r = calcularItem({ ...base, ancho: 20 }, t, SIN_FACTURA);
+    expect(r.desglose.fason).toBeCloseTo(r.kgPor1000m * t.fasonMenos20Kg, 6);
+  });
+
+  it("vender por kg usa el precio por kg y los multiplicadores de kg", () => {
+    const r = calcularItem(base, t, SIN_FACTURA);
+    expect(precioVenta(r, "Kg", "30 dias")).toBeCloseTo(
+      (r.costoConMargen / r.kgPor1000m) * 1.12,
+      6,
+    );
+  });
+
+  it("el fuelle no modifica el calculo (el ancho ya lo incluye)", () => {
+    const a = calcularItem(base, t, SIN_FACTURA);
+    const b = calcularItem({ ...base, fuelle: 8 }, t, SIN_FACTURA);
+    expect(b.total).toBe(a.total);
+  });
+
+  it("falla con medidas invalidas", () => {
+    expect(() => calcularItem({ ...base, largo: 0 }, t, SIN_FACTURA)).toThrow(PricingError);
+    expect(() => calcularItem({ ...base, ancho: -1 }, t, SIN_FACTURA)).toThrow(PricingError);
+  });
+
+  it("falla si falta la tarifa en lugar de devolver 0", () => {
+    expect(() => calcularItem({ ...base, material: "XX" }, t, SIN_FACTURA)).toThrow(/XX/);
+    expect(() => calcularItem({ ...base, confeccion: "Inexistente" }, t, SIN_FACTURA)).toThrow(
+      PricingError,
+    );
+  });
+});

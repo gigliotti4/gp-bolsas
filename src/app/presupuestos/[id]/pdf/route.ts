@@ -1,0 +1,80 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { renderToBuffer } from "@react-pdf/renderer";
+import { getUsuarioOpcional } from "@/lib/auth";
+import { formatearCuit } from "@/lib/cuit";
+import { PresupuestoPdf, type PresupuestoPdfData } from "@/lib/pdf/PresupuestoPdf";
+import { cargarPresupuesto } from "@/lib/presupuestos";
+
+export async function GET(_req: Request, ctx: RouteContext<"/presupuestos/[id]/pdf">) {
+  // La verificacion real de la sesion se hace aca: un route handler no pasa por la pagina.
+  if (!(await getUsuarioOpcional())) return new Response("No autorizado", { status: 401 });
+
+  const { id } = await ctx.params;
+  const n = Number(id);
+  if (!Number.isInteger(n)) return new Response("No encontrado", { status: 404 });
+
+  const pres = await cargarPresupuesto(n);
+  if (!pres) return new Response("No encontrado", { status: 404 });
+  const { p, cliente, items } = pres;
+
+  const datos: PresupuestoPdfData = {
+    numero: p.numero,
+    fecha: p.creadoEn,
+    vence: pres.vence,
+    vendedor: pres.vendedor,
+    condicion: p.condicion,
+    conFactura: p.conFactura,
+    dolar: p.dolar,
+    validezDias: p.validezDias,
+    notas: p.notas,
+    cliente: {
+      razonSocial: cliente.razonSocial,
+      cuit: cliente.cuit ? formatearCuit(cliente.cuit) : null,
+      condicionIva: cliente.condicionIva,
+      contacto: cliente.contacto,
+      telefono: cliente.telefono,
+      email: cliente.email,
+    },
+    items: items.map((it) => {
+      const e = it.entrada;
+      return {
+        orden: it.orden,
+        descripcion: it.descripcion,
+        codigoInterno: it.codigoInterno,
+        medida: `${e.ancho} x ${e.largo} cm${e.fuelle ? ` (fuelle ${e.fuelle})` : ""}`,
+        micrones: e.micrones,
+        material: e.material,
+        colorMaster: e.colorMaster,
+        impresion:
+          e.colores === 0
+            ? "Sin impresión"
+            : `${e.colores} color${e.colores === 1 ? "" : "es"}, ${e.caras} cara${e.caras === 1 ? "" : "s"}`,
+        tipo: [e.confeccion, e.adicional].filter(Boolean).join(" / "),
+        cantidad: it.cantidad,
+        unidadVenta: e.unidadVenta,
+        precio: it.precio,
+      };
+    }),
+    total: pres.total,
+    logo: await readFile(path.join(process.cwd(), "public", "brand", "logo-completo.png")),
+  };
+
+  const buffer = await renderToBuffer(PresupuestoPdf({ d: datos }));
+
+  // Nombre de archivo sin caracteres raros (el nombre del cliente es dato libre).
+  const cliLimpio = cliente.razonSocial
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-zA-Z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+
+  return new Response(new Uint8Array(buffer), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="Presupuesto-${p.numero}-${cliLimpio}.pdf"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
+}

@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import type { ItemEntrada } from "@/lib/pricing/types";
+import { calcularOt } from "./calculo";
+import { otDesdePresupuesto, otVacia, type OrigenPresupuesto } from "./desde-presupuesto";
+import { ordenSchema } from "./input";
+
+const HOY = new Date("2026-12-07T15:00:00Z");
+
+function origen(entrada: Partial<ItemEntrada>, extra: Partial<OrigenPresupuesto> = {}): OrigenPresupuesto {
+  return {
+    presupuestoId: 3,
+    presupuestoItemId: 12,
+    clienteId: 7,
+    descripcion: "Bolsa farmacia",
+    codigoInterno: "FAR-01",
+    cantidad: 10_000,
+    entrada: {
+      unidadVenta: "Unid",
+      ancho: 15,
+      largo: 25,
+      fuelle: 3,
+      micrones: 20,
+      material: "B/D",
+      masterPct: 0.05,
+      colorMaster: "Bco",
+      colores: 1,
+      caras: 1,
+      confeccion: "Bs C/Fuelle",
+      adicional: "Camiseta",
+      extra: 0,
+      margen: 0.15,
+      ...entrada,
+    },
+    resultado: { kgPor1000m: 5.52, unidPor1000m: 4000 },
+    ...extra,
+  };
+}
+
+describe("otDesdePresupuesto", () => {
+  it("precarga el caso Farmacia", () => {
+    const ot = otDesdePresupuesto(origen({}), HOY);
+    expect(ot.clienteId).toBe(7);
+    expect(ot.presupuestoId).toBe(3);
+    expect(ot.presupuestoItemId).toBe(12);
+    expect(ot.trabajo).toBe("Bolsa farmacia");
+    expect(ot.codigoInterno).toBe("FAR-01");
+    expect(ot.fechaEntrega).toBe("2026-12-22");
+    const d = ot.datos;
+    expect(d.descripcionMaterial).toBe("B/D 20 mic Bco");
+    expect(d.extrusion.medida).toBe(15);
+    expect(d.extrusion.micronaje).toBe(20);
+    expect(d.extrusion.material).toBe("B/D");
+    expect(d.extrusion.pctMaster).toBe(5);
+    expect(d.extrusion.color).toBe("Blanco");
+    expect(d.extrusion.bobinaTipo).toBe("3");
+    expect(d.extrusion.metros).toBe(2500); // 10000 bolsas x 25 cm
+    expect(d.impresion.colores).toBe(1);
+    expect(d.impresion.cilindro).toBe(25);
+    expect(d.impresion.posturas).toBe(1);
+    expect(d.impresion.postura).toBeNull();
+    expect(d.confeccion.tipo).toBe("Lateral");
+    expect(d.confeccion.troquelado).toBe("Si");
+    expect(d.embalaje.tipo).toBe("Bolsa");
+    // Lo que sale pasa la validacion y se puede calcular.
+    expect(ordenSchema.safeParse(ot).success).toBe(true);
+    expect(calcularOt(d).bolsasAprox).toBe(10_000);
+  });
+
+  it("venta por kg: metros desde los kg cada 1000 m", () => {
+    const ot = otDesdePresupuesto(origen({ unidadVenta: "Kg" }, { cantidad: 55.2 }), HOY);
+    expect(ot.datos.extrusion.metros).toBeCloseTo(10_000, 6);
+  });
+
+  it("sin cantidad los metros quedan en 0", () => {
+    expect(otDesdePresupuesto(origen({}, { cantidad: null }), HOY).datos.extrusion.metros).toBe(0);
+  });
+
+  it("reciclados van a B/D Rec y abierto al medio se respeta", () => {
+    const ot = otDesdePresupuesto(origen({ material: "Rec. Color", confeccion: "Ab/Medio", adicional: "", colorMaster: "Color" }), HOY);
+    expect(ot.datos.extrusion.material).toBe("B/D Rec");
+    expect(ot.datos.extrusion.color).toBeNull();
+    expect(ot.datos.confeccion.abierto).toBe("Medio");
+    expect(ot.datos.confeccion.tipo).toBe("Fondo");
+  });
+
+  it("sin impresion marca la postura; bobina no lleva confeccion", () => {
+    const ot = otDesdePresupuesto(origen({ colores: 0, confeccion: "Bobina", adicional: "" }), HOY);
+    expect(ot.datos.impresion.postura).toBe("Sin Impresión");
+    expect(ot.datos.confeccion.tipo).toBe("Sin Confeccion");
+    expect(ot.datos.embalaje.tipo).toBe("Bob");
+  });
+
+  it("adicionales de pegado, ultrasonido y perforacion", () => {
+    const ot = otDesdePresupuesto(origen({ confeccion: "Bs Riñon", adicional: "UP-P02", colores: 6 }), HOY);
+    expect(ot.datos.confeccion.perforacion).toBe("Riñon");
+    expect(ot.datos.confeccion.adhesivo).toBe("Inviolable");
+    expect(ot.datos.confeccion.ultrasonido).toBe("Si");
+    expect(ot.datos.impresion.colores).toBe(4);
+  });
+
+  it("descripcion vacia arma una por medida", () => {
+    const ot = otDesdePresupuesto(origen({}, { descripcion: "  " }), HOY);
+    expect(ot.trabajo).toBe("15x25 20 mic");
+  });
+});
+
+describe("ordenSchema", () => {
+  it("una OT vacia no pasa (falta cliente, trabajo y medidas)", () => {
+    const r = ordenSchema.safeParse(otVacia(HOY));
+    expect(r.success).toBe(false);
+  });
+
+  it("exige cilindro cuando hay confeccion", () => {
+    const ot = otDesdePresupuesto(origen({}), HOY);
+    ot.datos.impresion.cilindro = null;
+    const r = ordenSchema.safeParse(ot);
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0]?.path).toEqual(["datos", "impresion", "cilindro"]);
+  });
+
+  it("sin confeccion el cilindro puede faltar", () => {
+    const ot = otDesdePresupuesto(origen({}), HOY);
+    ot.datos.impresion.cilindro = null;
+    ot.datos.confeccion.tipo = "Sin Confeccion";
+    expect(ordenSchema.safeParse(ot).success).toBe(true);
+  });
+});
