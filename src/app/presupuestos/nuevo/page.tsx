@@ -32,6 +32,8 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
       .select({
         id: clientes.id,
         razonSocial: clientes.razonSocial,
+        codigo: clientes.codigo,
+        nombreFantasia: clientes.nombreFantasia,
         cuit: clientes.cuit,
         condicionIva: clientes.condicionIva,
       })

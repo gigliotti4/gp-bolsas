@@ -43,3 +43,6 @@ next-env.d.ts
 # base local (PGlite)
 /.data
 !.env.example
+
+# capturas de pruebas con Playwright MCP
+/.playwright-mcp

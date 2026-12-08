@@ -27,7 +27,9 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
 
   const [filas, origen] = await Promise.all([
     db
-      .select({ id: clientes.id, razonSocial: clientes.razonSocial, cuit: clientes.cuit })
+      .select({ id: clientes.id, razonSocial: clientes.razonSocial,
+        codigo: clientes.codigo,
+        nombreFantasia: clientes.nombreFantasia, cuit: clientes.cuit })
       .from(clientes)
       .where(eq(clientes.activo, true))
       .orderBy(asc(clientes.razonSocial)),

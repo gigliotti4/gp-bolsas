@@ -32,7 +32,9 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/editar">
   if (!ESTADOS_OT_EDITABLES.includes(orden.o.estado)) redirect(`/ordenes/${n}`);
 
   const filas = await db
-    .select({ id: clientes.id, razonSocial: clientes.razonSocial, cuit: clientes.cuit })
+    .select({ id: clientes.id, razonSocial: clientes.razonSocial,
+        codigo: clientes.codigo,
+        nombreFantasia: clientes.nombreFantasia, cuit: clientes.cuit })
     .from(clientes)
     .where(eq(clientes.activo, true))
     .orderBy(asc(clientes.razonSocial));

@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { and, asc, count, eq, ilike, isNull, or } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
+import { BuscadorClientes } from "@/components/BuscadorClientes";
+import { Resaltar } from "@/components/Resaltar";
 import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
 import { getUsuarioActual } from "@/lib/auth";
@@ -82,30 +84,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
 
   return (
     <>
-      <form className="mb-4 flex flex-wrap items-center gap-3" action="/clientes">
-        <input
-          name="q"
-          defaultValue={q}
-          placeholder="Buscar por nombre, código, CUIT, DNI o localidad"
-          className="input max-w-sm"
-        />
-        <select name="vendedor" defaultValue={vendedorFiltro} className="input max-w-xs">
-          <option value="">Todos los vendedores</option>
-          <option value="ninguno">Sin vendedor</option>
-          {listaVendedores.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.nombre}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" name="inactivos" value="1" defaultChecked={verInactivos} />
-          Ver inactivos
-        </label>
-        <button type="submit" className="btn btn-secondary">
-          Buscar
-        </button>
-      </form>
+      <BuscadorClientes q={q} vendedor={vendedorFiltro} inactivos={verInactivos} vendedores={listaVendedores} />
 
       {filas.length === 0 ? (
         <p className="rounded-btn border border-line p-6 text-sm">
@@ -129,8 +108,12 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
               {filas.map(({ c, vendedor }) => (
                 <tr key={c.id} className="border-t border-line">
                   <td className="px-4 py-3 font-semibold text-strong">
-                    {c.razonSocial}
-                    {c.codigo && <span className="ml-2 text-xs font-normal text-foreground/60">#{c.codigo}</span>}
+                    <Resaltar texto={c.razonSocial} q={q} />
+                    {c.codigo && (
+                      <span className="ml-2 text-xs font-normal text-foreground/60">
+                        #<Resaltar texto={c.codigo} q={q} />
+                      </span>
+                    )}
                     {!c.activo && (
                       <span className="ml-2 rounded-btn bg-tint px-2 py-0.5 text-xs font-normal">
                         inactivo
@@ -138,10 +121,18 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    {c.cuit ? formatearCuit(c.cuit) : c.numeroDocumento ? `${c.tipoDocumento ?? "Doc"} ${c.numeroDocumento}` : "—"}
+                    {c.cuit ? (
+                      <Resaltar texto={formatearCuit(c.cuit)} q={q} />
+                    ) : c.numeroDocumento ? (
+                      <>
+                        {c.tipoDocumento ?? "Doc"} <Resaltar texto={c.numeroDocumento} q={q} />
+                      </>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                   <td className="px-4 py-3">{c.condicionIva ?? "—"}</td>
-                  <td className="px-4 py-3">{c.localidad ?? "—"}</td>
+                  <td className="px-4 py-3">{c.localidad ? <Resaltar texto={c.localidad} q={q} /> : "—"}</td>
                   <td className="px-4 py-3">{c.telefono ?? "—"}</td>
                   <td className="px-4 py-3">{vendedor ?? "—"}</td>
                   <td className="flex justify-end gap-3 px-4 py-3">

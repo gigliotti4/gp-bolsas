@@ -1,13 +1,21 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import { SelectorCliente } from "@/components/SelectorCliente";
 import { calcularItem, precioVenta } from "@/lib/pricing/engine";
 import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
 import { CONDICIONES, PricingError, type Condicion, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
 import type { ContextoPublico } from "@/lib/parametros";
 import { guardarPresupuesto, type GuardarState } from "../actions";
 
-type ClienteOpcion = { id: number; razonSocial: string; cuit: string | null; condicionIva: string | null };
+type ClienteOpcion = {
+  id: number;
+  razonSocial: string;
+  cuit: string | null;
+  codigo: string | null;
+  nombreFantasia: string | null;
+  condicionIva: string | null;
+};
 
 type ItemForm = {
   key: number;
@@ -296,15 +304,7 @@ export function EditorPresupuesto({
 
       <section className="grid grid-cols-1 gap-4 rounded-btn border border-line p-4 sm:grid-cols-2 lg:grid-cols-4">
         <Campo etiqueta="Cliente *" ancho="lg:col-span-2">
-          <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} className="input" required>
-            <option value="">Elegí un cliente…</option>
-            {clientes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.razonSocial}
-                {c.cuit ? ` · ${c.cuit}` : ""}
-              </option>
-            ))}
-          </select>
+          <SelectorCliente clientes={clientes} value={clienteId} onChange={setClienteId} required />
         </Campo>
         <Campo etiqueta="Condición de venta">
           <select value={condicion} onChange={(e) => setCondicion(e.target.value as Condicion)} className="input">

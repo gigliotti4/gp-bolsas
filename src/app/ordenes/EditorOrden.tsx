@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useMemo, useState } from "react";
+import { SelectorCliente } from "@/components/SelectorCliente";
 import { calcularOt, type OtCalculo } from "@/lib/ot/calculo";
 import { formatearMinutos } from "@/lib/ot/formato";
 import { ordenSchema, type OrdenPayload } from "@/lib/ot/input";
@@ -31,7 +32,13 @@ import {
 } from "@/lib/ot/opciones";
 import { guardarOrden, type GuardarOrdenState } from "./actions";
 
-export type ClienteOpcion = { id: number; razonSocial: string; cuit: string | null };
+export type ClienteOpcion = {
+  id: number;
+  razonSocial: string;
+  cuit: string | null;
+  codigo: string | null;
+  nombreFantasia: string | null;
+};
 
 /** El formulario guarda todo como texto; al calcular se convierte. */
 type Form = {
@@ -429,15 +436,7 @@ export function EditorOrden({
 
         <Seccion titulo="Cabecera">
           <Campo etiqueta="Cliente *" ancho="col-span-2 lg:col-span-3">
-            <select value={f.clienteId} onChange={(ev) => set("clienteId", ev.target.value)} className="input" required>
-              <option value="">Elegí un cliente…</option>
-              {clientes.map((cl) => (
-                <option key={cl.id} value={cl.id}>
-                  {cl.razonSocial}
-                  {cl.cuit ? ` · ${cl.cuit}` : ""}
-                </option>
-              ))}
-            </select>
+            <SelectorCliente clientes={clientes} value={f.clienteId} onChange={(v) => set("clienteId", v)} required />
           </Campo>
           <Campo etiqueta="OC del cliente">
             <input value={f.oc} onChange={(ev) => set("oc", ev.target.value)} className="input" />

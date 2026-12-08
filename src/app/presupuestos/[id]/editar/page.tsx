@@ -38,6 +38,8 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
       .select({
         id: clientes.id,
         razonSocial: clientes.razonSocial,
+        codigo: clientes.codigo,
+        nombreFantasia: clientes.nombreFantasia,
         cuit: clientes.cuit,
         condicionIva: clientes.condicionIva,
       })
