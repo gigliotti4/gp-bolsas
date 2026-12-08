@@ -51,12 +51,12 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
   return (
     <>
       {Number.isInteger(itemId) && !origen && (
-        <p className="mb-4 rounded-btn bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <p className="mb-4 rounded-btn aviso-atencion px-4 py-3 text-sm">
           No se encontró el ítem de presupuesto indicado. Se arma la orden desde cero.
         </p>
       )}
       {origen && origen.presupuestoEstado !== "aceptado" && (
-        <p className="mb-4 rounded-btn bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <p className="mb-4 rounded-btn aviso-atencion px-4 py-3 text-sm">
           El presupuesto {origen.presupuestoNumero} todavía no está aceptado.
         </p>
       )}

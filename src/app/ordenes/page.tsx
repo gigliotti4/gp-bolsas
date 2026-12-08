@@ -7,6 +7,7 @@ import { clientes, ordenesTrabajo } from "@/db/schema";
 import { requerirAdmin } from "@/lib/auth";
 import { fechaCorta } from "@/lib/ot/formato";
 import { ESTADOS_OT, ETIQUETA_ESTADO_OT, type EstadoOt } from "@/lib/ot/opciones";
+import { Plus } from "lucide-react";
 
 export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
   return (
@@ -15,7 +16,7 @@ export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
       title="Órdenes de trabajo"
       action={
         <Link href="/ordenes/nueva" className="btn btn-primary">
-          + Nueva OT
+          <Plus size={18} aria-hidden="true" /> Nueva OT
         </Link>
       }
     >

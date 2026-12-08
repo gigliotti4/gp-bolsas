@@ -9,6 +9,8 @@ import { clientes, vendedores } from "@/db/schema";
 import { getUsuarioActual } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { cambiarEstadoCliente } from "./actions";
+import { Ban, Pencil, Plus, RotateCcw } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
 
 export default function ClientesPage({ searchParams }: PageProps<"/clientes">) {
   return (
@@ -17,7 +19,7 @@ export default function ClientesPage({ searchParams }: PageProps<"/clientes">) {
       title="Clientes"
       action={
         <Link href="/clientes/nuevo" className="btn btn-primary">
-          + Nuevo cliente
+          <Plus size={18} aria-hidden="true" /> Nuevo cliente
         </Link>
       }
     >
@@ -135,17 +137,20 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
                   <td className="px-4 py-3">{c.localidad ? <Resaltar texto={c.localidad} q={q} /> : "—"}</td>
                   <td className="px-4 py-3">{c.telefono ?? "—"}</td>
                   <td className="px-4 py-3">{vendedor ?? "—"}</td>
-                  <td className="flex justify-end gap-3 px-4 py-3">
-                    <Link href={`/clientes/${c.id}`} className="font-semibold text-brand hover:underline">
-                      Editar
-                    </Link>
-                    <form action={cambiarEstadoCliente}>
-                      <input type="hidden" name="id" value={c.id} />
-                      <input type="hidden" name="activo" value={String(!c.activo)} />
-                      <button type="submit" className="text-foreground/70 hover:underline">
-                        {c.activo ? "Desactivar" : "Reactivar"}
-                      </button>
-                    </form>
+                  <td className="px-4 py-2">
+                    <div className="flex justify-end gap-1">
+                      <BotonIcono href={`/clientes/${c.id}`} icono={Pencil} titulo="Editar cliente" tono="brand" />
+                      <form action={cambiarEstadoCliente}>
+                        <input type="hidden" name="id" value={c.id} />
+                        <input type="hidden" name="activo" value={String(!c.activo)} />
+                        <BotonIcono
+                          type="submit"
+                          icono={c.activo ? Ban : RotateCcw}
+                          titulo={c.activo ? "Desactivar cliente" : "Reactivar cliente"}
+                          tono={c.activo ? "peligro" : "brand"}
+                        />
+                      </form>
+                    </div>
                   </td>
                 </tr>
               ))}

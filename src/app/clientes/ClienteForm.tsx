@@ -103,7 +103,7 @@ export function ClienteForm({ cliente, vendedores }: Props) {
       ))}
 
       {Object.keys(err).length > 0 && (
-        <p role="alert" className="rounded-btn bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p role="alert" className="rounded-btn aviso-error px-3 py-2 text-sm">
           Revisá los campos marcados.
         </p>
       )}

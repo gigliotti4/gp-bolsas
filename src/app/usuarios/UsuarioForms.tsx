@@ -2,11 +2,13 @@
 
 import { useActionState } from "react";
 import { crearUsuario, restablecerPassword, type UsuarioState } from "./actions";
+import { KeyRound } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
 
 function Mensaje({ state }: { state: UsuarioState }) {
   if (state?.error)
     return (
-      <p role="alert" className="rounded-btn bg-red-50 px-3 py-2 text-sm text-red-800">
+      <p role="alert" className="rounded-btn aviso-error px-3 py-2 text-sm">
         {state.error}
       </p>
     );
@@ -69,9 +71,7 @@ export function RestablecerPasswordForm({ id }: { id: number }) {
           autoComplete="new-password"
           className="input py-1 text-sm"
         />
-        <button type="submit" disabled={pending} className="btn btn-secondary py-1 text-sm disabled:opacity-60">
-          Cambiar
-        </button>
+        <BotonIcono type="submit" disabled={pending} icono={KeyRound} titulo="Guardar la nueva contraseña" tono="brand" />
       </div>
       <Mensaje state={state} />
     </form>

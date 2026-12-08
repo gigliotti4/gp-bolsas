@@ -54,4 +54,6 @@ Vitest usa `pool: "vmThreads"` a propósito: con forks/threads falla en Windows.
 
 **Clientes**: `src/lib/clientes-campos.ts` es la única fuente de los campos editables; de ahí salen el formulario, la validación y la fila a guardar. Agregar un campo = una entrada ahí + columna en `schema.ts` + migración. Muchas columnas vienen del listado del sistema anterior (`id_externo`, saldos, etc.) y solo se muestran.
 
+**UI**: acciones de fila o de ítem con `BotonIcono` (`src/components/BotonIcono.tsx`: solo icono de lucide-react, `title` + `aria-label` obligatorios), nunca texto "Editar/Quitar". Los botones principales llevan icono y texto. Tema claro/oscuro por `data-theme` en `<html>` (script inline en `layout.tsx` + `SelectorTema`); usar solo los tokens de `globals.css` (`bg-surface`, `bg-tint`, `border-line`, `text-strong`, `text-brand`, `text-danger`, `.aviso-error`, `.aviso-atencion`), no colores fijos de Tailwind.
+
 **Formularios**: server actions con `useActionState`; los editores complejos (presupuesto, OT) serializan el estado como JSON en un campo `payload` y el servidor lo valida con el mismo schema Zod que usa el navegador. Tras guardar: `revalidatePath` de la lista y el detalle, y `redirect`.

@@ -6,6 +6,8 @@ import { usuarios } from "@/db/schema";
 import { requerirAdmin } from "@/lib/auth";
 import { cambiarEstadoUsuario } from "./actions";
 import { NuevoUsuarioForm, RestablecerPasswordForm } from "./UsuarioForms";
+import { Ban, RotateCcw } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
 
 export default function UsuariosPage() {
   return (
@@ -52,9 +54,12 @@ async function Contenido() {
                       <form action={cambiarEstadoUsuario}>
                         <input type="hidden" name="id" value={u.id} />
                         <input type="hidden" name="activo" value={String(!u.activo)} />
-                        <button type="submit" className="text-foreground/70 hover:underline">
-                          {u.activo ? "Desactivar" : "Reactivar"}
-                        </button>
+                        <BotonIcono
+                          type="submit"
+                          icono={u.activo ? Ban : RotateCcw}
+                          titulo={u.activo ? "Desactivar usuario" : "Reactivar usuario"}
+                          tono={u.activo ? "peligro" : "brand"}
+                        />
                       </form>
                     )}
                   </td>

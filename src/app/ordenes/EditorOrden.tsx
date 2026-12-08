@@ -429,7 +429,7 @@ export function EditorOrden({
           </p>
         )}
         {state?.error && (
-          <p role="alert" className="rounded-btn bg-red-50 px-4 py-3 text-sm text-red-800">
+          <p role="alert" className="rounded-btn aviso-error px-4 py-3 text-sm">
             {state.error}
           </p>
         )}

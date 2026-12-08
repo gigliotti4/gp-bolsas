@@ -7,6 +7,7 @@ import { fechaCorta, formatearMinutos, medidaTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { cambiarEstadoOrden } from "../actions";
+import { Pencil, Printer, Tag, Truck } from "lucide-react";
 
 export default function OrdenPage({ params }: PageProps<"/ordenes/[id]">) {
   return (
@@ -185,7 +186,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
 
       <section className="flex flex-wrap items-end gap-4 rounded-btn border border-line bg-tint p-4">
         <a href={`/ordenes/${o.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">
-          Imprimir OT
+          <Printer size={18} aria-hidden="true" /> Imprimir OT
         </a>
         <form action={`/ordenes/${o.id}/cartel`} target="_blank" className="flex flex-wrap items-end gap-2">
           <label className="etiqueta">
@@ -197,18 +198,18 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             <input name="obs" className="input w-48" />
           </label>
           <button type="submit" className="btn btn-secondary">
-            Cartel de pallet
+            <Tag size={18} aria-hidden="true" /> Cartel de pallet
           </button>
         </form>
         <Link href={`/ordenes/${o.id}/etiqueta`} className="btn btn-secondary">
-          Etiqueta de transporte
+          <Truck size={18} aria-hidden="true" /> Etiqueta de transporte
         </Link>
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
         {editable && (
           <Link href={`/ordenes/${o.id}/editar`} className="btn btn-secondary">
-            Editar
+            <Pencil size={18} aria-hidden="true" /> Editar
           </Link>
         )}
         {ESTADOS_OT.filter((s) => s !== o.estado).map((s) => (

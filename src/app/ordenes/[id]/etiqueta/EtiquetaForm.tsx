@@ -30,7 +30,7 @@ export function EtiquetaForm({
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="ordenId" value={ordenId} />
       {state?.error && (
-        <p role="alert" className="rounded-btn bg-red-50 px-4 py-3 text-sm text-red-800">
+        <p role="alert" className="rounded-btn aviso-error px-4 py-3 text-sm">
           {state.error}
         </p>
       )}

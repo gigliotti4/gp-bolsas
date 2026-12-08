@@ -2,11 +2,13 @@
 
 import { useActionState } from "react";
 import { crearVendedor, guardarVendedor, type VendedorState } from "./actions";
+import { Save } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
 
 function Mensaje({ state }: { state: VendedorState }) {
   if (state?.error)
     return (
-      <p role="alert" className="rounded-btn bg-red-50 px-3 py-2 text-sm text-red-800">
+      <p role="alert" className="rounded-btn aviso-error px-3 py-2 text-sm">
         {state.error}
       </p>
     );
@@ -38,9 +40,7 @@ export function EditarVendedorForm({ id, nombre, comision }: { id: number; nombr
           />
           %
         </label>
-        <button type="submit" disabled={pending} className="btn btn-secondary py-1 text-sm disabled:opacity-60">
-          Guardar
-        </button>
+        <BotonIcono type="submit" disabled={pending} icono={Save} titulo="Guardar nombre y comisión" tono="brand" />
       </div>
       <Mensaje state={state} />
     </form>

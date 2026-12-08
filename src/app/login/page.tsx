@@ -13,14 +13,14 @@ async function RedirigirSiHaySesion() {
 export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-tint p-4">
-      <div className="w-full max-w-sm rounded-btn border border-line bg-white p-8 shadow-sm">
+      <div className="w-full max-w-sm rounded-btn border border-line bg-surface p-8 shadow-sm">
         <Image
           src="/brand/logo-completo.webp"
           alt="GP Bolsas, calidad en bolsas de polietileno"
           width={220}
           height={92}
           priority
-          className="mx-auto mb-6 h-auto w-56"
+          className="mx-auto mb-6 h-auto w-56 rounded-btn bg-logo-plate p-2"
         />
         <h1 className="mb-6 text-center text-lg">Cotizador interno</h1>
         <Suspense fallback={null}>

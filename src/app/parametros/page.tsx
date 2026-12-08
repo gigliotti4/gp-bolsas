@@ -39,7 +39,7 @@ async function Contenido() {
             {dolar.obtenidoEn && <> · consultado {hora.format(dolar.obtenidoEn)}</>}
           </p>
           {dolar.desactualizado && (
-            <p role="alert" className="mt-2 rounded-btn bg-amber-50 px-3 py-1 text-xs text-amber-900">
+            <p role="alert" className="mt-2 rounded-btn aviso-atencion px-3 py-1 text-xs">
               No se pudo actualizar en las últimas 24 horas: se usa la última cotización conocida.
             </p>
           )}

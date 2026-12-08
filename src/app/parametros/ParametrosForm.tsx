@@ -5,6 +5,7 @@ import type { ParametrosUsd } from "@/lib/pricing/tarifas";
 import { CONDICIONES } from "@/lib/pricing/types";
 import { porcentajeATexto } from "@/lib/parametros-form";
 import { guardarParametros, type ParametrosState } from "./actions";
+import { Trash } from "lucide-react";
 
 type Props = {
   datos: ParametrosUsd;
@@ -81,9 +82,14 @@ export function ParametrosForm({ datos, dolarModo, dolarManual }: Props) {
     Object.entries(reg).map(([k, val]) =>
       fila(k, [
         <Num ctx={ctx} key="v" name={`${pre}.${k}`} defecto={String(val)} />,
-        <label key="q" className="flex items-center gap-2 text-xs">
-          <input type="checkbox" name={`quitar.${pre}.${k}`} defaultChecked={v(`quitar.${pre}.${k}`, "") === "on"} />
-          Quitar
+        <label key="q" title="Quitar esta fila al guardar" className="flex items-center gap-2 text-xs text-foreground/70">
+          <input
+            type="checkbox"
+            name={`quitar.${pre}.${k}`}
+            defaultChecked={v(`quitar.${pre}.${k}`, "") === "on"}
+            aria-label="Quitar esta fila al guardar"
+          />
+          <Trash size={14} aria-hidden="true" />
         </label>,
       ]),
     );
@@ -202,7 +208,7 @@ export function ParametrosForm({ datos, dolarModo, dolarManual }: Props) {
           <input name="motivo" defaultValue={v("motivo", "")} aria-invalid={err.motivo ? true : undefined} className="input" placeholder="Ej.: aumento de resina del 5%" />
           {err.motivo && <span className="error-campo">{err.motivo}</span>}
         </label>
-        {state?.mensaje && <p role="alert" className="mt-3 rounded-btn bg-red-50 px-3 py-2 text-sm text-red-800">{state.mensaje}</p>}
+        {state?.mensaje && <p role="alert" className="mt-3 rounded-btn aviso-error px-3 py-2 text-sm">{state.mensaje}</p>}
         {state?.ok && <p role="status" className="mt-3 rounded-btn bg-tint px-3 py-2 text-sm text-brand">{state.ok}</p>}
         <button type="submit" disabled={pending} className="btn btn-primary mt-4 disabled:opacity-60">
           {pending ? "Guardando…" : "Guardar nueva versión"}

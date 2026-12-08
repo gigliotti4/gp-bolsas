@@ -7,6 +7,8 @@ import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
 import { CONDICIONES, PricingError, type Condicion, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
 import type { ContextoPublico } from "@/lib/parametros";
 import { guardarPresupuesto, type GuardarState } from "../actions";
+import { Copy, Trash } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
 
 type ClienteOpcion = {
   id: number;
@@ -285,19 +287,19 @@ export function EditorPresupuesto({
           {f.fechaFuente && <> · informado {f.fechaFuente}</>}
         </span>
         {f.desactualizado && (
-          <span role="alert" className="rounded-btn bg-amber-50 px-2 py-0.5 text-xs text-amber-900">
+          <span role="alert" className="rounded-btn aviso-atencion px-2 py-0.5 text-xs">
             Dato de más de 24 hs: no se pudo actualizar
           </span>
         )}
       </div>
 
       {state?.error && (
-        <p role="alert" className="rounded-btn bg-red-50 px-4 py-3 text-sm text-red-800">
+        <p role="alert" className="rounded-btn aviso-error px-4 py-3 text-sm">
           {state.error}
         </p>
       )}
       {state?.erroresItems?.map((e) => (
-        <p key={e.item} role="alert" className="rounded-btn bg-red-50 px-4 py-3 text-sm text-red-800">
+        <p key={e.item} role="alert" className="rounded-btn aviso-error px-4 py-3 text-sm">
           Ítem {e.item + 1}: {e.mensaje}
         </p>
       ))}
@@ -333,14 +335,10 @@ export function EditorPresupuesto({
           <section key={it.key} className="rounded-btn border border-line p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base">Ítem {i + 1}</h2>
-              <div className="flex gap-3 text-sm">
-                <button type="button" onClick={() => agregar(it)} className="font-semibold text-brand hover:underline">
-                  Duplicar
-                </button>
+              <div className="flex gap-1">
+                <BotonIcono onClick={() => agregar(it)} icono={Copy} titulo="Duplicar ítem" tono="brand" />
                 {items.length > 1 && (
-                  <button type="button" onClick={() => quitar(it.key)} className="text-foreground/70 hover:underline">
-                    Quitar
-                  </button>
+                  <BotonIcono onClick={() => quitar(it.key)} icono={Trash} titulo="Quitar ítem" tono="peligro" />
                 )}
               </div>
             </div>
@@ -452,7 +450,7 @@ export function EditorPresupuesto({
                   <Desglose r={c.resultado} unidadVenta={it.unidadVenta} />
                 </>
               ) : (
-                <p className={`text-sm ${c.estado === "error" ? "text-red-800" : ""}`}>{c.mensaje}</p>
+                <p className={`text-sm ${c.estado === "error" ? "text-danger" : ""}`}>{c.mensaje}</p>
               )}
             </div>
           </section>

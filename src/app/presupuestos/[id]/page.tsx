@@ -9,6 +9,7 @@ import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { ordenesDePresupuesto } from "@/lib/ordenes";
 import { cargarPresupuesto } from "@/lib/presupuestos";
 import { cambiarEstadoPresupuesto } from "../actions";
+import { ClipboardPlus, Copy, FileDown, Pencil } from "lucide-react";
 
 export default function PresupuestoPage({ params }: PageProps<"/presupuestos/[id]">) {
   return (
@@ -108,6 +109,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
                     {e.confeccion && <span className="block text-xs">{e.confeccion}</span>}
                     {esAdmin && p.estado === "aceptado" && (
                       <Link href={`/ordenes/nueva?presupuestoItem=${it.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
+                        <ClipboardPlus size={14} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
                         Generar OT
                       </Link>
                     )}
@@ -175,14 +177,14 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
 
       <div className="flex flex-wrap items-center gap-3">
         <a href={`/presupuestos/${p.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">
-          Descargar PDF
+          <FileDown size={18} aria-hidden="true" /> Descargar PDF
         </a>
         <Link href={`/presupuestos/nuevo?duplicar=${p.id}`} className="btn btn-secondary">
-          Duplicar
+          <Copy size={18} aria-hidden="true" /> Duplicar
         </Link>
         {p.estado === "borrador" && (
           <Link href={`/presupuestos/${p.id}/editar`} className="btn btn-secondary">
-            Editar
+            <Pencil size={18} aria-hidden="true" /> Editar
           </Link>
         )}
         {ESTADOS_PRESUPUESTO.filter((s) => s !== p.estado).map((s) => (

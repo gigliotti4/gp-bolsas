@@ -3,7 +3,13 @@
 /*
  * Marca GP Bolsas (tomada de gpbolsas.com.ar).
  * Verde primario #077A0A, secundario #09980D, acento WhatsApp #25D366,
- * texto #4E4E4E, Montserrat, radio de botones 6px. Tema claro unicamente.
+ * texto #4E4E4E, Montserrat, radio de botones 6px.
+ *
+ * Tema claro y oscuro: el atributo data-theme del <html> lo fija un script
+ * inline en layout.tsx (antes de pintar) y el componente SelectorTema.
+ * Toda la UI usa estas variables (bg-background, bg-surface, bg-tint,
+ * border-line, text-foreground, text-strong, text-brand, text-danger,
+ * .aviso-error, .aviso-atencion): no usar colores fijos de Tailwind.
  */
 :root {
   --brand-primary: #077a0a;
@@ -13,12 +19,41 @@
   --brand-tint: #f1f7f1;
   --brand-border: #d9e5d9;
   --background: #ffffff;
+  --surface: #ffffff;
   --foreground: #4e4e4e;
   --foreground-strong: #2b2b2b;
+  --danger: #b91c1c;
+  --error-bg: #fef2f2;
+  --error-fg: #991b1b;
+  --warn-bg: #fffbeb;
+  --warn-fg: #78350f;
+  color-scheme: light;
 }
+
+[data-theme="dark"] {
+  --brand-primary: #34b63c;
+  --brand-primary-hover: #4ccf54;
+  --brand-secondary: #3fc447;
+  --brand-accent: #25d366;
+  --brand-tint: #1b241c;
+  --brand-border: #2e3a2f;
+  --background: #111513;
+  --surface: #181d19;
+  --foreground: #c3cac3;
+  --foreground-strong: #f1f4f1;
+  --danger: #f87171;
+  --error-bg: #3a1a1a;
+  --error-fg: #fca5a5;
+  --warn-bg: #3a2e12;
+  --warn-fg: #fcd34d;
+  color-scheme: dark;
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
   --color-background: var(--background);
+  --color-surface: var(--surface);
   --color-foreground: var(--foreground);
   --color-strong: var(--foreground-strong);
   --color-brand: var(--brand-primary);
@@ -27,6 +62,9 @@
   --color-accent: var(--brand-accent);
   --color-tint: var(--brand-tint);
   --color-line: var(--brand-border);
+  --color-danger: var(--danger);
+  /* El logo esta disenado sobre blanco: su placa no cambia con el tema. */
+  --color-logo-plate: #ffffff;
   --font-sans: var(--font-montserrat), system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-btn: 6px;
 }
@@ -41,6 +79,10 @@ body {
 h1, h2, h3 {
   color: var(--foreground-strong);
   font-weight: 700;
+}
+
+mark {
+  color: inherit;
 }
 
 /* Botones de la marca */
@@ -82,12 +124,12 @@ h1, h2, h3 {
   border: 1px solid var(--brand-border);
   border-radius: var(--radius-btn);
   padding: 0.5rem 0.75rem;
-  background: #fff;
+  background: var(--surface);
   color: var(--foreground);
   font-weight: 400;
 }
 .input[aria-invalid="true"] {
-  border-color: #b91c1c;
+  border-color: var(--danger);
 }
 .etiqueta {
   display: flex;
@@ -100,5 +142,15 @@ h1, h2, h3 {
 .error-campo {
   font-size: 0.8rem;
   font-weight: 400;
-  color: #b91c1c;
+  color: var(--danger);
+}
+
+/* Avisos */
+.aviso-error {
+  background: var(--error-bg);
+  color: var(--error-fg);
+}
+.aviso-atencion {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
 }
