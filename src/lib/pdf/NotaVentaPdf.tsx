@@ -95,10 +95,11 @@ export function NotaVentaPdf({ d }: { d: NotaVentaPdfData }) {
             <View style={s.emisor}>
               {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
               <Image src={{ data: d.logo, format: "png" }} style={s.logo} />
-              <Text style={s.negrita}>{EMPRESA.nombre}</Text>
-              <Text>{EMPRESA.direccion}</Text>
+              <Text>Razón social: {EMPRESA.razonSocial}</Text>
+              <Text>Domicilio: {EMPRESA.domicilioFiscal}</Text>
+              <Text>{EMPRESA.localidadFiscal}</Text>
               <Text>Condición frente al IVA: IVA {EMPRESA.condicionIva}</Text>
-              {EMPRESA.cuit !== "" && <Text>CUIT N°: {EMPRESA.cuit}</Text>}
+              <Text>CUIT N°: {EMPRESA.cuit}</Text>
               <Text style={{ marginTop: 3, fontSize: 7.5 }}>{AVISO_NO_VALIDO}</Text>
             </View>
             <View style={s.datosNv}>

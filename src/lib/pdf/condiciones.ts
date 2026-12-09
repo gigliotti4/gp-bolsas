@@ -11,8 +11,11 @@ export const EMPRESA = {
   direccion: "SubOficial Perdomo 1856 - Ituzaingó - Buenos Aires",
   telefono: "Tel: (011) 4624-1064 / Whatsapp: +54 9 11 3296-6317",
   emails: "E-Mail: Admin@gpbolsas.com / Ventas@gpbolsas.com",
-  /** Datos fiscales del emisor (los necesita la etapa 2, emision en ARCA). Completar con el CUIT real. */
-  cuit: "",
+  /** Datos fiscales del emisor, como los imprime iPN en la nota de venta (y los que usara la etapa 2, emision en ARCA). */
+  razonSocial: "MAURO DANIEL UGARTECHE",
+  cuit: "20304360810",
+  domicilioFiscal: "Suboficial Perdomo 1856",
+  localidadFiscal: "C.P.: 1718 - Ituzaingo - Buenos Aires - Argentina",
   condicionIva: "Responsable Inscripto",
 } as const;
 
