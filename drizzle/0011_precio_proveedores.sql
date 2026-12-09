@@ -1,0 +1,1 @@
+ALTER TABLE "articulos" ADD COLUMN "precio_proveedores" double precision;

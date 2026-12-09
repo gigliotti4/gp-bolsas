@@ -123,8 +123,13 @@ Las tablas ya estan preparadas (`comprobantes.origen = "arca"`, `cae`, `cae_venc
 
 ## Importar artículos y categorías de iPN
 
-En iPN: Artículos > "Exportación a Excel" > "Exportar todos los artículos" (+ "Incluir atributos"). iPN genera el
-archivo en segundo plano y lo deja en el correo del usuario o en la bandeja de exportaciones. Con el `.xlsx` (o `.csv`):
+En iPN: Inventario > Artículos, elegir la **Lista** de precios ("Clientes"), Buscar sin filtros, "Exportación de
+artículos" > "Exportar todos los artículos" (+ "Incluir atributos") > Generar y aceptar. iPN crea una tarea programada:
+el archivo (un `.zip` con el `.xlsx`) se baja desde Configuración > Tareas programadas > Otros > la tarea > "Descargar
+archivo" (también llega por mail a la casilla del usuario de iPN). iPN exporta **una lista de precios por vez**: repetir
+con "Ferva - Dema" y "Proveedores" (cada una trae artículos propios: la segunda, insumos como tubos de cartón) e
+importar los tres archivos; lo que un archivo no trae
+(la otra lista, el ID) no se pisa. Con el `.xlsx` (o `.csv`):
 
 ```bash
 npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts articulos.xlsx            # muestra el resumen, no guarda
@@ -132,8 +137,9 @@ npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts articu
 npx tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.production.local scripts/importar-articulos-ipn.ts articulos.xlsx --aplicar   # contra Neon
 ```
 
-Reconoce las columnas por nombre (Código, Descripción, Categoría, Marca, Clientes, Ferva - Dema, ID); el resto queda
-en `atributos`. El prefijo numerico del codigo (`123-Cliente-02`) se vincula con `clientes.codigo` o `clientes.id_externo`.
+Reconoce las columnas por nombre (Código, Articulo / Detalle o Descripción, Categoría, Marca, Clientes, Ferva - Dema,
+Proveedores, ID), aunque haya filas de título antes de los encabezados; el resto (Familia, Descripción fiscal, % IVA, medidas, fechas)
+queda en `atributos`. Después de importar artículos, volver a correr las ventas para vincular sus renglones. El prefijo numerico del codigo (`123-Cliente-02`) se vincula con `clientes.codigo` o `clientes.id_externo`.
 Se puede volver a correr con una exportacion nueva. Con PGlite, detener `next dev` antes. Los artículos se ven en
 /articulos y se pueden elegir en el editor de presupuesto (precargan descripcion y codigo interno).
 

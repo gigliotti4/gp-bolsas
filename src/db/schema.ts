@@ -461,6 +461,8 @@ export const articulos = pgTable(
     precioLista: doublePrecision("precio_lista"),
     /** Lista "Ferva - Dema" de iPN. */
     precioLista2: doublePrecision("precio_lista_2"),
+    /** Lista "Proveedores" de iPN (insumos que se compran, p. ej. tubos de carton). */
+    precioProveedores: doublePrecision("precio_proveedores"),
     idExterno: integer("id_externo"),
     /** Columnas del export que no mapean a nada conocido. */
     atributos: jsonb("atributos").$type<Record<string, string>>().notNull().default({}),

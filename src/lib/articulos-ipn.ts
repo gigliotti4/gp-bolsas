@@ -32,13 +32,19 @@ export function normalizarEncabezado(texto: string): string {
     .trim();
 }
 
+/**
+ * Alias de cada columna, en orden de preferencia: si el archivo trae varias,
+ * gana la primera de la lista (el export de iPN trae "Familia" y "Categoría";
+ * la categoria es la segunda y la familia queda como atributo).
+ */
 export const COLUMNAS_IPN = {
   codigo: ["codigo", "cod", "cod articulo", "codigo articulo", "codigo de articulo", "sku"],
-  descripcion: ["descripcion", "nombre", "articulo", "detalle", "nombre articulo"],
+  descripcion: ["articulo / detalle", "descripcion", "nombre", "articulo", "detalle", "nombre articulo"],
   categoria: ["categoria", "rubro", "familia"],
   marca: ["marca"],
   precioLista: ["precio", "precio lista", "precio de lista", "clientes", "lista clientes", "precio clientes", "precio venta", "precio de venta"],
   precioLista2: ["ferva - dema", "ferva dema", "precio ferva - dema", "lista ferva - dema"],
+  precioProveedores: ["proveedores", "lista proveedores", "precio proveedores"],
   idExterno: ["id", "id articulo", "id externo", "idarticulo"],
   stock: ["stock", "stock actual"],
 } as const;
@@ -48,10 +54,23 @@ export type ColumnaIpn = keyof typeof COLUMNAS_IPN;
 export function mapearEncabezados(encabezados: string[]): Partial<Record<ColumnaIpn, string>> {
   const salida: Partial<Record<ColumnaIpn, string>> = {};
   for (const [clave, alias] of Object.entries(COLUMNAS_IPN) as [ColumnaIpn, readonly string[]][]) {
-    const h = encabezados.find((e) => alias.includes(normalizarEncabezado(e)));
-    if (h !== undefined) salida[clave] = h;
+    for (const a of alias) {
+      const h = encabezados.find((e) => normalizarEncabezado(e) === a);
+      if (h !== undefined) {
+        salida[clave] = h;
+        break;
+      }
+    }
   }
   return salida;
+}
+
+/** Numero de serie de fecha de Excel (dias desde 1899-12-30) -> "AAAA-MM-DD hh:mm"; otra cosa -> null. */
+export function fechaSerialExcel(texto: string): string | null {
+  if (!/^\d{4,6}(\.\d+)?$/.test(texto.trim())) return null;
+  const ms = Math.round((Number(texto) - 25569) * 86_400_000);
+  const iso = new Date(ms).toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 }
 
 export type ArticuloImportado = {
@@ -61,6 +80,7 @@ export type ArticuloImportado = {
   marca: string | null;
   precioLista: number | null;
   precioLista2: number | null;
+  precioProveedores: number | null;
   idExterno: number | null;
   /** Numero de cliente del prefijo del codigo, para vincular con `clientes`. */
   numeroCliente: number | null;
@@ -68,10 +88,18 @@ export type ArticuloImportado = {
   atributos: Record<string, string>;
 };
 
-/** "1.234,56" -> 1234.56; "1234.56" -> 1234.56; vacio o no numerico -> null. */
-export function numeroIpn(texto: string | undefined): number | null {
+/**
+ * "1.234,56" -> 1234.56; "1234.56" -> 1234.56; vacio o no numerico -> null.
+ * Con `puntoDecimal` el punto es siempre decimal ("1.250" -> 1.25): se usa
+ * cuando la columna entera viene sin comas (el export .xlsx de iPN).
+ */
+export function numeroIpn(texto: string | undefined, puntoDecimal = false): number | null {
   let s = (texto ?? "").trim().replace(/\s|\$/g, "");
   if (s === "") return null;
+  if (puntoDecimal) {
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
   if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
   else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
   const n = Number(s);
@@ -87,7 +115,11 @@ export function normalizarCategoria(texto: string | undefined): string | null {
 export type FilaMapeada = { ok: true; articulo: ArticuloImportado } | { ok: false; motivo: string };
 
 /** Una fila del export (encabezado original -> valor) a un articulo. */
-export function mapearFilaIpn(fila: Record<string, string>, mapa = mapearEncabezados(Object.keys(fila))): FilaMapeada {
+export function mapearFilaIpn(
+  fila: Record<string, string>,
+  mapa = mapearEncabezados(Object.keys(fila)),
+  preciosConPuntoDecimal = false,
+): FilaMapeada {
   const valor = (c: ColumnaIpn) => (mapa[c] !== undefined ? (fila[mapa[c]] ?? "").trim() : "");
   if (mapa.codigo === undefined) return { ok: false, motivo: "No se encontró la columna de código." };
   const codigo = valor("codigo");
@@ -96,7 +128,9 @@ export function mapearFilaIpn(fila: Record<string, string>, mapa = mapearEncabez
   const usados = new Set(Object.values(mapa));
   const atributos: Record<string, string> = {};
   for (const [k, v] of Object.entries(fila)) {
-    if (!usados.has(k) && v.trim() !== "") atributos[k.trim()] = v.trim();
+    if (usados.has(k) || v.trim() === "") continue;
+    // Las fechas del .xlsx vienen como numero de serie de Excel.
+    atributos[k.trim()] = (/^fecha/.test(normalizarEncabezado(k)) && fechaSerialExcel(v)) || v.trim();
   }
   const idExterno = numeroIpn(valor("idExterno"));
   return {
@@ -106,8 +140,9 @@ export function mapearFilaIpn(fila: Record<string, string>, mapa = mapearEncabez
       descripcion,
       categoria: normalizarCategoria(valor("categoria")),
       marca: valor("marca") || null,
-      precioLista: numeroIpn(valor("precioLista")),
-      precioLista2: numeroIpn(valor("precioLista2")),
+      precioLista: numeroIpn(valor("precioLista"), preciosConPuntoDecimal),
+      precioLista2: numeroIpn(valor("precioLista2"), preciosConPuntoDecimal),
+      precioProveedores: numeroIpn(valor("precioProveedores"), preciosConPuntoDecimal),
       idExterno: idExterno !== null && Number.isInteger(idExterno) ? idExterno : null,
       numeroCliente: parsearCodigoArticulo(codigo)?.numeroCliente ?? null,
       atributos,
@@ -156,9 +191,19 @@ export function parsearCsv(texto: string): string[][] {
   return filas.filter((f) => f.some((c) => c.trim() !== ""));
 }
 
-/** Primera fila como encabezados; devuelve un objeto por fila de datos. */
+/**
+ * Indice de la fila de encabezados: la primera que tiene una columna de codigo
+ * (el export .xlsx de iPN trae dos filas de titulo antes). Si no hay, la primera.
+ */
+export function filaDeEncabezadosArticulos(tabla: (string | number | null | undefined)[][]): number {
+  const alias: readonly string[] = COLUMNAS_IPN.codigo;
+  const i = tabla.findIndex((f) => f.some((c) => alias.includes(normalizarEncabezado(String(c ?? "")))));
+  return i < 0 ? 0 : i;
+}
+
+/** Fila de encabezados (ver `filaDeEncabezadosArticulos`) y un objeto por cada fila de datos que le sigue. */
 export function filasDesdeTabla(tabla: (string | number | null | undefined)[][]): Record<string, string>[] {
-  const [enc, ...datos] = tabla;
+  const [enc, ...datos] = tabla.slice(filaDeEncabezadosArticulos(tabla));
   if (!enc) return [];
   const encabezados = enc.map((h) => String(h ?? "").trim());
   return datos.map((d) => {
@@ -178,20 +223,31 @@ export type ResumenImportacion = {
   sinCliente: string[];
 };
 
-/** Mapea todas las filas y arma el resumen que muestra el script antes de aplicar. */
-export function mapearTablaIpn(filas: Record<string, string>[]): { articulos: ArticuloImportado[]; resumen: ResumenImportacion } {
+/**
+ * Mapea todas las filas y arma el resumen que muestra el script antes de aplicar.
+ * `filaEncabezados` (1 = la primera) solo sirve para numerar las descartadas.
+ * Devuelve tambien `columnas`: el script no pisa los datos de columnas que el
+ * archivo no trae (iPN exporta una lista de precios por vez).
+ */
+export function mapearTablaIpn(
+  filas: Record<string, string>[],
+  filaEncabezados = 1,
+): { articulos: ArticuloImportado[]; resumen: ResumenImportacion; columnas: Partial<Record<ColumnaIpn, string>> } {
   const mapa = mapearEncabezados(Object.keys(filas[0] ?? {}));
+  // Si ningun precio trae coma, el punto es decimal (el .xlsx de iPN: "23.4135").
+  const precios = [mapa.precioLista, mapa.precioLista2, mapa.precioProveedores].filter((c): c is string => c !== undefined);
+  const puntoDecimal = precios.length > 0 && filas.every((f) => precios.every((c) => !(f[c] ?? "").includes(",")));
   const articulos: ArticuloImportado[] = [];
   const descartadas: ResumenImportacion["descartadas"] = [];
   const vistos = new Set<string>();
   filas.forEach((f, i) => {
-    const r = mapearFilaIpn(f, mapa);
+    const r = mapearFilaIpn(f, mapa, puntoDecimal);
     if (!r.ok) {
-      descartadas.push({ fila: i + 2, motivo: r.motivo });
+      descartadas.push({ fila: i + filaEncabezados + 1, motivo: r.motivo });
       return;
     }
     if (vistos.has(r.articulo.codigo)) {
-      descartadas.push({ fila: i + 2, motivo: `Código repetido: ${r.articulo.codigo}` });
+      descartadas.push({ fila: i + filaEncabezados + 1, motivo: `Código repetido: ${r.articulo.codigo}` });
       return;
     }
     vistos.add(r.articulo.codigo);
@@ -199,5 +255,5 @@ export function mapearTablaIpn(filas: Record<string, string>[]): { articulos: Ar
   });
   const categorias = [...new Set(articulos.map((a) => a.categoria).filter((c): c is string => c !== null))].sort();
   const sinCliente = articulos.filter((a) => a.numeroCliente === null).map((a) => a.codigo);
-  return { articulos, resumen: { leidas: filas.length, validas: articulos.length, descartadas, categorias, sinCliente } };
+  return { articulos, resumen: { leidas: filas.length, validas: articulos.length, descartadas, categorias, sinCliente }, columnas: mapa };
 }

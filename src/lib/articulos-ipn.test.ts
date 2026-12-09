@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  fechaSerialExcel,
+  filaDeEncabezadosArticulos,
   filasDesdeTabla,
   mapearEncabezados,
   mapearFilaIpn,
@@ -83,5 +85,54 @@ describe("mapearTablaIpn", () => {
     ]);
     expect(resumen.categorias).toEqual(["Bobinas", "Bolsas impresas", "Bolsas lisas"]);
     expect(resumen.sinCliente).toEqual([]);
+  });
+});
+
+describe("export .xlsx de iPN (Listado de artículos)", () => {
+  // Forma real: dos filas de titulo, "Articulo / Detalle", Familia y Categoria, precio con punto decimal y fechas de Excel.
+  const TABLA = [
+    ["EMPRESA DEMO Listado de artículos", "EMPRESA DEMO Listado de artículos"],
+    ["Lista de precios: Clientes", "Lista de precios: Clientes"],
+    ["Código", "Articulo / Detalle", "Descripción fiscal", "Marca", "Familia", "Categoría", "% IVA", "Clientes", "Fecha de creación"],
+    ["001-Demo-01", "Bs Fondo 30x40/50mic", "Bolsa fiscal", "GP BOLSAS", "Bolsas", "Fondo", "21,00", "1.250", "45616.6899652778"],
+    ["E02-GP-099", "Bs Residuo 60x70", "Bs Residuo fiscal", "", "Bolsas", "Fondo", "21,00", "0.15004", ""],
+  ];
+
+  it("encuentra los encabezados despues de los titulos y prioriza detalle y categoria", () => {
+    const { articulos, resumen, columnas } = mapearTablaIpn(filasDesdeTabla(TABLA), filaDeEncabezadosArticulos(TABLA) + 1);
+    expect(columnas).toMatchObject({ codigo: "Código", descripcion: "Articulo / Detalle", categoria: "Categoría", precioLista: "Clientes" });
+    expect(columnas.precioLista2).toBeUndefined();
+    expect(resumen).toMatchObject({ leidas: 2, validas: 2, categorias: ["Fondo"] });
+    expect(articulos[0]).toMatchObject({
+      codigo: "001-Demo-01",
+      descripcion: "Bs Fondo 30x40/50mic",
+      categoria: "Fondo",
+      precioLista: 1.25,
+      numeroCliente: 1,
+      atributos: { Familia: "Bolsas", "Descripción fiscal": "Bolsa fiscal", "% IVA": "21,00", "Fecha de creación": "2024-11-20 16:33" },
+    });
+    expect(articulos[1].precioLista).toBe(0.15004);
+  });
+
+  it("convierte numeros de serie de Excel y deja lo demas", () => {
+    expect(fechaSerialExcel("45616.6899652778")).toBe("2024-11-20 16:33");
+    expect(fechaSerialExcel("21/11/2024")).toBeNull();
+  });
+
+  it("reconoce la lista Proveedores sin tocar las otras", () => {
+    const tabla = [
+      ["Código", "Articulo / Detalle", "Familia", "Categoría", "Proveedores"],
+      ["Tubos-01", "Tubo - 77x8x2000", "Insumos Generales", "Tubos", "3509.999944"],
+    ];
+    const { articulos, columnas } = mapearTablaIpn(filasDesdeTabla(tabla));
+    expect(columnas.precioProveedores).toBe("Proveedores");
+    expect(columnas.precioLista).toBeUndefined();
+    expect(articulos[0]).toMatchObject({ precioProveedores: 3509.999944, precioLista: null, categoria: "Tubos" });
+  });
+
+  it("numera las descartadas segun la fila real del archivo", () => {
+    const tabla = [...TABLA, ["", "Sin codigo", "", "", "", "", "", "", ""]];
+    const { resumen } = mapearTablaIpn(filasDesdeTabla(tabla), filaDeEncabezadosArticulos(tabla) + 1);
+    expect(resumen.descartadas).toEqual([{ fila: 6, motivo: "Fila sin código." }]);
   });
 });

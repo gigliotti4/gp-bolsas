@@ -75,6 +75,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["
                 <th className="px-4 py-3">Categoría</th>
                 <th className="px-4 py-3 text-right">Precio lista</th>
                 <th className="px-4 py-3 text-right">Ferva - Dema</th>
+                <th className="px-4 py-3 text-right">Proveedores</th>
               </tr>
             </thead>
             <tbody>
@@ -100,6 +101,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["
                   </td>
                   <td className="px-4 py-3 text-right">{a.precioLista !== null ? peso.format(a.precioLista) : "—"}</td>
                   <td className="px-4 py-3 text-right">{a.precioLista2 !== null ? peso.format(a.precioLista2) : "—"}</td>
+                  <td className="px-4 py-3 text-right">{a.precioProveedores !== null ? peso.format(a.precioProveedores) : "—"}</td>
                 </tr>
               ))}
             </tbody>

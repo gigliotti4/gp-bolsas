@@ -4,7 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { crearDb } from "../src/db/client";
 import { leerPrimeraHoja } from "../src/db/leer-xlsx";
 import { articulos, categorias, clientes } from "../src/db/schema";
-import { filasDesdeTabla, mapearTablaIpn, parsearCsv } from "../src/lib/articulos-ipn";
+import { filaDeEncabezadosArticulos, filasDesdeTabla, mapearTablaIpn, parsearCsv } from "../src/lib/articulos-ipn";
 
 /**
  * Importa el catalogo de articulos y categorias exportado desde iPN
@@ -26,12 +26,18 @@ async function main() {
 
   const archivo = readFileSync(resolve(ruta));
   const tabla = extname(ruta).toLowerCase() === ".xlsx" ? leerPrimeraHoja(archivo) : parsearCsv(archivo.toString("utf8"));
-  const { articulos: lista, resumen } = mapearTablaIpn(filasDesdeTabla(tabla));
+  const { articulos: lista, resumen, columnas } = mapearTablaIpn(filasDesdeTabla(tabla), filaDeEncabezadosArticulos(tabla) + 1);
+  // iPN exporta una lista de precios por vez: lo que el archivo no trae no se pisa.
+  const faltan = (["precioLista", "precioLista2", "precioProveedores", "idExterno"] as const).filter((c) => columnas[c] === undefined);
 
   console.log(`Filas leídas: ${resumen.leidas} · válidas: ${resumen.validas} · descartadas: ${resumen.descartadas.length}`);
   for (const d of resumen.descartadas.slice(0, 20)) console.log(`  fila ${d.fila}: ${d.motivo}`);
   if (resumen.descartadas.length > 20) console.log(`  … y ${resumen.descartadas.length - 20} más`);
   console.log(`Categorías (${resumen.categorias.length}): ${resumen.categorias.join(", ") || "—"}`);
+  console.log(
+    `Precio de lista: ${columnas.precioLista ?? "no viene"} · Ferva - Dema: ${columnas.precioLista2 ?? "no viene"} · Proveedores: ${columnas.precioProveedores ?? "no viene"}` +
+      (faltan.length > 0 ? ` (no se modifican: ${faltan.join(", ")})` : ""),
+  );
   if (resumen.sinCliente.length > 0) {
     console.log(`Códigos sin prefijo de cliente (${resumen.sinCliente.length}): ${resumen.sinCliente.slice(0, 10).join(", ")}${resumen.sinCliente.length > 10 ? "…" : ""}`);
   }
@@ -77,9 +83,10 @@ async function main() {
         categoriaId: a.categoria !== null ? (categoriaPorNombre.get(a.categoria) ?? null) : null,
         clienteId,
         marca: a.marca,
-        precioLista: a.precioLista,
-        precioLista2: a.precioLista2,
-        idExterno: a.idExterno,
+        ...(columnas.precioLista !== undefined && { precioLista: a.precioLista }),
+        ...(columnas.precioLista2 !== undefined && { precioLista2: a.precioLista2 }),
+        ...(columnas.precioProveedores !== undefined && { precioProveedores: a.precioProveedores }),
+        ...(columnas.idExterno !== undefined && { idExterno: a.idExterno }),
         atributos: a.atributos,
         activo: true,
         actualizadoEn: new Date(),
