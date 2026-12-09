@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useCallback, useId, useMemo, useState } from "react";
+import { useActionState, useCallback, useMemo, useState } from "react";
 import type { ArticuloEditor } from "@/lib/articulos";
 import { aliasDeCliente, numeroClienteIpn, sugerirCodigoArticulo } from "@/lib/articulos-ipn";
 import { SelectorCliente } from "@/components/SelectorCliente";
@@ -13,6 +13,7 @@ import type { ContextoPublico } from "@/lib/parametros";
 import { guardarPresupuesto, type GuardarState } from "../actions";
 import { Copy, Plus, Trash } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
+import { BuscadorArticulo } from "@/components/BuscadorArticulo";
 
 type ClienteOpcion = {
   id: number;
@@ -233,12 +234,6 @@ export function EditorPresupuesto({
     inicial && inicial.items.length > 0 ? inicial.items.map((it, i) => itemAForm(i + 1, it)) : [nuevoItem(1)],
   );
   const [siguienteKey, setSiguienteKey] = useState((inicial?.items.length ?? 1) + 1);
-  // Articulos del cliente elegido (si no tiene ninguno vinculado, todos).
-  const idListaArticulos = useId();
-  const articulosCliente = useMemo(() => {
-    const propios = articulos.filter((a) => String(a.clienteId) === clienteId);
-    return propios.length > 0 ? propios : articulos;
-  }, [articulos, clienteId]);
   const articuloPorCodigo = (codigo: string) => articulos.find((a) => a.codigo === codigo.trim());
 
   // Codigo sugerido para un diseno nuevo: "NNN-Apodo-NN" con el numero de iPN del cliente.
@@ -385,15 +380,6 @@ export function EditorPresupuesto({
         </Campo>
       </section>
 
-      {articulos.length > 0 && (
-        <datalist id={idListaArticulos}>
-          {articulosCliente.slice(0, 500).map((a) => (
-            <option key={a.id} value={a.codigo}>
-              {a.descripcion}
-            </option>
-          ))}
-        </datalist>
-      )}
 
       {items.map((it, i) => {
         const c = calculados[i];
@@ -436,16 +422,14 @@ export function EditorPresupuesto({
                 })()}
               </Campo>
               {articulos.length > 0 && (
-                <Campo etiqueta="Artículo de iPN (precarga descripción y código)" ancho="col-span-2 sm:col-span-4 lg:col-span-6">
+                // div y no label: dentro hay una lista con opciones clickeables.
+                <div className="etiqueta col-span-2 sm:col-span-4 lg:col-span-6">
+                  Artículo de iPN (precarga descripción y código)
                   <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      list={idListaArticulos}
-                      placeholder="Escribí el código o parte del nombre…"
-                      className="input max-w-md"
-                      onChange={(e) => {
-                        const a = articuloPorCodigo(e.target.value);
-                        if (a) cambiar(it.key, { descripcion: a.descripcion, codigoInterno: a.codigo });
-                      }}
+                    <BuscadorArticulo
+                      articulos={articulos}
+                      clienteId={clienteId}
+                      onElegir={(a) => cambiar(it.key, { descripcion: a.descripcion, codigoInterno: a.codigo })}
                     />
                     {(() => {
                       const a = articuloPorCodigo(it.codigoInterno);
@@ -454,7 +438,7 @@ export function EditorPresupuesto({
                       ) : null;
                     })()}
                   </div>
-                </Campo>
+                </div>
               )}
 
               <Campo etiqueta="Ancho (cm) *">
