@@ -10,7 +10,7 @@ import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
 import { CONDICIONES, PricingError, type Condicion, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
 import type { ContextoPublico } from "@/lib/parametros";
 import { guardarPresupuesto, type GuardarState } from "../actions";
-import { Copy, Trash } from "lucide-react";
+import { Copy, Plus, Trash } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 
 type ClienteOpcion = {
@@ -290,8 +290,13 @@ export function EditorPresupuesto({
 
   const cambiar = (key: number, patch: Partial<ItemForm>) =>
     setItems((prev) => prev.map((it) => (it.key === key ? { ...it, ...patch } : it)));
-  const agregar = (base?: ItemForm) => {
-    setItems((prev) => [...prev, { ...(base ?? nuevoItem(0)), key: siguienteKey }]);
+  /** Agrega un item (vacio o copia de `base`); con `despuesDe` va justo debajo de ese item, si no al final. */
+  const agregar = (base?: ItemForm, despuesDe?: number) => {
+    const nuevo = { ...(base ?? nuevoItem(0)), key: siguienteKey };
+    setItems((prev) => {
+      const i = despuesDe === undefined ? -1 : prev.findIndex((it) => it.key === despuesDe);
+      return i === -1 ? [...prev, nuevo] : [...prev.slice(0, i + 1), nuevo, ...prev.slice(i + 1)];
+    });
     setSiguienteKey((k) => k + 1);
   };
   const quitar = (key: number) => setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.key !== key) : prev));
@@ -381,7 +386,8 @@ export function EditorPresupuesto({
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-base">Ítem {i + 1}</h2>
               <div className="flex gap-1">
-                <BotonIcono onClick={() => agregar(it)} icono={Copy} titulo="Duplicar ítem" tono="brand" />
+                <BotonIcono onClick={() => agregar(it, it.key)} icono={Copy} titulo="Duplicar ítem (la copia queda debajo)" tono="brand" />
+                <BotonIcono onClick={() => agregar(undefined, it.key)} icono={Plus} titulo="Agregar ítem vacío debajo" tono="brand" />
                 {items.length > 1 && (
                   <BotonIcono onClick={() => quitar(it.key)} icono={Trash} titulo="Quitar ítem" tono="peligro" />
                 )}
