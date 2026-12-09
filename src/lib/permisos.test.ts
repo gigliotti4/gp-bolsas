@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   PERMISOS,
   PERMISOS_POR_ROL,
+  clienteAlAlcance,
   inicioSegunPermisos,
   permisosAGuardar,
   permisosEfectivos,
+  presupuestoAlAlcance,
   tieneOficina,
 } from "./permisos";
 
@@ -38,5 +40,39 @@ describe("inicio segun permisos", () => {
     expect(inicioSegunPermisos(["clientes.ver", "produccion.tablet"])).toBe("/");
     expect(inicioSegunPermisos(["produccion.tablet"])).toBe("/produccion");
     expect(inicioSegunPermisos([])).toBe("/sin-acceso");
+  });
+});
+
+describe("alcance sobre clientes", () => {
+  const vendedor = { permisos: PERMISOS_POR_ROL.vendedor.filter((p) => p !== "clientes.todos"), vendedorId: 7 };
+  const sinVinculo = { permisos: ["clientes.ver" as const], vendedorId: null };
+
+  it("con clientes.todos ve cualquier cliente, tenga o no vendedor", () => {
+    const todos = { permisos: ["clientes.ver" as const, "clientes.todos" as const], vendedorId: null };
+    expect(clienteAlAlcance(todos, 3)).toBe(true);
+    expect(clienteAlAlcance(todos, null)).toBe(true);
+  });
+
+  it("sin clientes.todos solo ve los de su vendedor", () => {
+    expect(clienteAlAlcance(vendedor, 7)).toBe(true);
+    expect(clienteAlAlcance(vendedor, 8)).toBe(false);
+    expect(clienteAlAlcance(vendedor, null)).toBe(false);
+  });
+
+  it("un usuario sin vendedor vinculado no ve los clientes sin asignar", () => {
+    expect(clienteAlAlcance(sinVinculo, null)).toBe(false);
+    expect(clienteAlAlcance(sinVinculo, 7)).toBe(false);
+  });
+});
+
+describe("alcance sobre presupuestos", () => {
+  it("sin presupuestos.todos solo los propios", () => {
+    const u = { id: 5, permisos: ["presupuestos.ver" as const, "presupuestos.editar" as const] };
+    expect(presupuestoAlAlcance(u, 5)).toBe(true);
+    expect(presupuestoAlAlcance(u, 6)).toBe(false);
+  });
+
+  it("con presupuestos.todos cualquiera", () => {
+    expect(presupuestoAlAlcance({ id: 5, permisos: ["presupuestos.todos"] }, 6)).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
 import { articulosDeCliente } from "@/lib/articulos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
+import { clienteAlAlcance } from "@/lib/permisos";
 import { ClienteForm } from "../ClienteForm";
 
 export default function EditarClientePage({ params }: PageProps<"/clientes/[id]">) {
@@ -25,7 +26,7 @@ async function Contenido({ params }: { params: PageProps<"/clientes/[id]">["para
   if (!Number.isInteger(n)) notFound();
   const [cliente] = await db.select().from(clientes).where(eq(clientes.id, n)).limit(1);
   if (!cliente) notFound();
-  if (!tienePermiso(usuario, "clientes.todos") && cliente.vendedorId !== usuario.vendedorId) notFound();
+  if (!clienteAlAlcance(usuario, cliente.vendedorId)) notFound();
   const soloLectura = !tienePermiso(usuario, "clientes.editar");
   const [vs, articulos] = await Promise.all([
     db

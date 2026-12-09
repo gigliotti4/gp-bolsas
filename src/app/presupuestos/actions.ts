@@ -5,16 +5,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { ESTADOS_PRESUPUESTO, clientes, comprobantes, ordenesTrabajo, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
-import { requerirPermiso, tienePermiso, type UsuarioSesion } from "@/lib/auth";
+import { requerirPermiso, type UsuarioSesion } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { ETIQUETA_TIPO_COMPROBANTE, calcularImportes, formatearNumeroComprobante, parsearComprobante } from "@/lib/facturacion";
+import { clienteAlAlcance, presupuestoAlAlcance } from "@/lib/permisos";
 import { notaSchema, puedeTransicionar, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { calcularPresupuesto, presupuestoSchema, type ItemCalculado } from "@/lib/presupuesto-input";
 import { aContextoPublico, contextoCotizacion, type ContextoPublico } from "@/lib/parametros";
 
 /** Sin "presupuestos.todos" solo se tocan los presupuestos propios (los que creo el mismo usuario). */
 function esPropio(usuario: UsuarioSesion, vendedorId: number): boolean {
-  return tienePermiso(usuario, "presupuestos.todos") || vendedorId === usuario.id;
+  return presupuestoAlAlcance(usuario, vendedorId);
 }
 
 export type GuardarState =
@@ -59,6 +60,21 @@ export async function guardarPresupuesto(
 
   const [cliente] = await db.select().from(clientes).where(eq(clientes.id, p.clienteId)).limit(1);
   if (!cliente || !cliente.activo) return { error: "El cliente elegido no existe o está inactivo." };
+  if (!clienteAlAlcance(usuario, cliente.vendedorId)) {
+    // Sin "clientes.todos" se cotiza solo a clientes propios; al editar se puede conservar el cliente que ya tenia.
+    const idTexto = formData.get("presupuestoId");
+    const idPrevio = idTexto === null ? NaN : Number(idTexto);
+    const [previo] = Number.isInteger(idPrevio)
+      ? await db
+          .select({ clienteId: presupuestos.clienteId, vendedorId: presupuestos.vendedorId })
+          .from(presupuestos)
+          .where(eq(presupuestos.id, idPrevio))
+          .limit(1)
+      : [];
+    if (!previo || previo.clienteId !== p.clienteId || !esPropio(usuario, previo.vendedorId)) {
+      return { error: "Ese cliente no está asignado a vos." };
+    }
+  }
 
   // Siempre se recalcula con los parametros y el dolar de este momento.
   const ctx = await contextoCotizacion();

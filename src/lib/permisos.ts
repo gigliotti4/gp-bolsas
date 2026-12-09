@@ -90,3 +90,21 @@ export function inicioSegunPermisos(permisos: readonly Permiso[]): string {
   if (permisos.includes("produccion.tablet")) return "/produccion";
   return "/sin-acceso";
 }
+
+/**
+ * Alcance sobre clientes: con "clientes.todos" se ven todos; sin el, solo los
+ * asignados al vendedor vinculado al usuario. Un usuario sin vendedor vinculado
+ * no ve ninguno (un cliente sin vendedor no "coincide" con un usuario sin vinculo).
+ */
+export function clienteAlAlcance(
+  usuario: { permisos: readonly Permiso[]; vendedorId: number | null },
+  vendedorDelCliente: number | null,
+): boolean {
+  if (usuario.permisos.includes("clientes.todos")) return true;
+  return usuario.vendedorId !== null && vendedorDelCliente === usuario.vendedorId;
+}
+
+/** Alcance sobre presupuestos: con "presupuestos.todos" todos; sin el, solo los que creo el usuario. */
+export function presupuestoAlAlcance(usuario: { id: number; permisos: readonly Permiso[] }, creadoPor: number): boolean {
+  return usuario.permisos.includes("presupuestos.todos") || creadoPor === usuario.id;
+}

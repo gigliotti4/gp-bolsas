@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
 import { requerirPermiso, tienePermiso, type UsuarioSesion } from "@/lib/auth";
 import { CAMPOS, parsearCliente } from "@/lib/clientes-campos";
+import { clienteAlAlcance } from "@/lib/permisos";
 import { formatearCuit } from "@/lib/cuit";
 
 export type ClienteState =
@@ -55,7 +56,7 @@ export async function cambiarEstadoCliente(formData: FormData) {
 async function puedeTocar(usuario: UsuarioSesion, clienteId: number): Promise<boolean> {
   if (tienePermiso(usuario, "clientes.todos")) return true;
   const [c] = await db.select({ vendedorId: clientes.vendedorId }).from(clientes).where(eq(clientes.id, clienteId)).limit(1);
-  return c !== undefined && c.vendedorId !== null && c.vendedorId === usuario.vendedorId;
+  return c !== undefined && clienteAlAlcance(usuario, c.vendedorId);
 }
 
 /** Campos del alta rapida desde el cotizador; el resto se completa despues en Clientes. */

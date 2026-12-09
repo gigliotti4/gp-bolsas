@@ -46,3 +46,6 @@ next-env.d.ts
 
 # capturas de pruebas con Playwright MCP
 /.playwright-mcp
+
+# grafo de conocimiento generado por graphify
+/graphify-out

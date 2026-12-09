@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { and, asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
@@ -8,6 +9,7 @@ import { articulosParaEditor } from "@/lib/articulos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
+import { presupuestoAlAlcance } from "@/lib/permisos";
 import { cargarPresupuesto } from "@/lib/presupuestos";
 import { aInicialEditor } from "../inicial-editor";
 import { EditorPresupuesto } from "./EditorPresupuesto";
@@ -46,6 +48,9 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
     Number.isInteger(idDuplicar) ? cargarPresupuesto(idDuplicar) : Promise.resolve(null),
     articulosParaEditor(),
   ]);
+
+  // Solo se duplica un presupuesto que el usuario puede ver.
+  if (origen && !presupuestoAlAlcance(usuario, origen.p.vendedorId)) notFound();
 
   const puedeCrearCliente = tienePermiso(usuario, "clientes.editar");
   if (filas.length === 0 && !puedeCrearCliente) {
