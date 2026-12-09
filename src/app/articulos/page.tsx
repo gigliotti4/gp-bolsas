@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { BuscadorArticulos } from "@/components/BuscadorArticulos";
 import { Resaltar } from "@/components/Resaltar";
 import { listarArticulos, listarCategorias } from "@/lib/articulos";
 import { requerirPermiso } from "@/lib/auth";
@@ -17,7 +18,7 @@ export default function ArticulosPage({ searchParams }: PageProps<"/articulos">)
 }
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
-const MAX = 300;
+const POR_PAGINA = 100;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["searchParams"] }) {
   await requerirPermiso("articulos.ver");
@@ -29,33 +30,46 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["
   const filtrados = todos.filter(
     (a) => (categoriaId === null || a.categoriaId === categoriaId) && coincide([a.codigo, a.descripcion, a.cliente, a.categoria, a.marca], q),
   );
-  const filas = filtrados.slice(0, MAX);
+  const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));
+  const pagina = Math.min(paginas, Math.max(1, Number(sp.pagina) || 1));
+  const filas = filtrados.slice((pagina - 1) * POR_PAGINA, pagina * POR_PAGINA);
+  const enlace = (p: number) => {
+    const u = new URLSearchParams();
+    if (q) u.set("q", q);
+    if (categoriaId !== null) u.set("categoria", String(categoriaId));
+    if (p > 1) u.set("pagina", String(p));
+    const t = u.toString();
+    return t ? `/articulos?${t}` : "/articulos";
+  };
+
+  const paginador = paginas > 1 && (
+    <div className="flex items-center gap-4 text-sm">
+      <span>
+        Página {pagina} de {paginas}
+      </span>
+      {pagina > 1 && (
+        <Link href={enlace(pagina - 1)} className="font-semibold text-brand hover:underline">
+          ← Anterior
+        </Link>
+      )}
+      {pagina < paginas && (
+        <Link href={enlace(pagina + 1)} className="font-semibold text-brand hover:underline">
+          Siguiente →
+        </Link>
+      )}
+    </div>
+  );
 
   return (
     <>
-      <form className="mb-4 flex flex-wrap items-center gap-3" action="/articulos">
-        <input name="q" defaultValue={q} placeholder="Buscar por código, descripción, cliente o categoría" className="input max-w-sm" />
-        <select name="categoria" defaultValue={categoriaId ?? ""} className="input max-w-[14rem]">
-          <option value="">Todas las categorías</option>
-          {categorias.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.nombre}
-            </option>
-          ))}
-        </select>
-        <button type="submit" className="btn btn-secondary">
-          Filtrar
-        </button>
-        {(q || categoriaId !== null) && (
-          <Link href="/articulos" className="text-sm font-semibold text-brand hover:underline">
-            Limpiar
-          </Link>
-        )}
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <BuscadorArticulos q={q} categoria={categoriaId !== null ? String(categoriaId) : ""} categorias={categorias} />
         <span className="ml-auto text-xs text-foreground/70">
           {filtrados.length === todos.length ? `${todos.length} artículos` : `${filtrados.length} de ${todos.length} artículos`}
-          {filtrados.length > MAX && ` · se muestran ${MAX}`}
+          {filtrados.length > 0 &&
+            ` · ${(pagina - 1) * POR_PAGINA + 1}–${(pagina - 1) * POR_PAGINA + filas.length}`}
         </span>
-      </form>
+      </div>
 
       {todos.length === 0 ? (
         <p className="rounded-btn border border-line p-6 text-sm">
@@ -108,6 +122,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["
           </table>
         </div>
       )}
+      {paginador && <div className="mt-4">{paginador}</div>}
     </>
   );
 }

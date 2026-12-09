@@ -51,7 +51,7 @@ function condiciones(f: FiltrosVentas): SQL | undefined {
 
 export type ResumenListado = { cantidad: number; neto: number; total: number; desde: string | null; hasta: string | null };
 
-export async function listarVentasIpn(f: FiltrosVentas, limite = 300) {
+export async function listarVentasIpn(f: FiltrosVentas, limite = 300, desdeFila = 0) {
   const where = condiciones(f);
   const [filas, [resumen]] = await Promise.all([
     db
@@ -73,7 +73,8 @@ export async function listarVentasIpn(f: FiltrosVentas, limite = 300) {
       .leftJoin(clientes, eq(ventasIpn.clienteId, clientes.id))
       .where(where)
       .orderBy(desc(ventasIpn.fecha), desc(ventasIpn.numero), desc(ventasIpn.id))
-      .limit(limite),
+      .limit(limite)
+      .offset(desdeFila),
     db
       .select({
         cantidad: sql<number>`count(*)`.mapWith(Number),

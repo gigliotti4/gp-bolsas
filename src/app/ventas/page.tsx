@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { BuscadorVentas } from "@/components/BuscadorVentas";
 import { Resaltar } from "@/components/Resaltar";
 import { requerirPermiso } from "@/lib/auth";
 import { fechaCorta } from "@/lib/ot/formato";
@@ -18,7 +19,7 @@ export default function VentasPage({ searchParams }: PageProps<"/ventas">) {
 }
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
-const MAX = 300;
+const POR_PAGINA = 100;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/ventas">["searchParams"] }) {
   await requerirPermiso("facturacion");
@@ -32,9 +33,25 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ventas">["sea
     cuenta: sp.cuenta === "A" || sp.cuenta === "B" ? (sp.cuenta as CuentaIpn) : null,
     clienteId: typeof sp.cliente === "string" && /^\d+$/.test(sp.cliente) ? Number(sp.cliente) : null,
   };
-  const hayFiltros = !!(filtros.q || filtros.tipo || filtros.desde || filtros.hasta || filtros.cuenta || filtros.clienteId !== null);
+  const pagina = Math.max(1, Number(sp.pagina) || 1);
 
-  const [{ filas, resumen }, tipos] = await Promise.all([listarVentasIpn(filtros, MAX), tiposDeVentaIpn()]);
+  const [{ filas, resumen }, tipos] = await Promise.all([
+    listarVentasIpn(filtros, POR_PAGINA, (pagina - 1) * POR_PAGINA),
+    tiposDeVentaIpn(),
+  ]);
+  const paginas = Math.max(1, Math.ceil(resumen.cantidad / POR_PAGINA));
+  const enlace = (p: number) => {
+    const u = new URLSearchParams();
+    if (filtros.q) u.set("q", filtros.q);
+    if (filtros.tipo) u.set("tipo", filtros.tipo);
+    if (filtros.cuenta) u.set("cuenta", filtros.cuenta);
+    if (filtros.desde) u.set("desde", filtros.desde);
+    if (filtros.hasta) u.set("hasta", filtros.hasta);
+    if (filtros.clienteId !== null) u.set("cliente", String(filtros.clienteId));
+    if (p > 1) u.set("pagina", String(p));
+    const t = u.toString();
+    return t ? `/ventas?${t}` : "/ventas";
+  };
 
   if (tipos.length === 0) {
     return (
@@ -57,53 +74,17 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ventas">["sea
 
   return (
     <>
-      <form className="mb-4 flex flex-wrap items-end gap-3" action="/ventas">
-        {filtros.clienteId !== null && <input type="hidden" name="cliente" value={filtros.clienteId} />}
-        <label className="grid gap-1 text-xs">
-          Buscar
-          <input
-            name="q"
-            defaultValue={filtros.q}
-            placeholder="Cliente, CUIT, número, vendedor o artículo"
-            className="input w-72"
-          />
-        </label>
-        <label className="grid gap-1 text-xs">
-          Tipo
-          <select name="tipo" defaultValue={filtros.tipo ?? ""} className="input w-52">
-            <option value="">Todos</option>
-            {tipos.map((t) => (
-              <option key={t} value={t}>
-                {NOMBRE_TIPO_IPN[t] ? `${t} · ${NOMBRE_TIPO_IPN[t]}` : t}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="grid gap-1 text-xs">
-          Cuenta
-          <select name="cuenta" defaultValue={filtros.cuenta ?? ""} className="input w-56">
-            <option value="">Todas</option>
-            <option value="A">A · facturas y notas con letra</option>
-            <option value="B">B · remitos y notas internas</option>
-          </select>
-        </label>
-        <label className="grid gap-1 text-xs">
-          Desde
-          <input type="month" name="desde" defaultValue={filtros.desde ?? ""} className="input w-40" />
-        </label>
-        <label className="grid gap-1 text-xs">
-          Hasta
-          <input type="month" name="hasta" defaultValue={filtros.hasta ?? ""} className="input w-40" />
-        </label>
-        <button type="submit" className="btn btn-secondary">
-          Filtrar
-        </button>
-        {hayFiltros && (
-          <Link href="/ventas" className="pb-2 text-sm font-semibold text-brand hover:underline">
-            Limpiar
-          </Link>
-        )}
-      </form>
+      <BuscadorVentas
+        filtros={{
+          q: filtros.q,
+          tipo: filtros.tipo ?? "",
+          cuenta: filtros.cuenta ?? "",
+          desde: filtros.desde ?? "",
+          hasta: filtros.hasta ?? "",
+          cliente: filtros.clienteId !== null ? String(filtros.clienteId) : "",
+        }}
+        tipos={tipos.map((t) => ({ valor: t, etiqueta: NOMBRE_TIPO_IPN[t] ? `${t} · ${NOMBRE_TIPO_IPN[t]}` : t }))}
+      />
 
       {filtros.clienteId !== null && (
         <p className="mb-4 text-sm">
@@ -173,11 +154,24 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ventas">["sea
               </tbody>
             </table>
           </div>
-          {resumen.cantidad > filas.length && (
-            <p className="mt-2 text-xs text-foreground/70">
-              Se muestran los {filas.length} más recientes de {resumen.cantidad.toLocaleString("es-AR")}; los totales de arriba son de todos.
-              Filtrá por mes o cliente para ver el resto.
-            </p>
+          {paginas > 1 && (
+            <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
+              <span>
+                {(pagina - 1) * POR_PAGINA + 1}–{(pagina - 1) * POR_PAGINA + filas.length} de{" "}
+                {resumen.cantidad.toLocaleString("es-AR")} · página {pagina} de {paginas}
+              </span>
+              {pagina > 1 && (
+                <Link href={enlace(pagina - 1)} className="font-semibold text-brand hover:underline">
+                  ← Anterior
+                </Link>
+              )}
+              {pagina < paginas && (
+                <Link href={enlace(pagina + 1)} className="font-semibold text-brand hover:underline">
+                  Siguiente →
+                </Link>
+              )}
+              <span className="text-xs text-foreground/70">Los totales de arriba son de todos los comprobantes filtrados.</span>
+            </div>
           )}
         </>
       )}
