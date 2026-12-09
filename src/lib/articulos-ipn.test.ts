@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  aliasDeCliente,
+  numeroClienteIpn,
+  sugerirCodigoArticulo,
   fechaSerialExcel,
   filaDeEncabezadosArticulos,
   filasDesdeTabla,
@@ -134,5 +137,32 @@ describe("export .xlsx de iPN (Listado de artículos)", () => {
     const tabla = [...TABLA, ["", "Sin codigo", "", "", "", "", "", "", ""]];
     const { resumen } = mapearTablaIpn(filasDesdeTabla(tabla), filaDeEncabezadosArticulos(tabla) + 1);
     expect(resumen.descartadas).toEqual([{ fila: 6, motivo: "Fila sin código." }]);
+  });
+});
+
+describe("sugerirCodigoArticulo", () => {
+  const catalogo = ["634-Javier-01", "634-Javier-02", "634-Javier-03", "125-Fratelli-01", "033-malva-01", "BOLSA-GENERICA"];
+  it("sigue con el apodo y el diseno siguiente del cliente", () => {
+    expect(sugerirCodigoArticulo(634, "Folex", catalogo)).toEqual({ codigo: "634-Javier-04", alias: "Javier", diseno: 4, aliasExistente: true });
+  });
+  it("cuenta los codigos ya usados en el presupuesto", () => {
+    expect(sugerirCodigoArticulo(634, "Folex", [...catalogo, "634-Javier-04"]).codigo).toBe("634-Javier-05");
+  });
+  it("cliente sin articulos: apodo por defecto y diseno 01, numero a 3 digitos", () => {
+    expect(sugerirCodigoArticulo(33, "Malva", ["125-Fratelli-01"])).toEqual({ codigo: "033-Malva-01", alias: "Malva", diseno: 1, aliasExistente: false });
+  });
+  it("con varios apodos usa el mas repetido", () => {
+    expect(sugerirCodigoArticulo(490, "X", ["490-AP-01", "490-AP-BS-06", "490-AP-BS-05"]).codigo).toBe("490-AP-BS-07");
+  });
+  it("arma el apodo desde el nombre del cliente", () => {
+    expect(aliasDeCliente({ razonSocial: "Folex - Javier" })).toBe("Folex");
+    expect(aliasDeCliente({ nombreFantasia: "Panadería Ñandú", razonSocial: "SRL" })).toBe("Panaderia");
+    expect(aliasDeCliente({ nombreFantasia: " ", razonSocial: "123 celepan s.a." })).toBe("Celepan");
+  });
+  it("lee el numero de cliente de iPN", () => {
+    expect(numeroClienteIpn("634")).toBe(634);
+    expect(numeroClienteIpn(" 033 ")).toBe(33);
+    expect(numeroClienteIpn("C-12")).toBeNull();
+    expect(numeroClienteIpn(null)).toBeNull();
   });
 });

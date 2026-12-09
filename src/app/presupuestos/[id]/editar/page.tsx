@@ -4,7 +4,7 @@ import { and, asc, eq, or } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
-import { articulosParaEditor } from "@/lib/articulos";
+import { articulosParaEditor, codigosUsadosEnPresupuestos } from "@/lib/articulos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
@@ -38,7 +38,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
   // Solo los borradores se editan; los demas se duplican.
   if (pres.p.estado !== "borrador") redirect(`/presupuestos/${n}`);
 
-  const [ctx, filas, articulos] = await Promise.all([
+  const [ctx, filas, articulos, codigosUsados] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -53,6 +53,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
       .where(and(eq(clientes.activo, true), clientesVisibles))
       .orderBy(asc(clientes.razonSocial)),
     articulosParaEditor(),
+    codigosUsadosEnPresupuestos(),
   ]);
 
   return (
@@ -62,6 +63,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
       </p>
       <EditorPresupuesto
         articulos={articulos}
+        codigosUsados={codigosUsados}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={aInicialEditor(pres, true)}

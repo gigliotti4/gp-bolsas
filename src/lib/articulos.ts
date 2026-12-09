@@ -1,7 +1,7 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
-import { articulos, categorias, clientes, type Articulo } from "@/db/schema";
+import { articulos, categorias, clientes, presupuestoItems, type Articulo } from "@/db/schema";
 
 export type ArticuloListado = Articulo & { cliente: string | null; categoria: string | null };
 
@@ -48,4 +48,13 @@ export async function articulosDeCliente(clienteId: number): Promise<ArticuloLis
     .where(eq(articulos.clienteId, clienteId))
     .orderBy(asc(articulos.codigo));
   return filas.map((f) => ({ ...f.a, cliente: null, categoria: f.categoria }));
+}
+
+/** Codigos internos ya usados en presupuestos (disenos nuevos que todavia no estan en el catalogo de iPN). */
+export async function codigosUsadosEnPresupuestos(): Promise<string[]> {
+  const filas = await db
+    .selectDistinct({ codigo: presupuestoItems.codigoInterno })
+    .from(presupuestoItems)
+    .where(isNotNull(presupuestoItems.codigoInterno));
+  return filas.map((f) => f.codigo).filter((c): c is string => c !== null);
 }

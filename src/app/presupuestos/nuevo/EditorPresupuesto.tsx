@@ -2,6 +2,7 @@
 
 import { useActionState, useCallback, useId, useMemo, useState } from "react";
 import type { ArticuloEditor } from "@/lib/articulos";
+import { aliasDeCliente, numeroClienteIpn, sugerirCodigoArticulo } from "@/lib/articulos-ipn";
 import { SelectorCliente } from "@/components/SelectorCliente";
 import { ModalNuevoCliente } from "@/components/ModalNuevoCliente";
 import type { ClienteCreado } from "@/app/clientes/actions";
@@ -193,6 +194,7 @@ export function EditorPresupuesto({
   contexto,
   inicial,
   articulos = [],
+  codigosUsados = [],
   puedeCrearCliente = false,
 }: {
   clientes: ClienteOpcion[];
@@ -202,6 +204,8 @@ export function EditorPresupuesto({
   inicial?: InicialEditor;
   /** Catalogo de iPN: elegir uno precarga descripcion y codigo interno. */
   articulos?: ArticuloEditor[];
+  /** Codigos internos ya usados en otros presupuestos, para no repetir el numero de diseno. */
+  codigosUsados?: string[];
 }) {
   const [state, action, pending] = useActionState<GuardarState, FormData>(guardarPresupuesto, undefined);
   // Si el servidor avisa que cambio el dolar o los parametros, se usan los nuevos.
@@ -236,6 +240,18 @@ export function EditorPresupuesto({
     return propios.length > 0 ? propios : articulos;
   }, [articulos, clienteId]);
   const articuloPorCodigo = (codigo: string) => articulos.find((a) => a.codigo === codigo.trim());
+
+  // Codigo sugerido para un diseno nuevo: "NNN-Apodo-NN" con el numero de iPN del cliente.
+  const clienteElegido = listaClientes.find((c) => String(c.id) === clienteId);
+  const numeroCliente = numeroClienteIpn(clienteElegido?.codigo);
+  const sugerencia =
+    clienteElegido && numeroCliente !== null
+      ? sugerirCodigoArticulo(numeroCliente, aliasDeCliente(clienteElegido), [
+          ...articulos.map((a) => a.codigo),
+          ...codigosUsados,
+          ...items.map((it) => it.codigoInterno),
+        ]).codigo
+      : null;
 
   const materiales = Object.keys(tarifas.coefMaterial).filter((k) => k in tarifas.precioMaterialKg);
   const masters = Object.keys(tarifas.masterKg);
@@ -400,6 +416,24 @@ export function EditorPresupuesto({
               </Campo>
               <Campo etiqueta="Cód. interno" ancho="col-span-2">
                 <input value={it.codigoInterno} onChange={(e) => cambiar(it.key, { codigoInterno: e.target.value })} className="input" />
+                {(() => {
+                  const codigo = it.codigoInterno.trim();
+                  const repetido = codigo === "" ? -1 : items.findIndex((otro) => otro.key !== it.key && otro.codigoInterno.trim() === codigo);
+                  if (sugerencia && (codigo === "" || repetido !== -1)) {
+                    return (
+                      <span className="mt-1 block text-xs font-normal">
+                        {codigo === "" ? "Diseño nuevo: " : `Repite el código del ítem ${repetido + 1}. Nuevo: `}
+                        <button type="button" onClick={() => cambiar(it.key, { codigoInterno: sugerencia })} className="font-semibold text-brand hover:underline">
+                          usar {sugerencia}
+                        </button>
+                      </span>
+                    );
+                  }
+                  if (codigo === "" && clienteElegido && numeroCliente === null) {
+                    return <span className="mt-1 block text-xs font-normal text-foreground/70">El cliente no tiene número de iPN: el código va a mano.</span>;
+                  }
+                  return null;
+                })()}
               </Campo>
               {articulos.length > 0 && (
                 <Campo etiqueta="Artículo de iPN (precarga descripción y código)" ancho="col-span-2 sm:col-span-4 lg:col-span-6">

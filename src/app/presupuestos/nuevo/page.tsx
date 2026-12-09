@@ -5,7 +5,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
-import { articulosParaEditor } from "@/lib/articulos";
+import { articulosParaEditor, codigosUsadosEnPresupuestos } from "@/lib/articulos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
@@ -31,7 +31,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
   const sp = await searchParams;
   const idDuplicar = typeof sp.duplicar === "string" ? Number(sp.duplicar) : NaN;
 
-  const [ctx, filas, origen, articulos] = await Promise.all([
+  const [ctx, filas, origen, articulos, codigosUsados] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -47,6 +47,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(idDuplicar) ? cargarPresupuesto(idDuplicar) : Promise.resolve(null),
     articulosParaEditor(),
+    codigosUsadosEnPresupuestos(),
   ]);
 
   // Solo se duplica un presupuesto que el usuario puede ver.
@@ -74,6 +75,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
       )}
       <EditorPresupuesto
         articulos={articulos}
+        codigosUsados={codigosUsados}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={origen ? aInicialEditor(origen, false) : undefined}

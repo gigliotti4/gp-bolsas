@@ -21,6 +21,63 @@ export function parsearCodigoArticulo(codigo: string): CodigoArticulo | null {
   return null;
 }
 
+/** Numero de cliente de iPN a partir de `clientes.codigo` ("634", "033"); null si no es numerico. */
+export function numeroClienteIpn(codigoCliente: string | null | undefined): number | null {
+  const t = codigoCliente?.trim() ?? "";
+  return /^\d+$/.test(t) ? Number(t) : null;
+}
+
+/**
+ * Apodo para un cliente sin articulos: la primera palabra con letras de su
+ * nombre de fantasia o razon social, sin tildes ni simbolos ("Folex - Javier" -> "Folex").
+ */
+export function aliasDeCliente(c: { nombreFantasia?: string | null; razonSocial: string }): string {
+  const fuente = c.nombreFantasia?.trim() || c.razonSocial;
+  const palabras = fuente
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^A-Za-z0-9]+/)
+    .filter((w) => /[A-Za-z]/.test(w));
+  const w = palabras[0] ?? "Cliente";
+  const corto = w.slice(0, 15);
+  return corto[0].toUpperCase() + corto.slice(1);
+}
+
+export type SugerenciaCodigo = { codigo: string; alias: string; diseno: number; aliasExistente: boolean };
+
+/**
+ * Proximo codigo de articulo para un cliente, con el formato de iPN
+ * "NNN-Apodo-NN": numero de cliente a 3 digitos, el apodo que ya usa en sus
+ * codigos (el mas repetido; si no tiene, `aliasPorDefecto`) y el diseno
+ * siguiente al mas alto entre `codigosExistentes` (catalogo de iPN, presupuestos
+ * anteriores y los demas items del presupuesto que se esta armando).
+ */
+export function sugerirCodigoArticulo(numeroCliente: number, aliasPorDefecto: string, codigosExistentes: readonly string[]): SugerenciaCodigo {
+  const usos = new Map<string, number>();
+  let maxDiseno = 0;
+  for (const c of codigosExistentes) {
+    const p = parsearCodigoArticulo(c);
+    if (!p || p.numeroCliente !== numeroCliente) continue;
+    usos.set(p.nombre, (usos.get(p.nombre) ?? 0) + 1);
+    if (p.diseno !== null) maxDiseno = Math.max(maxDiseno, p.diseno);
+  }
+  let alias = aliasPorDefecto;
+  let mas = 0;
+  for (const [nombre, n] of usos) {
+    if (n > mas) {
+      alias = nombre;
+      mas = n;
+    }
+  }
+  const diseno = maxDiseno + 1;
+  return {
+    codigo: `${String(numeroCliente).padStart(3, "0")}-${alias}-${String(diseno).padStart(2, "0")}`,
+    alias,
+    diseno,
+    aliasExistente: usos.size > 0,
+  };
+}
+
 /** "Descripción " -> "descripcion". */
 export function normalizarEncabezado(texto: string): string {
   return texto
