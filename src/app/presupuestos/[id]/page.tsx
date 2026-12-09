@@ -11,10 +11,12 @@ import { cargarPresupuesto, eventosDePresupuesto } from "@/lib/presupuestos";
 import { comprobantesDePresupuesto, ultimoPuntoVenta } from "@/lib/comprobantes";
 import { borradorFactura, hoyIso, resumenFacturacion } from "@/lib/facturacion";
 import { comisionDelPresupuesto } from "@/lib/comisiones-datos";
+import { ESTADOS_PRESUPUESTO_CON_NV, formatearNumeroNotaVenta } from "@/lib/nota-venta";
+import { notasDePresupuesto } from "@/lib/notas-venta";
 import { fraccionAPorcentaje } from "@/lib/comisiones";
 import { PanelFacturacion } from "./PanelFacturacion";
 import { SeguimientoPresupuesto } from "./SeguimientoPresupuesto";
-import { ClipboardPlus, Copy, FileDown, Pencil } from "lucide-react";
+import { ClipboardPlus, Copy, FileCheck, FileDown, Pencil } from "lucide-react";
 
 export default function PresupuestoPage({ params }: PageProps<"/presupuestos/[id]">) {
   return (
@@ -55,11 +57,12 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   const veComision = tienePermiso(usuario, "vendedores");
   // Volver un aceptado a enviado lo hace solo el duenio.
   const esAdmin = usuario.rol === "admin";
-  const [ordenes, eventos, comprobantes, puntoVenta] = await Promise.all([
+  const [ordenes, eventos, comprobantes, puntoVenta, notasVenta] = await Promise.all([
     veOrdenes ? ordenesDePresupuesto(n) : [],
     eventosDePresupuesto(n),
     factura ? comprobantesDePresupuesto(n) : [],
     factura ? ultimoPuntoVenta() : null,
+    notasDePresupuesto(n),
   ]);
   const { p, cliente, vendedor, items, total, vence } = pres;
   const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 }) : [];
@@ -238,6 +241,23 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
         </section>
       )}
 
+      {notasVenta.length > 0 && (
+        <section className="rounded-btn border border-line p-4 text-sm">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground/70">Notas de venta</p>
+          <ul className="flex flex-col gap-1">
+            {notasVenta.map((nv) => (
+              <li key={nv.id} className={nv.estado === "anulada" ? "text-foreground/60" : ""}>
+                <Link href={`/notas-venta/${nv.id}`} className="font-semibold text-brand hover:underline">
+                  NV {formatearNumeroNotaVenta(nv.puntoVenta, nv.numero)}
+                </Link>{" "}
+                · {nv.fecha.split("-").reverse().join("/")} · {peso.format(nv.total)}
+                {nv.estado === "anulada" && <span className="ml-2 text-xs font-semibold text-danger">Anulada</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <SeguimientoPresupuesto presupuestoId={p.id} transiciones={transiciones} eventos={eventos} puedeEditar={puedeEditar} />
 
       {borrador && (
@@ -267,6 +287,11 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
         <a href={`/presupuestos/${p.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">
           <FileDown size={18} aria-hidden="true" /> Descargar PDF
         </a>
+        {puedeEditar && (ESTADOS_PRESUPUESTO_CON_NV as readonly string[]).includes(p.estado) && (
+          <Link href={`/presupuestos/${p.id}/nota-venta`} className="btn btn-primary">
+            <FileCheck size={18} aria-hidden="true" /> Nota de venta
+          </Link>
+        )}
         {puedeEditar && (
           <Link href={`/presupuestos/nuevo?duplicar=${p.id}`} className="btn btn-secondary">
             <Copy size={18} aria-hidden="true" /> Duplicar

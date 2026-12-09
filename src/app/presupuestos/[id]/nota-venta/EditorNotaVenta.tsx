@@ -1,0 +1,226 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { FileCheck, Plus, X } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
+import {
+  CONDICIONES_ENTREGA_NV,
+  CONDICIONES_VENTA_NV,
+  numeroDeTextoNv,
+  subtotalRenglon,
+  type RenglonBorrador,
+} from "@/lib/nota-venta";
+import { crearNotaVenta, type NotaVentaState } from "@/app/notas-venta/actions";
+
+const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
+const numeroAr = (n: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 4 }).format(n);
+
+type Renglon = {
+  key: number;
+  incluir: boolean;
+  presupuestoItemId: number | null;
+  codigo: string;
+  descripcion: string;
+  cantidad: string;
+  unidad: "Unid" | "Kg";
+  precio: string;
+};
+
+/**
+ * Formulario de la nota de venta, precargado desde el presupuesto: se puede
+ * ajustar cantidad y precio (p. ej. redondear 7,63 a 8), sacar renglones o
+ * agregar uno suelto. El servidor vuelve a validar y calcula los importes.
+ */
+export function EditorNotaVenta({
+  presupuestoId,
+  renglones,
+  condicionVenta,
+  hoy,
+}: {
+  presupuestoId: number;
+  renglones: RenglonBorrador[];
+  condicionVenta: string;
+  hoy: string;
+}) {
+  const [state, action, pendiente] = useActionState<NotaVentaState, FormData>(crearNotaVenta, undefined);
+  const [fecha, setFecha] = useState(hoy);
+  const [condVenta, setCondVenta] = useState(condicionVenta);
+  const [condEntrega, setCondEntrega] = useState<string>(CONDICIONES_ENTREGA_NV[0]);
+  const [observaciones, setObservaciones] = useState("Cantidades mas/menos");
+  const [filas, setFilas] = useState<Renglon[]>(() =>
+    renglones.map((r, i) => ({
+      key: i,
+      incluir: true,
+      presupuestoItemId: r.presupuestoItemId,
+      codigo: r.codigo,
+      descripcion: r.descripcion,
+      cantidad: r.cantidad === null ? "" : numeroAr(r.cantidad),
+      unidad: r.unidad,
+      precio: numeroAr(r.precio),
+    })),
+  );
+
+  const cambiar = (key: number, cambio: Partial<Renglon>) => setFilas((prev) => prev.map((f) => (f.key === key ? { ...f, ...cambio } : f)));
+  const agregar = () =>
+    setFilas((prev) => [
+      ...prev,
+      { key: Math.max(-1, ...prev.map((f) => f.key)) + 1, incluir: true, presupuestoItemId: null, codigo: "", descripcion: "", cantidad: "", unidad: "Unid", precio: "" },
+    ]);
+  const quitar = (key: number) => setFilas((prev) => prev.filter((f) => f.key !== key));
+
+  const incluidas = filas.filter((f) => f.incluir);
+  const subtotal = (f: Renglon) => {
+    const c = numeroDeTextoNv(f.cantidad);
+    const p = numeroDeTextoNv(f.precio);
+    return Number.isFinite(c) && Number.isFinite(p) ? subtotalRenglon(c, p) : null;
+  };
+  const total = incluidas.reduce((acc, f) => acc + (subtotal(f) ?? 0), 0);
+
+  const payloadJson = JSON.stringify({
+    presupuestoId,
+    fecha,
+    condicionVenta: condVenta,
+    condicionEntrega: condEntrega,
+    observaciones,
+    renglones: incluidas.map((f) => ({
+      presupuestoItemId: f.presupuestoItemId,
+      codigo: f.codigo,
+      descripcion: f.descripcion,
+      cantidad: f.cantidad,
+      unidad: f.unidad,
+      precio: f.precio,
+    })),
+  });
+
+  return (
+    <form action={action} className="flex flex-col gap-5">
+      <input type="hidden" name="payload" value={payloadJson} />
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="etiqueta">
+          Fecha de emisión
+          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required className="input" />
+        </label>
+        <label className="etiqueta">
+          Condición de venta
+          <input list="nv-cond-venta" value={condVenta} onChange={(e) => setCondVenta(e.target.value)} required className="input" />
+          <datalist id="nv-cond-venta">
+            {CONDICIONES_VENTA_NV.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+        <label className="etiqueta">
+          Condición de entrega
+          <input list="nv-cond-entrega" value={condEntrega} onChange={(e) => setCondEntrega(e.target.value)} required className="input" />
+          <datalist id="nv-cond-entrega">
+            {CONDICIONES_ENTREGA_NV.map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+        <label className="etiqueta">
+          Observaciones
+          <input value={observaciones} onChange={(e) => setObservaciones(e.target.value)} maxLength={500} className="input" />
+        </label>
+      </div>
+
+      <div className="overflow-x-auto rounded-btn border border-line">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-tint text-xs uppercase tracking-wide">
+            <tr>
+              <th className="px-3 py-2">Incluir</th>
+              <th className="px-3 py-2">Código</th>
+              <th className="px-3 py-2">Descripción</th>
+              <th className="px-3 py-2 text-right">Cantidad</th>
+              <th className="px-3 py-2 text-right">Precio s/IVA</th>
+              <th className="px-3 py-2 text-right">Subtotal</th>
+              <th className="px-3 py-2"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => {
+              const st = subtotal(f);
+              return (
+                <tr key={f.key} className={`border-t border-line align-top ${f.incluir ? "" : "opacity-50"}`}>
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      checked={f.incluir}
+                      onChange={(e) => cambiar(f.key, { incluir: e.target.checked })}
+                      aria-label="Incluir este renglón"
+                      className="mt-2 h-4 w-4"
+                    />
+                  </td>
+                  <td className="px-3 py-2">
+                    <input value={f.codigo} onChange={(e) => cambiar(f.key, { codigo: e.target.value })} aria-label="Código" className="input w-36" />
+                  </td>
+                  <td className="px-3 py-2">
+                    <textarea
+                      value={f.descripcion}
+                      onChange={(e) => cambiar(f.key, { descripcion: e.target.value })}
+                      aria-label="Descripción"
+                      rows={2}
+                      className="input min-w-72"
+                    />
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <input
+                        value={f.cantidad}
+                        onChange={(e) => cambiar(f.key, { cantidad: e.target.value })}
+                        inputMode="decimal"
+                        aria-label="Cantidad"
+                        className="input w-28 text-right"
+                      />
+                      <select value={f.unidad} onChange={(e) => cambiar(f.key, { unidad: e.target.value as Renglon["unidad"] })} aria-label="Unidad" className="input w-20">
+                        <option value="Unid">u.</option>
+                        <option value="Kg">kg</option>
+                      </select>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 text-right">
+                    <input
+                      value={f.precio}
+                      onChange={(e) => cambiar(f.key, { precio: e.target.value })}
+                      inputMode="decimal"
+                      aria-label="Precio unitario sin IVA"
+                      className="input w-28 text-right"
+                    />
+                  </td>
+                  <td className="px-3 py-2 pt-4 text-right font-semibold text-strong">{st === null ? "—" : peso.format(st)}</td>
+                  <td className="px-3 py-2 pt-3">
+                    {f.presupuestoItemId === null && <BotonIcono icono={X} titulo="Quitar renglón" tono="peligro" onClick={() => quitar(f.key)} />}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-line bg-tint">
+              <td colSpan={5} className="px-3 py-3 text-right font-semibold">
+                Importe total (no incluye IVA)
+              </td>
+              <td className="px-3 py-3 text-right text-lg font-bold text-brand">{peso.format(total)}</td>
+              <td></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={agregar} className="btn btn-secondary">
+          <Plus size={18} aria-hidden="true" /> Agregar renglón
+        </button>
+        <button type="submit" disabled={pendiente || incluidas.length === 0} className="btn btn-primary disabled:opacity-60">
+          <FileCheck size={18} aria-hidden="true" /> {pendiente ? "Emitiendo…" : "Emitir nota de venta"}
+        </button>
+        {state?.error && (
+          <p role="alert" className="rounded-btn aviso-error px-3 py-2 text-sm">
+            {state.error}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}

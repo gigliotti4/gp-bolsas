@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import type { ItemEntrada } from "./pricing/types";
+import {
+  condicionVentaSugerida,
+  descripcionSugerida,
+  domicilioCliente,
+  enteroEnLetras,
+  formatearNumeroNotaVenta,
+  importeEnLetras,
+  notaVentaSchema,
+  numeroDeTextoNv,
+  renglonDesdeItem,
+  siguienteNumeroNotaVenta,
+  subtotalRenglon,
+  totalNotaVenta,
+} from "./nota-venta";
+
+const entrada: ItemEntrada = {
+  unidadVenta: "Unid",
+  ancho: 24,
+  largo: 15,
+  micrones: 20,
+  material: "A/D",
+  masterPct: 0,
+  colorMaster: "Natural",
+  colores: 0,
+  caras: 1,
+  confeccion: "Bs Tubo",
+  adicional: "Lateral",
+  extra: 0,
+  margen: 0.15,
+};
+
+describe("numeracion", () => {
+  it("formatea como iPN", () => {
+    expect(formatearNumeroNotaVenta(1, 533)).toBe("0001-00000533");
+  });
+  it("sigue la numeracion de iPN y despues la propia", () => {
+    expect(siguienteNumeroNotaVenta(null)).toBe(534);
+    expect(siguienteNumeroNotaVenta(534)).toBe(535);
+    expect(siguienteNumeroNotaVenta(12)).toBe(534);
+  });
+});
+
+describe("borrador desde el presupuesto", () => {
+  it("arma la descripcion con medida, material, impresion y confeccion", () => {
+    expect(descripcionSugerida(entrada, "Bs:P/separadores")).toBe(
+      "Bs:P/separadores - A/D Natural de 24x15/20 mic - SIN IMPRESIÓN - Bs Tubo / Lateral",
+    );
+    expect(descripcionSugerida({ ...entrada, fuelle: 6, colores: 2, caras: 2, confeccion: "", adicional: "" }, null)).toBe(
+      "A/D Natural de 24x15+6/20 mic - 2 colores 2 caras",
+    );
+  });
+  it("precarga codigo, cantidad, unidad y precio a centavos", () => {
+    const r = renglonDesdeItem({ id: 7, codigoInterno: "634-Javier-03", descripcion: null, cantidad: 14667, precio: 15.051740028956466, entrada });
+    expect(r).toMatchObject({ presupuestoItemId: 7, codigo: "634-Javier-03", cantidad: 14667, unidad: "Unid", precio: 15.05 });
+  });
+  it("sugiere la condicion de venta", () => {
+    expect(condicionVentaSugerida("Contado")).toBe("Contado");
+    expect(condicionVentaSugerida("30 dias")).toBe("Cuenta corriente");
+    expect(condicionVentaSugerida("30 dias", " Contado ")).toBe("Contado");
+  });
+  it("arma el domicilio como iPN", () => {
+    const base = { direccion: "Lavalle 550, Bernal", localidad: "Quilmes", codigoPostal: "1876", provincia: "Buenos Aires" };
+    expect(domicilioCliente(base)).toBe("Lavalle 550, Bernal, Quilmes (1876), Buenos Aires");
+    expect(domicilioCliente({ direccion: null, localidad: null, codigoPostal: null, provincia: null, direccionFiscal: "Mitre 10", provinciaFiscal: "CABA" })).toBe("Mitre 10, CABA");
+    expect(domicilioCliente({ direccion: " ", localidad: null, codigoPostal: null, provincia: null })).toBeNull();
+  });
+});
+
+describe("importes", () => {
+  it("reproduce la nota de venta 0001-00000533 de iPN", () => {
+    const renglones = [
+      { cantidad: 20000, precio: 8 },
+      { cantidad: 18333, precio: 10 },
+      { cantidad: 14667, precio: 15.05 },
+    ];
+    expect(subtotalRenglon(14667, 15.05)).toBe(220738.35);
+    expect(totalNotaVenta(renglones)).toBe(564068.35);
+    expect(importeEnLetras(564068.35)).toBe("Son Pesos QUINIENTOS SESENTA Y CUATRO MIL SESENTA Y OCHO CON 35/100.-");
+  });
+  it("escribe enteros en letras", () => {
+    expect(enteroEnLetras(0)).toBe("CERO");
+    expect(enteroEnLetras(100)).toBe("CIEN");
+    expect(enteroEnLetras(101)).toBe("CIENTO UNO");
+    expect(enteroEnLetras(21)).toBe("VEINTIUNO");
+    expect(enteroEnLetras(1000)).toBe("MIL");
+    expect(enteroEnLetras(21000)).toBe("VEINTIUN MIL");
+    expect(enteroEnLetras(31_001)).toBe("TREINTA Y UN MIL UNO");
+    expect(enteroEnLetras(100_000)).toBe("CIEN MIL");
+    expect(enteroEnLetras(1_000_000)).toBe("UN MILLON");
+    expect(enteroEnLetras(2_500_000)).toBe("DOS MILLONES QUINIENTOS MIL");
+    expect(enteroEnLetras(21_000_015)).toBe("VEINTIUN MILLONES QUINCE");
+  });
+  it("redondea los centavos", () => {
+    expect(importeEnLetras(10)).toBe("Son Pesos DIEZ CON 00/100.-");
+    expect(importeEnLetras(0.999)).toBe("Son Pesos UNO CON 00/100.-");
+  });
+});
+
+describe("validacion", () => {
+  const base = {
+    presupuestoId: 3,
+    fecha: "2026-12-09",
+    condicionVenta: "Cuenta corriente",
+    condicionEntrega: "Retira el cliente",
+    observaciones: "Cantidades mas/menos",
+    renglones: [{ presupuestoItemId: 1, codigo: "634-Javier-01", descripcion: "Bobina", cantidad: "20.000", unidad: "Unid", precio: "8" }],
+  };
+  it("entiende numeros con punto de miles y coma decimal", () => {
+    expect(numeroDeTextoNv("18.333")).toBe(18333);
+    expect(numeroDeTextoNv("15.05")).toBe(15.05);
+    expect(numeroDeTextoNv("18.333,5")).toBe(18333.5);
+    expect(numeroDeTextoNv("15,05")).toBe(15.05);
+    const r = notaVentaSchema.safeParse({ ...base, renglones: [{ ...base.renglones[0], cantidad: "20000", precio: "15,05" }] });
+    expect(r.success && r.data.renglones[0]).toMatchObject({ cantidad: 20000, precio: 15.05 });
+  });
+  it("rechaza cantidad vacia o cero y la nota sin renglones", () => {
+    expect(notaVentaSchema.safeParse({ ...base, renglones: [{ ...base.renglones[0], cantidad: "" }] }).success).toBe(false);
+    expect(notaVentaSchema.safeParse({ ...base, renglones: [{ ...base.renglones[0], cantidad: "0" }] }).success).toBe(false);
+    expect(notaVentaSchema.safeParse({ ...base, renglones: [] }).success).toBe(false);
+  });
+});

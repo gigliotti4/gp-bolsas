@@ -18,6 +18,7 @@ import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO } from "../lib/
 import { ESTADOS_PRESUPUESTO, TIPOS_EVENTO_PRESUPUESTO } from "../lib/presupuesto-estados";
 import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE } from "../lib/facturacion";
 import { CANALES_VENTA } from "../lib/canales";
+import { ESTADOS_NOTA_VENTA, UNIDADES_NOTA_VENTA } from "../lib/nota-venta";
 import type { Permiso } from "../lib/permisos";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
@@ -588,6 +589,66 @@ export const ventasIpnItems = pgTable(
   ],
 );
 
+/**
+ * Notas de venta (el pedido confirmado que antes se hacia en iPN). Salen de un
+ * presupuesto; numeracion propia que sigue la de iPN (`PRIMER_NUMERO_NOTA_VENTA`).
+ * No es comprobante fiscal. Anular no borra: queda el numero usado.
+ */
+export const notasVenta = pgTable(
+  "notas_venta",
+  {
+    id: serial("id").primaryKey(),
+    puntoVenta: integer("punto_venta").notNull().default(1),
+    numero: integer("numero").notNull(),
+    presupuestoId: integer("presupuesto_id")
+      .notNull()
+      .references(() => presupuestos.id),
+    clienteId: integer("cliente_id")
+      .notNull()
+      .references(() => clientes.id),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    /** Nombre del vendedor tal cual se imprime ("Gelpi, Delfina"). */
+    vendedor: text("vendedor"),
+    condicionVenta: text("condicion_venta").notNull(),
+    condicionEntrega: text("condicion_entrega").notNull(),
+    observaciones: text("observaciones"),
+    /** Sin IVA. */
+    total: doublePrecision("total").notNull(),
+    estado: text("estado", { enum: ESTADOS_NOTA_VENTA }).notNull().default("emitida"),
+    creadoPor: integer("creado_por")
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+    anuladaEn: timestamp("anulada_en"),
+  },
+  (t) => [
+    uniqueIndex("notas_venta_numero_uq").on(t.puntoVenta, t.numero),
+    index("notas_venta_presupuesto_idx").on(t.presupuestoId),
+    index("notas_venta_cliente_idx").on(t.clienteId),
+  ],
+);
+
+export const notasVentaItems = pgTable(
+  "notas_venta_items",
+  {
+    id: serial("id").primaryKey(),
+    notaId: integer("nota_id")
+      .notNull()
+      .references(() => notasVenta.id, { onDelete: "cascade" }),
+    orden: integer("orden").notNull(),
+    /** Item de origen; queda null si el presupuesto se vuelve a editar. */
+    presupuestoItemId: integer("presupuesto_item_id").references(() => presupuestoItems.id, { onDelete: "set null" }),
+    codigo: text("codigo"),
+    descripcion: text("descripcion").notNull(),
+    cantidad: doublePrecision("cantidad").notNull(),
+    unidad: text("unidad", { enum: UNIDADES_NOTA_VENTA }).notNull().default("Unid"),
+    /** Precio unitario sin IVA. */
+    precio: doublePrecision("precio").notNull(),
+    subtotal: doublePrecision("subtotal").notNull(),
+  },
+  (t) => [index("notas_venta_items_nota_idx").on(t.notaId)],
+);
+
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 
 export type Usuario = typeof usuarios.$inferSelect;
@@ -609,3 +670,5 @@ export type Articulo = typeof articulos.$inferSelect;
 export type OtImagen = typeof otImagenes.$inferSelect;
 export type VentaIpnFila = typeof ventasIpn.$inferSelect;
 export type VentaIpnItemFila = typeof ventasIpnItems.$inferSelect;
+export type NotaVenta = typeof notasVenta.$inferSelect;
+export type NotaVentaItem = typeof notasVentaItems.$inferSelect;

@@ -11,6 +11,7 @@ import { SelectorTema } from "./SelectorTema";
 const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean }[] = [
   { href: "/", label: "Inicio" },
   { href: "/presupuestos", label: "Presupuestos", permiso: "presupuestos.ver" },
+  { href: "/notas-venta", label: "Notas de venta", permiso: "presupuestos.ver" },
   { href: "/ordenes", label: "Órdenes de trabajo", permiso: "ordenes.ver" },
   { href: "/clientes", label: "Clientes", permiso: "clientes.ver" },
   { href: "/articulos", label: "Artículos (iPN)", permiso: "articulos.ver" },

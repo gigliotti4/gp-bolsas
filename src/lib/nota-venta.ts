@@ -1,0 +1,210 @@
+import { z } from "zod";
+import type { ItemEntrada } from "./pricing/types";
+
+/**
+ * Nota de venta: el pedido confirmado que hasta ahora se hacia en iPN
+ * ("NOTA DE VENTA N° 0001-00000533"). Sale de un presupuesto, con codigo,
+ * descripcion, cantidad y precio sin IVA por renglon. No es un comprobante
+ * fiscal: la factura la sigue emitiendo iPN. Sin dependencias de Next ni de la
+ * base: se comparte con el navegador y tiene tests.
+ */
+
+export const ESTADOS_NOTA_VENTA = ["emitida", "anulada"] as const;
+export type EstadoNotaVenta = (typeof ESTADOS_NOTA_VENTA)[number];
+
+export const UNIDADES_NOTA_VENTA = ["Unid", "Kg"] as const;
+
+/** Punto de venta de las notas de venta (el mismo que usaba iPN). */
+export const PUNTO_VENTA_NOTA_VENTA = 1;
+
+/**
+ * Primer numero que da la app: sigue la numeracion de iPN, donde la ultima
+ * nota de venta fue la 0001-00000533 (09/12/2026).
+ */
+export const PRIMER_NUMERO_NOTA_VENTA = 534;
+
+export const CONDICIONES_VENTA_NV = ["Cuenta corriente", "Contado"] as const;
+export const CONDICIONES_ENTREGA_NV = ["Retira el cliente", "Envío a domicilio", "Por transporte"] as const;
+
+/** Estados del presupuesto desde los que se puede emitir (si no esta aceptado, pasa a aceptado). */
+export const ESTADOS_PRESUPUESTO_CON_NV = ["borrador", "enviado", "aceptado"] as const;
+
+/** "0001-00000534". */
+export function formatearNumeroNotaVenta(puntoVenta: number, numero: number): string {
+  return `${String(puntoVenta).padStart(4, "0")}-${String(numero).padStart(8, "0")}`;
+}
+
+/** Siguiente numero: el ultimo + 1, nunca por debajo del primero de la app. */
+export function siguienteNumeroNotaVenta(ultimo: number | null): number {
+  return Math.max((ultimo ?? 0) + 1, PRIMER_NUMERO_NOTA_VENTA);
+}
+
+/** Condicion de venta a precargar: la del cliente (viene de iPN) o, si no, segun la del presupuesto. */
+export function condicionVentaSugerida(condicionPresupuesto: string, condicionCliente: string | null = null): string {
+  if (condicionCliente?.trim()) return condicionCliente.trim();
+  return condicionPresupuesto === "Contado" ? "Contado" : "Cuenta corriente";
+}
+
+type DatosDomicilio = {
+  direccion: string | null;
+  localidad: string | null;
+  codigoPostal: string | null;
+  provincia: string | null;
+  direccionFiscal?: string | null;
+  localidadFiscal?: string | null;
+  cpFiscal?: string | null;
+  provinciaFiscal?: string | null;
+};
+
+/** "Lavalle 550, Bernal, Quilmes (1876), Buenos Aires"; si no hay comercial, el fiscal. */
+export function domicilioCliente(c: DatosDomicilio): string | null {
+  const armar = (dir?: string | null, loc?: string | null, cp?: string | null, prov?: string | null) => {
+    const localidad = [loc?.trim(), cp?.trim() ? `(${cp.trim()})` : null].filter(Boolean).join(" ");
+    const partes = [dir?.trim(), localidad, prov?.trim()].filter(Boolean);
+    return partes.length ? partes.join(", ") : null;
+  };
+  return armar(c.direccion, c.localidad, c.codigoPostal, c.provincia) ?? armar(c.direccionFiscal, c.localidadFiscal, c.cpFiscal, c.provinciaFiscal);
+}
+
+const redondear2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Descripcion del renglon, al estilo de las de iPN:
+ * "Bs:P/separadores - A/D Natural de 24x15/20 mic - SIN IMPRESIÓN - Bs Tubo / Lateral".
+ */
+export function descripcionSugerida(entrada: ItemEntrada, descripcion: string | null): string {
+  const e = entrada;
+  const medida = `${e.ancho}x${e.largo}${e.fuelle ? `+${e.fuelle}` : ""}/${e.micrones} mic`;
+  const material = [e.material, e.colorMaster].filter(Boolean).join(" ");
+  const impresion =
+    e.colores === 0 ? "SIN IMPRESIÓN" : `${e.colores} color${e.colores === 1 ? "" : "es"} ${e.caras} cara${e.caras === 1 ? "" : "s"}`;
+  const confeccion = [e.confeccion, e.adicional].filter(Boolean).join(" / ");
+  const partes = [descripcion?.trim() || null, `${material} de ${medida}`, impresion, confeccion || null];
+  return partes.filter(Boolean).join(" - ");
+}
+
+/** Renglon precargado desde un item del presupuesto. */
+export type RenglonBorrador = {
+  presupuestoItemId: number;
+  codigo: string;
+  descripcion: string;
+  cantidad: number | null;
+  unidad: (typeof UNIDADES_NOTA_VENTA)[number];
+  precio: number;
+};
+
+export function renglonDesdeItem(it: {
+  id: number;
+  codigoInterno: string | null;
+  descripcion: string | null;
+  cantidad: number | null;
+  precio: number;
+  entrada: ItemEntrada;
+}): RenglonBorrador {
+  return {
+    presupuestoItemId: it.id,
+    codigo: it.codigoInterno ?? "",
+    descripcion: descripcionSugerida(it.entrada, it.descripcion),
+    cantidad: it.cantidad,
+    unidad: it.entrada.unidadVenta,
+    precio: redondear2(it.precio),
+  };
+}
+
+/** Subtotal del renglon redondeado a centavos, como lo imprime iPN (18.333 x 10 = 183.330,00). */
+export function subtotalRenglon(cantidad: number, precio: number): number {
+  return redondear2(cantidad * precio);
+}
+
+export function totalNotaVenta(renglones: { cantidad: number; precio: number }[]): number {
+  return redondear2(renglones.reduce((acc, r) => acc + subtotalRenglon(r.cantidad, r.precio), 0));
+}
+
+/**
+ * Numero escrito a la argentina: "18.333" = 18333, "15,05", "1.234,5". Sin coma,
+ * el punto es de miles si separa grupos de 3 ("20.000") y si no es decimal ("15.05").
+ */
+export function numeroDeTextoNv(v: unknown): number {
+  if (typeof v === "number") return v;
+  const t = String(v ?? "").trim();
+  if (t === "") return Number.NaN;
+  if (t.includes(",")) return Number(t.replace(/\./g, "").replace(",", "."));
+  if (/^\d{1,3}(\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, ""));
+  return Number(t);
+}
+
+const numero = (regla: z.ZodNumber) => z.preprocess(numeroDeTextoNv, regla);
+
+const renglonSchema = z.object({
+  presupuestoItemId: z.number().int().positive().nullable(),
+  codigo: z.string().trim().max(60, "El código puede tener hasta 60 caracteres."),
+  descripcion: z.string().trim().min(1, "Falta la descripción.").max(300, "La descripción puede tener hasta 300 caracteres."),
+  cantidad: numero(z.number({ error: "Cantidad inválida." }).positive("La cantidad tiene que ser mayor a 0.")),
+  unidad: z.enum(UNIDADES_NOTA_VENTA),
+  precio: numero(z.number({ error: "Precio inválido." }).min(0, "El precio no puede ser negativo.")),
+});
+
+export const notaVentaSchema = z.object({
+  presupuestoId: z.number().int().positive(),
+  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida."),
+  condicionVenta: z.string().trim().min(1, "Falta la condición de venta.").max(60),
+  condicionEntrega: z.string().trim().min(1, "Falta la condición de entrega.").max(80),
+  observaciones: z.string().trim().max(500, "Las observaciones pueden tener hasta 500 caracteres."),
+  renglones: z.array(renglonSchema).min(1, "Incluí al menos un renglón.").max(50),
+});
+export type NotaVentaPayload = z.input<typeof notaVentaSchema>;
+export type NotaVentaDatos = z.output<typeof notaVentaSchema>;
+
+// --- Importe en letras ("Son Pesos QUINIENTOS SESENTA Y CUATRO MIL ... CON 35/100.-") ---
+
+const UNIDADES = ["", "UNO", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE"];
+const ESPECIALES = ["DIEZ", "ONCE", "DOCE", "TRECE", "CATORCE", "QUINCE", "DIECISEIS", "DIECISIETE", "DIECIOCHO", "DIECINUEVE"];
+const VEINTIS = ["VEINTE", "VEINTIUNO", "VEINTIDOS", "VEINTITRES", "VEINTICUATRO", "VEINTICINCO", "VEINTISEIS", "VEINTISIETE", "VEINTIOCHO", "VEINTINUEVE"];
+const DECENAS = ["", "", "", "TREINTA", "CUARENTA", "CINCUENTA", "SESENTA", "SETENTA", "OCHENTA", "NOVENTA"];
+const CENTENAS = ["", "CIENTO", "DOSCIENTOS", "TRESCIENTOS", "CUATROCIENTOS", "QUINIENTOS", "SEISCIENTOS", "SETECIENTOS", "OCHOCIENTOS", "NOVECIENTOS"];
+
+/** 0 a 99. */
+function decenas(n: number): string {
+  if (n < 10) return UNIDADES[n];
+  if (n < 20) return ESPECIALES[n - 10];
+  if (n < 30) return VEINTIS[n - 20];
+  const u = n % 10;
+  return DECENAS[Math.floor(n / 10)] + (u ? ` Y ${UNIDADES[u]}` : "");
+}
+
+/** 0 a 999. */
+function centenas(n: number): string {
+  if (n === 100) return "CIEN";
+  const c = Math.floor(n / 100);
+  const resto = n % 100;
+  return [CENTENAS[c], decenas(resto)].filter(Boolean).join(" ");
+}
+
+/** "UNO" se apocopa delante de MIL y MILLONES: "VEINTIUN MIL", "UN MILLON". */
+function apocopar(texto: string): string {
+  return texto.replace(/VEINTIUNO$/, "VEINTIUN").replace(/UNO$/, "UN");
+}
+
+/** Entero no negativo en letras mayusculas, sin tildes (como iPN). */
+export function enteroEnLetras(n: number): string {
+  if (!Number.isInteger(n) || n < 0) throw new Error("Se espera un entero no negativo.");
+  if (n === 0) return "CERO";
+  const millones = Math.floor(n / 1_000_000);
+  const miles = Math.floor((n % 1_000_000) / 1000);
+  const resto = n % 1000;
+  const partes: string[] = [];
+  if (millones > 0) {
+    partes.push(millones === 1 ? "UN MILLON" : `${apocopar(enteroEnLetras(millones))} MILLONES`);
+  }
+  if (miles > 0) partes.push(miles === 1 ? "MIL" : `${apocopar(centenas(miles))} MIL`);
+  if (resto > 0) partes.push(centenas(resto));
+  return partes.join(" ");
+}
+
+/** "Son Pesos QUINIENTOS SESENTA Y CUATRO MIL SESENTA Y OCHO CON 35/100.-" */
+export function importeEnLetras(importe: number): string {
+  const centavosTotales = Math.round(Math.abs(importe) * 100);
+  const enteros = Math.floor(centavosTotales / 100);
+  const centavos = centavosTotales % 100;
+  return `Son Pesos ${enteroEnLetras(enteros)} CON ${String(centavos).padStart(2, "0")}/100.-`;
+}

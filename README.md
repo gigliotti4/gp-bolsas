@@ -121,6 +121,25 @@ Las tablas ya estan preparadas (`comprobantes.origen = "arca"`, `cae`, `cae_venc
    `FECAESolicitar` con neto, IVA, total y condicion IVA del receptor), una action "Emitir en ARCA" que reemplace la
    carga manual y guarde `numero`, `cae`, `cae_vence`, `origen = "arca"`, y un PDF de factura con el QR de ARCA.
 
+## Notas de venta
+
+La nota de venta (el pedido confirmado, "NOTA DE VENTA N° 0001-00000534") se emite desde el presupuesto con el boton
+**Nota de venta**, en lugar de hacerla en iPN. Precarga un renglon por item (codigo interno, descripcion armada con
+medida, material, impresion y confeccion, cantidad y precio sin IVA a centavos); se puede ajustar cantidad y precio
+(p. ej. redondear 7,63 a 8), sacar renglones o agregar uno suelto. Condicion de venta: la del cliente importado de iPN
+o, si no, "Cuenta corriente" / "Contado" segun el presupuesto. Al emitirla:
+
+- toma el numero siguiente del punto de venta 0001, empezando en el **534** (la ultima de iPN fue la 0001-00000533,
+  `PRIMER_NUMERO_NOTA_VENTA` en `src/lib/nota-venta.ts`). Mientras se sigan haciendo notas en iPN en paralelo, los
+  numeros se pisan: conviene dejar de emitirlas alla el mismo dia;
+- si el presupuesto no estaba aceptado, pasa a aceptado (queda en la bitacora con el numero de la nota);
+- el PDF (`/notas-venta/[id]/pdf`) sigue el formato de iPN: cliente, condiciones, vendedor, renglones, total e importe
+  en letras.
+
+Una nota no se borra: se **anula** y el numero queda usado. El listado esta en **Notas de venta**; quien no tiene
+"ver todos los presupuestos" ve solo las de sus presupuestos. No es un comprobante fiscal: la factura sigue saliendo
+de iPN.
+
 ## Importar artículos y categorías de iPN
 
 En iPN: Inventario > Artículos, elegir la **Lista** de precios ("Clientes"), Buscar sin filtros, "Exportación de
