@@ -4,7 +4,8 @@ import { asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { articulosDeCliente } from "@/lib/articulos";
+import { requerirOficina } from "@/lib/auth";
 import { ClienteForm } from "../ClienteForm";
 
 export default function EditarClientePage({ params }: PageProps<"/clientes/[id]">) {
@@ -18,15 +19,40 @@ export default function EditarClientePage({ params }: PageProps<"/clientes/[id]"
 }
 
 async function Contenido({ params }: { params: PageProps<"/clientes/[id]">["params"] }) {
-  await getUsuarioActual();
+  await requerirOficina();
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
   const [cliente] = await db.select().from(clientes).where(eq(clientes.id, n)).limit(1);
   if (!cliente) notFound();
-  const vs = await db
-    .select({ id: vendedores.id, nombre: vendedores.nombre, activo: vendedores.activo })
-    .from(vendedores)
-    .orderBy(asc(vendedores.nombre));
-  return <ClienteForm cliente={cliente} vendedores={vs} />;
+  const [vs, articulos] = await Promise.all([
+    db
+      .select({ id: vendedores.id, nombre: vendedores.nombre, activo: vendedores.activo })
+      .from(vendedores)
+      .orderBy(asc(vendedores.nombre)),
+    articulosDeCliente(n),
+  ]);
+  return (
+    <>
+      <ClienteForm cliente={cliente} vendedores={vs} />
+      {articulos.length > 0 && (
+        <section className="mt-6 max-w-5xl rounded-btn border border-line p-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground/70">Artículos en iPN ({articulos.length})</p>
+          <ul className="divide-y divide-line text-sm">
+            {articulos.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-2 py-1">
+                <span>
+                  <span className="font-semibold text-strong">{a.codigo}</span> · {a.descripcion}
+                  {a.categoria && <span className="ml-2 text-xs text-foreground/70">{a.categoria}</span>}
+                </span>
+                {a.precioLista !== null && <span className="text-xs">{peso.format(a.precioLista)}</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
 }
+
+const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });

@@ -17,19 +17,32 @@ import * as schema from "./schema";
  * las secuencias.
  */
 
-/** Orden de copia: cada tabla despues de las que referencia. */
+/** Orden de copia: cada tabla despues de las que referencia (usuarios -> vendedores, etc.). */
 const TABLAS: PgTable[] = [
-  schema.usuarios,
   schema.vendedores,
+  schema.usuarios,
+  schema.comisionesCanal,
   schema.clientes,
   schema.parametrosCosto,
   schema.cotizacionesDolar,
   schema.presupuestos,
   schema.presupuestoItems,
   schema.ordenesTrabajo,
+  schema.presupuestoEventos,
+  schema.otEtapas,
+  schema.comprobantes,
+  schema.remitos,
+  schema.categorias,
+  schema.articulos,
+  schema.otImagenes,
 ];
 
+/** Tablas sin columna `id` serial (no hay secuencia que ajustar). */
+const SIN_SERIAL = new Set<string>([getTableName(schema.comisionesCanal)]);
+
 const LOTE = 500;
+/** Las imagenes van en base64 (hasta 4 MB cada una): lotes chicos para no pasar el tamaño maximo del mensaje. */
+const LOTE_IMAGENES = 10;
 
 async function main() {
   // Carga masiva: mejor por la conexion directa (sin pooler) si existe.
@@ -62,12 +75,16 @@ async function main() {
 
     for (const t of TABLAS) {
       const filas = await origen.select().from(t as never);
-      for (let i = 0; i < filas.length; i += LOTE) {
-        const lote = filas.slice(i, i + LOTE);
-        await tx.insert(t).values(lote as never);
+      const lote = t === schema.otImagenes ? LOTE_IMAGENES : LOTE;
+      for (let i = 0; i < filas.length; i += lote) {
+        await tx.insert(t).values(filas.slice(i, i + lote) as never);
+      }
+      const nombre = getTableName(t);
+      if (SIN_SERIAL.has(nombre)) {
+        console.log(`${nombre}: ${filas.length} filas copiadas`);
+        continue;
       }
       // La secuencia sigue despues del mayor id copiado.
-      const nombre = getTableName(t);
       await tx.execute(
         sql.raw(
           `SELECT setval(pg_get_serial_sequence('"${nombre}"', 'id'), ` +

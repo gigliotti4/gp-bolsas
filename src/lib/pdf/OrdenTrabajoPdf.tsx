@@ -18,6 +18,8 @@ export type OrdenTrabajoPdfData = {
   calculo: OtCalculo;
   /** Logo en PNG. */
   logo: Buffer;
+  /** Foto o boceto de la bolsa con el logo del cliente, si se cargo. */
+  muestra: { data: Buffer; format: "jpg" | "png" } | null;
 };
 
 /** Filas en blanco que llena el taller. Ajustar si la hoja no entra en una A4. */
@@ -57,6 +59,7 @@ const s = StyleSheet.create({
   td: { paddingVertical: 1.6, paddingHorizontal: 2, borderRightWidth: 0.5, borderRightColor: LINEA, fontSize: 6.5 },
   manual: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 3, paddingBottom: 3, gap: 8 },
   cajaTexto: { flex: 1, borderWidth: 1, borderColor: LINEA, minHeight: 34, padding: 3 },
+  muestra: { width: "100%", height: 118, objectFit: "contain", objectPosition: "center" },
   pie: {
     position: "absolute",
     bottom: 18,
@@ -298,6 +301,15 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
                 </View>
               </View>
             </Seccion>
+
+            {d.muestra && (
+              <Seccion titulo="MUESTRA · ASÍ TIENE QUE QUEDAR LA BOLSA">
+                <View style={{ padding: 3 }}>
+                  {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
+                  <Image src={d.muestra} style={s.muestra} />
+                </View>
+              </Seccion>
+            )}
           </View>
 
           <View style={s.derecha}>

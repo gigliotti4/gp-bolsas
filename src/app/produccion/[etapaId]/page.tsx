@@ -1,0 +1,166 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ArrowLeft, FileText, TriangleAlert } from "lucide-react";
+import { AccionesEtapa } from "@/components/produccion/AccionesEtapa";
+import { BotonProblema } from "@/components/produccion/BotonProblema";
+import { requerirRol } from "@/lib/auth";
+import { accionesDisponibles, estaHabilitada, sectorQueBloquea, tiempoEstimadoMin } from "@/lib/ot/etapas";
+import { fichaSector } from "@/lib/ot/ficha-sector";
+import { fechaCorta, formatearMinutos } from "@/lib/ot/formato";
+import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
+import { cargarTarea } from "@/lib/produccion";
+import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
+import { Cronometro } from "../Cronometro";
+
+export default function TareaPage({ params }: PageProps<"/produccion/[etapaId]">) {
+  return (
+    <Suspense fallback={<p className="text-lg">Cargando tarea…</p>}>
+      <Tarea params={params} />
+    </Suspense>
+  );
+}
+
+const n1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
+
+async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["params"] }) {
+  const u = await requerirRol("operario", "admin");
+  const { etapaId } = await params;
+  const n = Number(etapaId);
+  if (!Number.isInteger(n)) notFound();
+  const t = await cargarTarea(n);
+  if (!t) notFound();
+  const imagen = await imagenDeOrden(t.orden.o.id);
+  // El operario solo ve las tareas de su sector.
+  if (u.rol === "operario" && t.etapa.sector !== u.sector) notFound();
+
+  const { etapa, todas, orden } = t;
+  const { o, cliente } = orden;
+  const esAdmin = u.rol === "admin";
+  const habilitada = estaHabilitada(etapa, todas);
+  const acciones = accionesDisponibles(etapa, { habilitada, esAdmin });
+  const bloqueadaPor = habilitada ? null : sectorQueBloquea(etapa, todas);
+  const enProduccion = o.estado === "en_produccion";
+  const volver = esAdmin ? `/produccion?sector=${etapa.sector}` : "/produccion";
+  const enCurso = etapa.estado === "en_curso";
+
+  return (
+    <div className="mx-auto flex max-w-5xl flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <Link href={volver} className="mb-2 inline-flex items-center gap-1 text-base font-semibold text-brand hover:underline">
+            <ArrowLeft size={18} aria-hidden="true" /> Volver a la cola
+          </Link>
+          <h1 className="text-3xl">
+            OT {o.numero} · {ETIQUETA_SECTOR[etapa.sector]}
+          </h1>
+          <p className="text-xl font-semibold text-strong">{cliente.razonSocial}</p>
+          <p className="text-lg">{o.trabajo}</p>
+          <p className="text-base">
+            Entrega {fechaCorta(o.fechaEntrega)}
+            {o.codigoInterno && ` · Cód. ${o.codigoInterno}`}
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1 text-right">
+          <span className={`rounded-btn px-3 py-2 text-lg font-semibold ${enCurso ? "bg-brand text-white" : "bg-tint text-brand"}`}>
+            {ETIQUETA_ESTADO_ETAPA[etapa.estado]}
+          </span>
+          <p className="text-base">
+            Trabajado:{" "}
+            <span className="font-semibold text-strong">
+              <Cronometro minutosBase={etapa.minutosTrabajados} desde={enCurso && etapa.ultimoInicioEn ? etapa.ultimoInicioEn.toISOString() : null} />
+            </span>
+            {" · "}estimado {formatearMinutos(tiempoEstimadoMin(etapa.sector, o.calculo))}
+          </p>
+          {etapa.producido !== null && etapa.unidadProducido && (
+            <p className="text-base">
+              Cargado: {n1.format(etapa.producido)} {ETIQUETA_UNIDAD[etapa.unidadProducido]}
+              {etapa.merma !== null && ` · merma ${n1.format(etapa.merma)} kg`}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {etapa.problema && (
+        <p className="rounded-btn aviso-error p-4 text-lg">
+          <TriangleAlert size={22} className="mr-2 inline-block align-[-5px]" aria-hidden="true" />
+          Problema avisado: {etapa.problemaNota}
+        </p>
+      )}
+
+      {!enProduccion && <p className="rounded-btn aviso-atencion p-4 text-lg">Esta orden no está en producción.</p>}
+      {enProduccion && bloqueadaPor && (
+        <p className="rounded-btn aviso-atencion p-4 text-lg">Todavía no terminó {ETIQUETA_SECTOR[bloqueadaPor]}. Cuando termine, aparece en «Para hacer».</p>
+      )}
+
+      {enProduccion && (
+        <AccionesEtapa
+          etapaId={etapa.id}
+          sector={etapa.sector}
+          acciones={acciones}
+          grande
+          valoresCierre={{ producido: etapa.producido, unidad: etapa.unidadProducido, merma: etapa.merma }}
+        />
+      )}
+
+      <section className="rounded-btn border border-line p-4">
+        <p className="mb-3 text-base font-semibold uppercase tracking-wide text-foreground/70">Ficha de {ETIQUETA_SECTOR[etapa.sector]}</p>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-lg md:grid-cols-2">
+          {fichaSector(o.datos, o.calculo, etapa.sector).map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-4 border-b border-line py-1">
+              <dt className="text-foreground/70">{k}</dt>
+              <dd className="text-right font-semibold text-strong">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      {imagen && (
+        <section className="rounded-btn border border-line p-4">
+          <p className="mb-3 text-base font-semibold uppercase tracking-wide text-foreground/70">Así tiene que quedar la bolsa</p>
+          <a href={urlImagenOrden(o.id, imagen)} target="_blank" rel="noopener" title="Ver a tamaño completo" className="block">
+            {/* eslint-disable-next-line @next/next/no-img-element -- imagen servida por nuestra ruta */}
+            <img src={urlImagenOrden(o.id, imagen)} alt="Muestra de la bolsa con el logo" className="max-h-[28rem] max-w-full rounded-btn border border-line bg-tint object-contain" />
+          </a>
+        </section>
+      )}
+
+      {(o.datos.nota || o.datos.observaciones || o.datos.muestra) && (
+        <section className="grid grid-cols-1 gap-4 rounded-btn border border-line p-4 md:grid-cols-3">
+          {(
+            [
+              ["Nota", o.datos.nota],
+              ["Observaciones de la OT", o.datos.observaciones],
+              ["Muestra", o.datos.muestra],
+            ] as const
+          ).map(([k, v]) =>
+            v ? (
+              <div key={k}>
+                <p className="text-base font-semibold uppercase tracking-wide text-foreground/70">{k}</p>
+                <p className="whitespace-pre-line text-lg">{v}</p>
+              </div>
+            ) : null,
+          )}
+        </section>
+      )}
+
+      {etapa.observaciones && (
+        <section className="rounded-btn border border-line p-4">
+          <p className="mb-2 text-base font-semibold uppercase tracking-wide text-foreground/70">Observaciones del sector</p>
+          <p className="whitespace-pre-line text-lg">{etapa.observaciones}</p>
+        </section>
+      )}
+
+      <BotonProblema etapaId={etapa.id} grande />
+
+      <div className="flex flex-wrap gap-3">
+        <a href={`/ordenes/${o.id}/pdf`} target="_blank" rel="noopener" className="btn btn-xl btn-secondary">
+          <FileText size={24} aria-hidden="true" /> Ver OT completa (PDF)
+        </a>
+        <Link href={volver} className="btn btn-xl btn-secondary">
+          <ArrowLeft size={24} aria-hidden="true" /> Volver a la cola
+        </Link>
+      </div>
+    </div>
+  );
+}

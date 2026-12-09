@@ -14,23 +14,14 @@ import {
 import type { ItemEntrada, ResultadoItem } from "@/lib/pricing/types";
 import type { ParametrosUsd } from "@/lib/pricing/tarifas";
 import type { OtCalculo, OtDatos } from "@/lib/ot/input";
-import { ESTADOS_OT } from "../lib/ot/opciones";
+import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO } from "../lib/ot/opciones";
+import { ESTADOS_PRESUPUESTO, TIPOS_EVENTO_PRESUPUESTO } from "../lib/presupuesto-estados";
+import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE } from "../lib/facturacion";
+import { CANALES_VENTA } from "../lib/canales";
 
-export const ROLES = ["admin", "vendedor"] as const;
+/** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
+export const ROLES = ["admin", "vendedor", "operario"] as const;
 export const MODOS_DOLAR = ["bna", "manual"] as const;
-export const ESTADOS_PRESUPUESTO = [
-  "borrador",
-  "enviado",
-  "aceptado",
-  "rechazado",
-] as const;
-/** Condicion frente al IVA del cliente (necesaria para facturar en ARCA). */
-export const CONDICIONES_IVA = [
-  "Responsable Inscripto",
-  "Monotributo",
-  "Exento",
-  "Consumidor Final",
-] as const;
 
 export const usuarios = pgTable(
   "usuarios",
@@ -40,10 +31,14 @@ export const usuarios = pgTable(
     email: text("email").notNull(),
     passwordHash: text("password_hash").notNull(),
     rol: text("rol", { enum: ROLES }).notNull().default("vendedor"),
+    /** Solo para operarios: sector cuya tablet usa. */
+    sector: text("sector", { enum: SECTORES }),
+    /** Solo para rol vendedor: su fila en `vendedores` (la de los clientes asignados). */
+    vendedorId: integer("vendedor_id").references(() => vendedores.id),
     activo: boolean("activo").notNull().default(true),
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("usuarios_email_uq").on(t.email)],
+  (t) => [uniqueIndex("usuarios_email_uq").on(t.email), uniqueIndex("usuarios_vendedor_uq").on(t.vendedorId)],
 );
 
 /**
@@ -55,13 +50,23 @@ export const vendedores = pgTable(
   {
     id: serial("id").primaryKey(),
     nombre: text("nombre").notNull(),
-    /** Comision sobre la venta (0.05 = 5%). */
-    comision: doublePrecision("comision").notNull().default(0),
     activo: boolean("activo").notNull().default(true),
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("vendedores_nombre_uq").on(t.nombre)],
 );
+
+/**
+ * Comision por canal de venta (la misma para todos los vendedores): un porcentaje
+ * para la primera compra del cliente y otro para las siguientes. Fracciones (0.015 = 1,5 %).
+ * Una fila por canal; las que faltan valen 0 (`completarReglas`).
+ */
+export const comisionesCanal = pgTable("comisiones_canal", {
+  canal: text("canal", { enum: CANALES_VENTA }).primaryKey(),
+  primera: doublePrecision("primera").notNull().default(0),
+  siguientes: doublePrecision("siguientes").notNull().default(0),
+  actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
+});
 
 export const clientes = pgTable(
   "clientes",
@@ -111,6 +116,8 @@ export const clientes = pgTable(
     codigoPostal: text("codigo_postal"),
     provincia: text("provincia"),
     vendedorId: integer("vendedor_id").references(() => vendedores.id),
+    /** Por donde llego el cliente: define la comision del vendedor (`comisiones_canal`). */
+    canal: text("canal", { enum: CANALES_VENTA }),
     condicionVenta: text("condicion_venta"),
     condicionEntrega: text("condicion_entrega"),
     transporte: text("transporte"),
@@ -200,6 +207,8 @@ export const presupuestos = pgTable(
     estado: text("estado", { enum: ESTADOS_PRESUPUESTO })
       .notNull()
       .default("borrador"),
+    /** Fecha del ultimo cambio de estado (la bitacora completa esta en presupuesto_eventos). */
+    estadoEn: timestamp("estado_en").notNull().defaultNow(),
     condicion: text("condicion").notNull().default("30 dias"),
     conFactura: boolean("con_factura").notNull().default(false),
     /** Dolar con el que se cotizo. */
@@ -281,14 +290,230 @@ export const ordenesTrabajo = pgTable(
   ],
 );
 
-export { ESTADOS_OT };
+/**
+ * Bitacora del presupuesto: cada cambio de estado (de -> a) y las notas de
+ * seguimiento comercial ("llame", "mando OC por WhatsApp").
+ */
+export const presupuestoEventos = pgTable(
+  "presupuesto_eventos",
+  {
+    id: serial("id").primaryKey(),
+    presupuestoId: integer("presupuesto_id")
+      .notNull()
+      .references(() => presupuestos.id, { onDelete: "cascade" }),
+    tipo: text("tipo", { enum: TIPOS_EVENTO_PRESUPUESTO }).notNull(),
+    /** Solo para tipo "estado". */
+    de: text("de", { enum: ESTADOS_PRESUPUESTO }),
+    a: text("a", { enum: ESTADOS_PRESUPUESTO }),
+    nota: text("nota"),
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("presupuesto_eventos_presupuesto_idx").on(t.presupuestoId, t.creadoEn)],
+);
+
+/**
+ * Etapas de produccion de una OT: una por sector, en orden fijo
+ * (extrusion -> impresion -> confeccion). Se crean al pasar la OT a
+ * produccion y las trabaja la tablet de cada sector.
+ */
+export const otEtapas = pgTable(
+  "ot_etapas",
+  {
+    id: serial("id").primaryKey(),
+    ordenId: integer("orden_id")
+      .notNull()
+      .references(() => ordenesTrabajo.id, { onDelete: "cascade" }),
+    sector: text("sector", { enum: SECTORES }).notNull(),
+    /** Posicion en la secuencia (1..3). */
+    orden: integer("orden").notNull(),
+    estado: text("estado", { enum: ESTADOS_ETAPA }).notNull().default("pendiente"),
+    /** Primer "iniciar". */
+    iniciadaEn: timestamp("iniciada_en"),
+    /** Inicio del tramo abierto; null si no esta en curso. */
+    ultimoInicioEn: timestamp("ultimo_inicio_en"),
+    /** Suma de los tramos ya cerrados (pausas o fin). */
+    minutosTrabajados: doublePrecision("minutos_trabajados").notNull().default(0),
+    terminadaEn: timestamp("terminada_en"),
+    producido: doublePrecision("producido"),
+    unidadProducido: text("unidad_producido", { enum: UNIDADES_PRODUCIDO }),
+    /** Siempre en kg. */
+    merma: doublePrecision("merma"),
+    /** Lineas "dd/mm hh:mm — texto" que anexa el operario. */
+    observaciones: text("observaciones"),
+    /** "Hay un problema": lo marca el operario, lo resuelve el admin. */
+    problema: boolean("problema").notNull().default(false),
+    problemaNota: text("problema_nota"),
+    actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ot_etapas_orden_sector_uq").on(t.ordenId, t.sector),
+    index("ot_etapas_sector_estado_idx").on(t.sector, t.estado),
+  ],
+);
+
+/**
+ * Comprobantes registrados contra un presupuesto aceptado. Hoy los emite iPN
+ * (o el portal de ARCA) y aca se carga numero, importes y CAE para saber que
+ * falta facturar. En la etapa 2 (emision por WSFEv1) los crea la app con
+ * origen "arca".
+ */
+export const comprobantes = pgTable(
+  "comprobantes",
+  {
+    id: serial("id").primaryKey(),
+    presupuestoId: integer("presupuesto_id")
+      .notNull()
+      .references(() => presupuestos.id),
+    clienteId: integer("cliente_id")
+      .notNull()
+      .references(() => clientes.id),
+    tipo: text("tipo", { enum: TIPOS_COMPROBANTE }).notNull(),
+    puntoVenta: integer("punto_venta").notNull(),
+    numero: integer("numero").notNull(),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    /** Sin IVA. */
+    neto: doublePrecision("neto").notNull(),
+    alicuota: doublePrecision("alicuota").notNull().default(ALICUOTAS_IVA[0]),
+    iva: doublePrecision("iva").notNull(),
+    total: doublePrecision("total").notNull(),
+    cae: text("cae"),
+    caeVence: date("cae_vence", { mode: "string" }),
+    /** Que se facturo: "Anticipo 50 %", "Saldo". */
+    detalle: text("detalle"),
+    origen: text("origen", { enum: ORIGENES_COMPROBANTE }).notNull().default("ipn"),
+    creadoPor: integer("creado_por")
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("comprobantes_numero_uq").on(t.tipo, t.puntoVenta, t.numero),
+    index("comprobantes_presupuesto_idx").on(t.presupuestoId),
+  ],
+);
+
+/**
+ * Remitos registrados contra una OT (entregas, pueden ser parciales). El
+ * documento lo emite iPN o se hace a mano: aca solo queda el numero y lo
+ * entregado.
+ */
+export const remitos = pgTable(
+  "remitos",
+  {
+    id: serial("id").primaryKey(),
+    ordenId: integer("orden_id")
+      .notNull()
+      .references(() => ordenesTrabajo.id, { onDelete: "cascade" }),
+    clienteId: integer("cliente_id")
+      .notNull()
+      .references(() => clientes.id),
+    /** Tal cual lo escribio el otro sistema: "0001-00004521". */
+    numero: text("numero").notNull(),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    /** Unidades o kg segun el embalaje de la OT. */
+    cantidad: doublePrecision("cantidad"),
+    kg: doublePrecision("kg"),
+    bultos: integer("bultos"),
+    transporte: text("transporte"),
+    observaciones: text("observaciones"),
+    creadoPor: integer("creado_por")
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("remitos_orden_idx").on(t.ordenId)],
+);
+
+/** Categorias de articulos, importadas de iPN. */
+export const categorias = pgTable(
+  "categorias",
+  {
+    id: serial("id").primaryKey(),
+    nombre: text("nombre").notNull(),
+    idExterno: integer("id_externo"),
+    activo: boolean("activo").notNull().default(true),
+  },
+  (t) => [uniqueIndex("categorias_nombre_uq").on(t.nombre)],
+);
+
+/**
+ * Catalogo de articulos importado de iPN: un articulo por diseno de cada
+ * cliente ("NNN-Cliente-NN"). Mientras iPN siga vivo se actualiza con
+ * `scripts/importar-articulos-ipn.ts`; despues pasa a ser el catalogo propio.
+ */
+export const articulos = pgTable(
+  "articulos",
+  {
+    id: serial("id").primaryKey(),
+    codigo: text("codigo").notNull(),
+    descripcion: text("descripcion").notNull(),
+    categoriaId: integer("categoria_id").references(() => categorias.id),
+    /** Resuelto por el prefijo numerico del codigo; null si no matchea ningun cliente. */
+    clienteId: integer("cliente_id").references(() => clientes.id),
+    marca: text("marca"),
+    /** Lista "Clientes" de iPN. */
+    precioLista: doublePrecision("precio_lista"),
+    /** Lista "Ferva - Dema" de iPN. */
+    precioLista2: doublePrecision("precio_lista_2"),
+    idExterno: integer("id_externo"),
+    /** Columnas del export que no mapean a nada conocido. */
+    atributos: jsonb("atributos").$type<Record<string, string>>().notNull().default({}),
+    activo: boolean("activo").notNull().default(true),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+    actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("articulos_codigo_uq").on(t.codigo),
+    index("articulos_cliente_idx").on(t.clienteId),
+    index("articulos_categoria_idx").on(t.categoriaId),
+  ],
+);
+
+/**
+ * Foto o boceto de la bolsa con el logo del cliente, adjunta a la OT (una por
+ * orden). Se guarda en la base en base64: en Vercel no hay disco persistente
+ * y las imagenes son chicas (tope en `src/lib/imagen-ot.ts`).
+ */
+export const otImagenes = pgTable(
+  "ot_imagenes",
+  {
+    id: serial("id").primaryKey(),
+    ordenId: integer("orden_id")
+      .notNull()
+      .references(() => ordenesTrabajo.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    mime: text("mime").notNull(),
+    /** Bytes del archivo original. */
+    tamano: integer("tamano").notNull(),
+    /** Contenido en base64. */
+    datos: text("datos").notNull(),
+    creadoPor: integer("creado_por")
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("ot_imagenes_orden_uq").on(t.ordenId)],
+);
+
+export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 
 export type Usuario = typeof usuarios.$inferSelect;
+export type PresupuestoEvento = typeof presupuestoEventos.$inferSelect;
+export type OtEtapa = typeof otEtapas.$inferSelect;
 export type Cliente = typeof clientes.$inferSelect;
 export type NuevoCliente = typeof clientes.$inferInsert;
 export type Vendedor = typeof vendedores.$inferSelect;
+export type ComisionCanal = typeof comisionesCanal.$inferSelect;
 export type Presupuesto = typeof presupuestos.$inferSelect;
 export type PresupuestoItem = typeof presupuestoItems.$inferSelect;
 export type CotizacionDolar = typeof cotizacionesDolar.$inferSelect;
 export type ParametrosCostoFila = typeof parametrosCosto.$inferSelect;
 export type OrdenTrabajo = typeof ordenesTrabajo.$inferSelect;
+export type Comprobante = typeof comprobantes.$inferSelect;
+export type Remito = typeof remitos.$inferSelect;
+export type Categoria = typeof categorias.$inferSelect;
+export type Articulo = typeof articulos.$inferSelect;
+export type OtImagen = typeof otImagenes.$inferSelect;

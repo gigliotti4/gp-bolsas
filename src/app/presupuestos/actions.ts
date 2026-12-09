@@ -4,8 +4,11 @@ import { and, desc, eq, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { ESTADOS_PRESUPUESTO, clientes, presupuestoItems, presupuestos } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { ESTADOS_PRESUPUESTO, clientes, comprobantes, ordenesTrabajo, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { requerirAdmin, requerirOficina } from "@/lib/auth";
+import { esViolacionUnica } from "@/lib/db-errores";
+import { ETIQUETA_TIPO_COMPROBANTE, calcularImportes, formatearNumeroComprobante, parsearComprobante } from "@/lib/facturacion";
+import { notaSchema, puedeTransicionar, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { calcularPresupuesto, presupuestoSchema, type ItemCalculado } from "@/lib/presupuesto-input";
 import { aContextoPublico, contextoCotizacion, type ContextoPublico } from "@/lib/parametros";
 
@@ -17,11 +20,6 @@ export type GuardarState =
       contextoNuevo?: ContextoPublico;
     }
   | undefined;
-
-function esViolacionUnica(e: unknown): boolean {
-  const c = e as { code?: string; cause?: { code?: string } };
-  return c?.code === "23505" || c?.cause?.code === "23505";
-}
 
 function filasItems(presupuestoId: number, items: ItemCalculado[]) {
   return items.map((it, i) => ({
@@ -40,7 +38,7 @@ export async function guardarPresupuesto(
   _prev: GuardarState,
   formData: FormData,
 ): Promise<GuardarState> {
-  const usuario = await getUsuarioActual();
+  const usuario = await requerirOficina();
 
   let crudo: unknown;
   try {
@@ -147,16 +145,141 @@ export async function guardarPresupuesto(
   redirect(`/presupuestos/${nuevoId}`);
 }
 
-export async function cambiarEstadoPresupuesto(formData: FormData) {
-  await getUsuarioActual();
+export type SeguimientoState = { error?: string; ok?: string } | undefined;
+
+/**
+ * Cambio de estado con transiciones validadas y registro en la bitacora.
+ * La nota es opcional ("mandado por WhatsApp").
+ */
+export async function cambiarEstadoPresupuesto(_prev: SeguimientoState, formData: FormData): Promise<SeguimientoState> {
+  const usuario = await requerirOficina();
   const id = Number(formData.get("id"));
   const estado = String(formData.get("estado"));
-  if (!Number.isInteger(id)) return;
-  if (!(ESTADOS_PRESUPUESTO as readonly string[]).includes(estado)) return;
-  await db
-    .update(presupuestos)
-    .set({ estado: estado as (typeof ESTADOS_PRESUPUESTO)[number], actualizadoEn: new Date() })
-    .where(and(eq(presupuestos.id, id)));
+  if (!Number.isInteger(id)) return { error: "Presupuesto inválido." };
+  if (!(ESTADOS_PRESUPUESTO as readonly string[]).includes(estado)) return { error: "Estado inválido." };
+  const nota = notaSchema.safeParse(formData.get("nota") ?? "");
+  if (!nota.success) return { error: nota.error.issues[0].message };
+
+  const [actual] = await db.select({ estado: presupuestos.estado }).from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
+  if (!actual) return { error: "El presupuesto no existe." };
+  const [ot] = await db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.presupuestoId, id)).limit(1);
+  const a = estado as EstadoPresupuesto;
+  if (!puedeTransicionar(actual.estado, a, { esAdmin: usuario.rol === "admin", tieneOrdenes: ot !== undefined })) {
+    return { error: `No se puede pasar de "${actual.estado}" a "${a}".` };
+  }
+
+  const ahora = new Date();
+  const cambiado = await db.transaction(async (tx) => {
+    // Si otro usuario lo cambio mientras tanto, no se pisa.
+    const filas = await tx
+      .update(presupuestos)
+      .set({ estado: a, estadoEn: ahora, actualizadoEn: ahora })
+      .where(and(eq(presupuestos.id, id), eq(presupuestos.estado, actual.estado)))
+      .returning({ id: presupuestos.id });
+    if (filas.length === 0) return false;
+    await tx.insert(presupuestoEventos).values({
+      presupuestoId: id,
+      tipo: "estado",
+      de: actual.estado,
+      a,
+      nota: nota.data === "" ? null : nota.data,
+      usuarioId: usuario.id,
+      creadoEn: ahora,
+    });
+    return true;
+  });
+  if (!cambiado) return { error: "El presupuesto cambió de estado mientras tanto. Recargá la página." };
+
   revalidatePath("/presupuestos");
   revalidatePath(`/presupuestos/${id}`);
+  revalidatePath("/");
+  return { ok: a === "aceptado" ? "Aceptado. Ahora: generar las OT desde cada ítem y registrar la factura más abajo." : "Estado actualizado." };
+}
+
+/** Nota de seguimiento comercial: "llamé", "pidió cambio de medida". */
+export async function agregarNotaPresupuesto(_prev: SeguimientoState, formData: FormData): Promise<SeguimientoState> {
+  const usuario = await requerirOficina();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return { error: "Presupuesto inválido." };
+  const nota = notaSchema.min(1, "Escribí la nota.").safeParse(formData.get("nota") ?? "");
+  if (!nota.success) return { error: nota.error.issues[0].message };
+  const [existe] = await db.select({ id: presupuestos.id }).from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
+  if (!existe) return { error: "El presupuesto no existe." };
+  await db.insert(presupuestoEventos).values({ presupuestoId: id, tipo: "nota", nota: nota.data, usuarioId: usuario.id });
+  revalidatePath(`/presupuestos/${id}`);
+  return { ok: "Nota agregada." };
+}
+
+// --- Facturacion (registro de lo emitido en iPN/ARCA) ---------------------------
+
+export type ComprobanteState = { error?: string; ok?: string } | undefined;
+
+function crudoDe(formData: FormData, claves: string[]): Record<string, string> {
+  const salida: Record<string, string> = {};
+  for (const k of claves) salida[k] = String(formData.get(k) ?? "");
+  return salida;
+}
+
+/**
+ * Registra una factura o nota de credito ya emitida (por iPN o en el portal de
+ * ARCA) contra un presupuesto aceptado. IVA y total se recalculan aca.
+ */
+export async function registrarComprobante(_prev: ComprobanteState, formData: FormData): Promise<ComprobanteState> {
+  const usuario = await requerirAdmin();
+  const presupuestoId = Number(formData.get("presupuestoId"));
+  if (!Number.isInteger(presupuestoId)) return { error: "Presupuesto inválido." };
+  const r = parsearComprobante(crudoDe(formData, ["tipo", "puntoVenta", "numero", "fecha", "neto", "alicuota", "cae", "caeVence", "detalle"]));
+  if (!r.ok) return { error: r.error };
+  const d = r.datos;
+
+  const [p] = await db
+    .select({ estado: presupuestos.estado, clienteId: presupuestos.clienteId })
+    .from(presupuestos)
+    .where(eq(presupuestos.id, presupuestoId))
+    .limit(1);
+  if (!p) return { error: "El presupuesto no existe." };
+  if (p.estado !== "aceptado") return { error: "Solo se factura un presupuesto aceptado." };
+
+  const importes = calcularImportes(d.neto, d.alicuota);
+  try {
+    await db.insert(comprobantes).values({
+      presupuestoId,
+      clienteId: p.clienteId,
+      tipo: d.tipo,
+      puntoVenta: d.puntoVenta,
+      numero: d.numero,
+      fecha: d.fecha,
+      neto: importes.neto,
+      alicuota: d.alicuota,
+      iva: importes.iva,
+      total: importes.total,
+      cae: d.cae === "" ? null : d.cae,
+      caeVence: d.caeVence === "" ? null : d.caeVence,
+      detalle: d.detalle === "" ? null : d.detalle,
+      origen: "ipn",
+      creadoPor: usuario.id,
+    });
+  } catch (e) {
+    if (esViolacionUnica(e)) {
+      return { error: `Ya hay un comprobante ${ETIQUETA_TIPO_COMPROBANTE[d.tipo]} ${formatearNumeroComprobante(d.puntoVenta, d.numero)} registrado.` };
+    }
+    throw e;
+  }
+  revalidatePath("/presupuestos");
+  revalidatePath(`/presupuestos/${presupuestoId}`);
+  revalidatePath("/");
+  return { ok: `${ETIQUETA_TIPO_COMPROBANTE[d.tipo]} ${formatearNumeroComprobante(d.puntoVenta, d.numero)} registrada.` };
+}
+
+/** Borra un registro cargado por error. No es una anulacion fiscal: para eso va una nota de credito. */
+export async function eliminarComprobante(formData: FormData) {
+  await requerirAdmin();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return;
+  const [c] = await db.select({ presupuestoId: comprobantes.presupuestoId }).from(comprobantes).where(eq(comprobantes.id, id)).limit(1);
+  if (!c) return;
+  await db.delete(comprobantes).where(eq(comprobantes.id, id));
+  revalidatePath("/presupuestos");
+  revalidatePath(`/presupuestos/${c.presupuestoId}`);
+  revalidatePath("/");
 }

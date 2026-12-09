@@ -21,6 +21,8 @@ npm run db:migrate         # aplica migraciones (dev / PGlite)
 npm run db:seed            # admin inicial + parámetros de costo (requiere SEED_ADMIN_* en .env.local)
 npm run db:migrate:prod    # ídem contra Neon (DATABASE_URL_UNPOOLED de .env.production.local)
 npm run db:copiar-a-pg     # copia única PGlite -> Neon (ver README "Produccion")
+npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts <xlsx|csv> [--aplicar]   # catálogo de iPN (ver README)
+npx tsx --env-file-if-exists=.env.local scripts/crear-usuarios-vendedores.ts [--aplicar]           # usuario de login por cada vendedor sin cuenta (contraseñas en .data/usuarios-vendedores.txt)
 ```
 
 Vitest usa `pool: "vmThreads"` a propósito: con forks/threads falla en Windows. Los tests son unitarios y no tocan la base (`src/**/*.test.ts`).
@@ -30,7 +32,8 @@ Vitest usa `pool: "vmThreads"` a propósito: con forks/threads falla en Windows.
 - `src/db/client.ts`: con `DATABASE_URL` usa `pg`; sin ella, PGlite embebido en `./.data/pglite`. `src/db/index.ts` exporta `db` como proxy perezoso y lo guarda en `globalThis` para que `next build` y el HMR no abran PGlite varias veces.
 - **PGlite admite un solo proceso.** Si hay un `next dev`/`next start` corriendo sobre `.data/pglite`, cualquier script (`db:migrate`, `db:seed`, imports) puede corromper la base: detener el servidor antes. Con Postgres real no hace falta.
 - Producción: la app en **Vercel** y la base en **Neon** (Postgres administrado). `DATABASE_URL` (pooled, host `-pooler`) la usa la app; `DATABASE_URL_UNPOOLED` (directa) la usan `migrate.ts`, la copia inicial y `scripts/backup-pg.ps1`. En esta PC esas dos variables viven en `.env.production.local` (las leen los scripts `:prod`), no en `.env.local`, para que dev siga en PGlite. Cada push a `main` despliega; las migraciones se corren a mano antes con `npm run db:migrate:prod`.
-- Cambios de esquema: editar `src/db/schema.ts`, `npm run db:generate`, revisar el SQL en `drizzle/`, `npm run db:migrate`. Las migraciones `0000`–`0003` ya están aplicadas en producción.
+- Cambios de esquema: editar `src/db/schema.ts`, `npm run db:generate -- --name <nombre>`, revisar el SQL en `drizzle/`, `npm run db:migrate`. Las migraciones `0000`–`0008` están aplicadas en Neon (producción, datos copiados desde la PC el 2026-12-09), en `.data/pglite` (la copia local, respaldos en `.data/pglite-respaldo-20261208*`) y en la de prueba `.data/pglite-mvp`.
+- Para probar sin tocar la base local: `PGLITE_DIR=./.data/pglite-mvp` delante de `db:migrate`, `db:seed`, `next dev -p 3001` y los scripts. Antes de migrar o importar, matar el `next dev` que tenga esa carpeta abierta (el proceso hijo de node puede sobrevivir al kill de la tarea; verificar con `netstat -ano | grep :3001`).
 
 ## Arquitectura
 
@@ -40,7 +43,7 @@ Vitest usa `pool: "vmThreads"` a propósito: con forks/threads falla en Windows.
 - `src/lib/pdf/`: documentos `@react-pdf/renderer` (presupuesto, OT, etiqueta de transporte, cartel de pallet) servidos por route handlers `.../pdf/route.ts`. Un route handler no pasa por la página: verifica la sesión por su cuenta (`respuesta.ts`).
 - `src/components/AppShell.tsx`: layout con menú lateral; el rol decide qué entradas se ven (`soloAdmin`).
 
-**Auth**: cookie `gp_session` con JWT HS256 (`session-token.ts`, sin dependencias de Next ni base). `src/proxy.ts` solo redirige a `/login` si el token no es válido; la verificación real (usuario existe, activo, rol) la hace `getUsuarioActual()`/`requerirAdmin()` en `src/lib/auth.ts` en cada página y acción, deduplicada por request con `cache()`. Roles: `admin` (dueño, todo) y `vendedor` (presupuestos y clientes).
+**Auth**: cookie `gp_session` con JWT HS256 (`session-token.ts`, sin dependencias de Next ni base). `src/proxy.ts` solo redirige a `/login` si el token no es válido; la verificación real (usuario existe, activo, rol) la hace `getUsuarioActual()`/`requerirAdmin()` en `src/lib/auth.ts` en cada página y acción, deduplicada por request con `cache()`. Roles: `admin` (dueño, todo), `vendedor` (presupuestos y clientes; `usuarios.vendedorId` lo vincula con su fila de `vendedores`, la de los clientes asignados y la comisión) y `operario` (tablet de un sector: solo `/produccion`; `usuarios.sector`). Los vendedores importados con los clientes reciben su cuenta con `scripts/crear-usuarios-vendedores.ts`. `requerirRol(...)` redirige según `inicioSegunRol`; `requerirOficina()` = admin o vendedor. Los route handlers de PDF usan `rechazarSiNoRol`.
 
 **Motor de cotización** (`src/lib/pricing/`): calcula "por 1000 metros de film" y reparte por unidad o kg, replicando la hoja Calculo del Excel. `tarifas.ts` define `ParametrosUsd` (lo que carga el dueño en /parametros, en USD con recargo) y `tarifasDesdeUsd()` los pasa a pesos con el dólar del día. `engine.ts` lanza `PricingError` con mensaje para el usuario cuando falta una tarifa.
 
@@ -50,7 +53,19 @@ Vitest usa `pool: "vmThreads"` a propósito: con forks/threads falla en Windows.
 
 **Órdenes de trabajo** (`src/lib/ot/`): `input.ts` (schema Zod y `OtDatos`), `calculo.ts` (fórmulas de la hoja OT Produccion, `OtCalculo`, se congela en jsonb al guardar), `opciones.ts` (listas desplegables y coeficientes), `desde-presupuesto.ts` (precarga una OT desde un item de presupuesto aceptado), `numero.ts`.
 
+**Producción por sectores** (`src/lib/ot/etapas.ts`, puro con tests; `src/lib/produccion.ts`, server-only): al "Pasar a producción" la OT pasa a `en_produccion` y se insertan sus etapas en `ot_etapas` (`sectoresRequeridos`: extrusión siempre, impresión si `colores > 0`, confección si no es "Sin Confeccion"). Secuencia fija: una etapa se habilita cuando terminaron las anteriores (`estaHabilitada`). `aplicarAccion` (iniciar/pausar/reanudar/terminar/reabrir) acumula `minutosTrabajados` y exige el cierre (producido, unidad, merma) al terminar; la OT pasa a `terminada` sola (`estadoOtDerivado`). Las actions de `src/app/produccion/actions.ts` actualizan con `where estado = previo` (optimista) y revalidan `/produccion` y `/ordenes`. La tablet (`src/app/produccion/`) no usa AppShell: layout propio, `AutoRefresh` cada 60 s, botones `.btn-xl`. Editar una OT en producción solo agrega o quita etapas **pendientes** (`diferenciaEtapas`).
+
+**Seguimiento del presupuesto** (`src/lib/presupuesto-estados.ts`): transiciones validadas (`transicionesPermitidas`), `estadoEn` con la fecha del último cambio y bitácora en `presupuesto_eventos` (cambios de estado y notas).
+
+**Facturación y remitos** (`src/lib/facturacion.ts`, puro con tests; `src/lib/comprobantes.ts`, server-only): iPN sigue emitiendo; acá se registra. `comprobantes` (FA/FB/NCA/NCB, punto de venta + número únicos, neto/IVA/total recalculados en el servidor, `cae`, `origen`) cuelga del presupuesto aceptado; `borradorFactura` precarga tipo según `condicionIva` del cliente y el saldo (`saldoAFacturar`, las notas de crédito restan). `remitos` cuelga de la OT (número tal cual lo dio iPN, cantidad/kg/bultos). Solo admin. Etapa 2 (emitir por WSFEv1) documentada en el README.
+
+**Artículos de iPN** (`src/lib/articulos-ipn.ts`, puro con tests; `src/db/leer-xlsx.ts`, lector mínimo de .xlsx sin dependencias; `scripts/importar-articulos-ipn.ts`): catálogo importado por upsert en `articulos`/`categorias`; el cliente se vincula por el prefijo numérico del código. `/articulos` lista y busca; el editor de presupuesto ofrece un `datalist` que precarga descripción y `codigoInterno`.
+
+**Muestra de la bolsa en la OT** (`src/lib/imagen-ot.ts`, puro con tests; `src/lib/imagenes-ot.ts`, server-only): una imagen JPG/PNG por OT (tabla `ot_imagenes`, contenido en base64 porque Vercel no tiene disco), subida por server action desde el detalle de la OT (`PanelImagen`), servida por `/ordenes/[id]/imagen` (admin y operario), visible en la tarea de la tablet y en el PDF de la OT (sección "Muestra", altura fija para que la hoja siga entrando en una A4). El tope de subida está en `IMAGEN_MAX_BYTES` y `experimental.serverActions.bodySizeLimit` en `next.config.ts` debe superarlo.
+
 **Numeración**: presupuestos `AAAA-NNNN`, OT `AAAA-MM-NNN` (reinicia por mes, en zona horaria de la fábrica, `ZONA_HORARIA` en `ot/formato.ts`). Las actions calculan el siguiente número y reintentan hasta 3 veces si salta el índice único (`esViolacionUnica` en `src/lib/db-errores.ts`, válido para pg y PGlite). Seguir ese patrón para cualquier correlativo nuevo.
+
+**Comisiones** (`src/lib/comisiones.ts`, puro con tests; `src/lib/comisiones-datos.ts`, server-only): la regla es por canal de venta (`CANALES_VENTA`: propio, gpbolsas, instagram, web), no por vendedor, y distingue primera compra del cliente de las siguientes. Tabla `comisiones_canal` (una fila por canal, fracciones; las que faltan valen 0), editable en /vendedores; el canal se carga en la ficha del cliente (`clientes.canal`). `comisionDelPresupuesto` calcula el importe de un presupuesto aceptado (primera compra = sin otro aceptado anterior y sin `fechaUltimaVenta` importada) y se muestra al admin en el detalle. Todavía no hay liquidación ni reporte.
 
 **Clientes**: `src/lib/clientes-campos.ts` es la única fuente de los campos editables; de ahí salen el formulario, la validación y la fila a guardar. Agregar un campo = una entrada ahí + columna en `schema.ts` + migración. Muchas columnas vienen del listado del sistema anterior (`id_externo`, saldos, etc.) y solo se muestran.
 

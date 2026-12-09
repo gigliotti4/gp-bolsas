@@ -4,7 +4,8 @@ import { asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { articulosParaEditor } from "@/lib/articulos";
+import { requerirOficina } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
 import { cargarPresupuesto } from "@/lib/presupuestos";
@@ -22,11 +23,11 @@ export default function NuevoPresupuestoPage({ searchParams }: PageProps<"/presu
 }
 
 async function Contenido({ searchParams }: { searchParams: PageProps<"/presupuestos/nuevo">["searchParams"] }) {
-  await getUsuarioActual();
+  await requerirOficina();
   const sp = await searchParams;
   const idDuplicar = typeof sp.duplicar === "string" ? Number(sp.duplicar) : NaN;
 
-  const [ctx, filas, origen] = await Promise.all([
+  const [ctx, filas, origen, articulos] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -41,6 +42,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
       .where(eq(clientes.activo, true))
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(idDuplicar) ? cargarPresupuesto(idDuplicar) : Promise.resolve(null),
+    articulosParaEditor(),
   ]);
 
   if (filas.length === 0) {
@@ -63,6 +65,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
         </p>
       )}
       <EditorPresupuesto
+        articulos={articulos}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={origen ? aInicialEditor(origen, false) : undefined}

@@ -4,7 +4,8 @@ import { asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { articulosParaEditor } from "@/lib/articulos";
+import { requerirOficina } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
 import { cargarPresupuesto } from "@/lib/presupuestos";
@@ -22,7 +23,7 @@ export default function EditarPresupuestoPage({ params }: PageProps<"/presupuest
 }
 
 async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/editar">["params"] }) {
-  await getUsuarioActual();
+  await requerirOficina();
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
@@ -32,7 +33,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
   // Solo los borradores se editan; los demas se duplican.
   if (pres.p.estado !== "borrador") redirect(`/presupuestos/${n}`);
 
-  const [ctx, filas] = await Promise.all([
+  const [ctx, filas, articulos] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -46,6 +47,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
       .from(clientes)
       .where(eq(clientes.activo, true))
       .orderBy(asc(clientes.razonSocial)),
+    articulosParaEditor(),
   ]);
 
   return (
@@ -54,6 +56,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
         Editando <strong>{pres.p.numero}</strong>. Al guardar se recalcula con el dólar y los parámetros de hoy.
       </p>
       <EditorPresupuesto
+        articulos={articulos}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={aInicialEditor(pres, true)}

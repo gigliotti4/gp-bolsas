@@ -71,3 +71,59 @@ Luego hacer push a `main`: Vercel construye y publica solo.
 | `npm run db:migrate` / `db:migrate:prod` | aplica migraciones (PGlite / Neon) |
 | `npm run db:seed` / `db:seed:prod` | admin inicial y parametros de costo |
 | `npm run db:copiar-a-pg` | copia PGlite -> Neon (una vez) |
+| `npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts <archivo> [--aplicar]` | importa artículos y categorías exportados de iPN (ver abajo) |
+| `npx tsx --env-file-if-exists=.env.local scripts/crear-usuarios-vendedores.ts [--aplicar] [--sin-archivo]` | crea un usuario (rol vendedor) por cada vendedor activo sin cuenta, con email provisorio `nombre.apellido@<dominio del admin>`; las contraseñas quedan en `.data/usuarios-vendedores.txt` |
+
+## Produccion por sectores (tablets)
+
+Cada OT pasa a produccion con el boton "Pasar a produccion" del detalle: se crean las etapas que correspondan
+(extrusion, impresion si tiene colores, confeccion si no es "Sin Confeccion"), en ese orden. Cada sector tiene una
+tablet con un usuario compartido (rol `operario` + sector) que entra directo a `/produccion` y ve su cola: inicia,
+pausa, termina (cargando producido y merma), deja observaciones y avisa problemas. El admin ve el avance en la OT y
+en el listado. Los usuarios operario se crean en /usuarios, o con el seed poniendo `SEED_OPERARIO_PASSWORD` en el
+`.env` (crea `extrusion@`, `impresion@` y `confeccion@` con el dominio del admin).
+
+## Muestra de la bolsa en la OT
+
+En el detalle de cada orden de trabajo se puede subir una foto o boceto de la bolsa con el logo del cliente, tal como tiene que quedar (JPG o PNG, hasta 4 MB; una por OT, subir otra la reemplaza). La imagen se ve en la tablet del sector ("Asi tiene que quedar la bolsa") y se imprime en el PDF de la OT. Se guarda en la base (`ot_imagenes`), asi que no hace falta configurar almacenamiento aparte en Vercel.
+
+## Facturacion y remitos (mientras siga iPN)
+
+La factura y el remito los sigue emitiendo iPN. En gp-bolsas:
+
+- **Presupuesto aceptado**: la seccion "Facturacion" arma el borrador (factura A o B segun la condicion de IVA del
+  cliente, neto = lo que falta facturar, IVA 21 %) y el admin registra el comprobante que emitio iPN (punto de venta,
+  numero, fecha, neto, CAE). Admite anticipos parciales y notas de credito; el presupuesto muestra "Falta facturar $X"
+  hasta que queda completo. El inicio cuenta los aceptados sin facturar.
+- **OT**: la seccion "Remitos / entregas" registra cada remito (numero, fecha, cantidad, kg, bultos, transporte). Puede
+  haber varios por OT (entregas parciales); el listado de OT muestra lo entregado.
+
+### Etapa 2: emitir la factura desde gp-bolsas (al dar de baja iPN)
+
+Las tablas ya estan preparadas (`comprobantes.origen = "arca"`, `cae`, `cae_vence`). Para emitir por web service hace falta:
+
+1. El CUIT de GP Bolsas y su condicion (Responsable Inscripto) en `EMPRESA` (`src/lib/pdf/condiciones.ts`).
+2. Un certificado digital: generar clave y CSR con OpenSSL, subir el CSR en ARCA ("Administrador de Certificados
+   Digitales") y asociar el certificado al servicio `wsfe` en "Administrador de Relaciones". Primero en homologacion
+   (`wsaahomo`/`wswhomo`), despues en produccion.
+3. Un punto de venta electronico de tipo "web services" dado de alta en ARCA.
+4. Variables de entorno `ARCA_CUIT`, `ARCA_CERT`, `ARCA_KEY` (contenido PEM) y `ARCA_ENTORNO=homologacion|produccion`.
+5. En el codigo: un modulo `src/lib/arca.ts` (WSAA para el ticket de acceso y WSFEv1 `FECompUltimoAutorizado` +
+   `FECAESolicitar` con neto, IVA, total y condicion IVA del receptor), una action "Emitir en ARCA" que reemplace la
+   carga manual y guarde `numero`, `cae`, `cae_vence`, `origen = "arca"`, y un PDF de factura con el QR de ARCA.
+
+## Importar artículos y categorías de iPN
+
+En iPN: Artículos > "Exportación a Excel" > "Exportar todos los artículos" (+ "Incluir atributos"). iPN genera el
+archivo en segundo plano y lo deja en el correo del usuario o en la bandeja de exportaciones. Con el `.xlsx` (o `.csv`):
+
+```bash
+npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts articulos.xlsx            # muestra el resumen, no guarda
+npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts articulos.xlsx --aplicar  # guarda (upsert por codigo)
+npx tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.production.local scripts/importar-articulos-ipn.ts articulos.xlsx --aplicar   # contra Neon
+```
+
+Reconoce las columnas por nombre (Código, Descripción, Categoría, Marca, Clientes, Ferva - Dema, ID); el resto queda
+en `atributos`. El prefijo numerico del codigo (`123-Cliente-02`) se vincula con `clientes.codigo` o `clientes.id_externo`.
+Se puede volver a correr con una exportacion nueva. Con PGlite, detener `next dev` antes. Los artículos se ven en
+/articulos y se pueden elegir en el editor de presupuesto (precargan descripcion y codigo interno).

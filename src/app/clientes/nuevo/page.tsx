@@ -3,7 +3,7 @@ import { AppShell } from "@/components/AppShell";
 import { asc } from "drizzle-orm";
 import { db } from "@/db";
 import { vendedores } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { requerirOficina } from "@/lib/auth";
 import { ClienteForm } from "../ClienteForm";
 
 export default function NuevoClientePage() {
@@ -17,7 +17,7 @@ export default function NuevoClientePage() {
 }
 
 async function Contenido() {
-  await getUsuarioActual();
+  await requerirOficina();
   const vs = await db
     .select({ id: vendedores.id, nombre: vendedores.nombre, activo: vendedores.activo })
     .from(vendedores)

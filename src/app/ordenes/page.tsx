@@ -5,9 +5,13 @@ import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, ordenesTrabajo } from "@/db/schema";
 import { requerirAdmin } from "@/lib/auth";
+import { resumenAvance } from "@/lib/ot/etapas";
 import { fechaCorta } from "@/lib/ot/formato";
 import { ESTADOS_OT, ETIQUETA_ESTADO_OT, type EstadoOt } from "@/lib/ot/opciones";
-import { Plus } from "lucide-react";
+import { etapasDeOrdenes } from "@/lib/produccion";
+import { remitosPorOrden } from "@/lib/comprobantes";
+import { resumenRemitos } from "@/lib/facturacion";
+import { Plus, TriangleAlert } from "lucide-react";
 
 export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
   return (
@@ -71,6 +75,8 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
     .limit(200);
 
   const hayFiltros = Boolean(q || estado || mes);
+  const ids = filas.map((f) => f.id);
+  const [etapasPorOrden, remitosPor] = await Promise.all([etapasDeOrdenes(ids), remitosPorOrden(ids)]);
 
   return (
     <>
@@ -112,11 +118,16 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
                 <th className="px-4 py-3 text-right">Kg aprox.</th>
                 <th className="px-4 py-3">Entrega</th>
                 <th className="px-4 py-3">Estado</th>
+                <th className="px-4 py-3">Producción</th>
+                <th className="px-4 py-3">Entregado</th>
               </tr>
             </thead>
             <tbody>
-              {filas.map((f) => (
-                <tr key={f.id} className="border-t border-line">
+              {filas.map((f) => {
+                const etapas = etapasPorOrden.get(f.id) ?? [];
+                const problema = etapas.some((e) => e.problema);
+                return (
+                <tr key={f.id} className={`border-t border-line ${problema ? "aviso-atencion" : ""}`}>
                   <td className="px-4 py-3">
                     <Link href={`/ordenes/${f.id}`} className="font-semibold text-brand hover:underline">
                       {f.numero}
@@ -129,8 +140,16 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
                   <td className="px-4 py-3 text-right">{kg.format(f.calculo.kgTotal)}</td>
                   <td className="px-4 py-3">{fechaCorta(f.fechaEntrega)}</td>
                   <td className="px-4 py-3">{ETIQUETA_ESTADO_OT[f.estado]}</td>
+                  <td className="px-4 py-3">
+                    {problema && (
+                      <TriangleAlert size={16} className="mr-1 inline-block align-[-3px] text-danger" aria-label="Problema avisado" />
+                    )}
+                    {etapas.length > 0 ? resumenAvance(etapas) : "—"}
+                  </td>
+                  <td className="px-4 py-3 text-xs">{resumenRemitos(remitosPor.get(f.id) ?? [])}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

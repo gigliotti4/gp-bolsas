@@ -6,7 +6,7 @@ import { BuscadorClientes } from "@/components/BuscadorClientes";
 import { Resaltar } from "@/components/Resaltar";
 import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { requerirOficina } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { cambiarEstadoCliente } from "./actions";
 import { Ban, Pencil, Plus, RotateCcw } from "lucide-react";
@@ -31,7 +31,7 @@ export default function ClientesPage({ searchParams }: PageProps<"/clientes">) {
 }
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["searchParams"] }) {
-  await getUsuarioActual();
+  await requerirOficina();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const verInactivos = sp.inactivos === "1";

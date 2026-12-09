@@ -29,6 +29,41 @@
       "when": 1796668279919,
       "tag": "0003_ordenes_trabajo",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796770390484,
+      "tag": "0004_produccion",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796772607046,
+      "tag": "0005_facturacion",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796773871378,
+      "tag": "0006_imagen_ot",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796782584451,
+      "tag": "0007_usuario_vendedor",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796783463965,
+      "tag": "0008_comisiones_canal",
+      "breakpoints": true
     }
   ]
 }

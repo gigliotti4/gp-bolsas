@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useId, useMemo, useState } from "react";
+import type { ArticuloEditor } from "@/lib/articulos";
 import { SelectorCliente } from "@/components/SelectorCliente";
 import { calcularItem, precioVenta } from "@/lib/pricing/engine";
 import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
@@ -189,10 +190,13 @@ export function EditorPresupuesto({
   clientes,
   contexto,
   inicial,
+  articulos = [],
 }: {
   clientes: ClienteOpcion[];
   contexto: ContextoPublico;
   inicial?: InicialEditor;
+  /** Catalogo de iPN: elegir uno precarga descripcion y codigo interno. */
+  articulos?: ArticuloEditor[];
 }) {
   const [state, action, pending] = useActionState<GuardarState, FormData>(guardarPresupuesto, undefined);
   // Si el servidor avisa que cambio el dolar o los parametros, se usan los nuevos.
@@ -208,6 +212,13 @@ export function EditorPresupuesto({
     inicial && inicial.items.length > 0 ? inicial.items.map((it, i) => itemAForm(i + 1, it)) : [nuevoItem(1)],
   );
   const [siguienteKey, setSiguienteKey] = useState((inicial?.items.length ?? 1) + 1);
+  // Articulos del cliente elegido (si no tiene ninguno vinculado, todos).
+  const idListaArticulos = useId();
+  const articulosCliente = useMemo(() => {
+    const propios = articulos.filter((a) => String(a.clienteId) === clienteId);
+    return propios.length > 0 ? propios : articulos;
+  }, [articulos, clienteId]);
+  const articuloPorCodigo = (codigo: string) => articulos.find((a) => a.codigo === codigo.trim());
 
   const materiales = Object.keys(tarifas.coefMaterial).filter((k) => k in tarifas.precioMaterialKg);
   const masters = Object.keys(tarifas.masterKg);
@@ -329,6 +340,16 @@ export function EditorPresupuesto({
         </Campo>
       </section>
 
+      {articulos.length > 0 && (
+        <datalist id={idListaArticulos}>
+          {articulosCliente.slice(0, 500).map((a) => (
+            <option key={a.id} value={a.codigo}>
+              {a.descripcion}
+            </option>
+          ))}
+        </datalist>
+      )}
+
       {items.map((it, i) => {
         const c = calculados[i];
         return (
@@ -350,6 +371,27 @@ export function EditorPresupuesto({
               <Campo etiqueta="Cód. interno" ancho="col-span-2">
                 <input value={it.codigoInterno} onChange={(e) => cambiar(it.key, { codigoInterno: e.target.value })} className="input" />
               </Campo>
+              {articulos.length > 0 && (
+                <Campo etiqueta="Artículo de iPN (precarga descripción y código)" ancho="col-span-2 sm:col-span-4 lg:col-span-6">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      list={idListaArticulos}
+                      placeholder="Escribí el código o parte del nombre…"
+                      className="input max-w-md"
+                      onChange={(e) => {
+                        const a = articuloPorCodigo(e.target.value);
+                        if (a) cambiar(it.key, { descripcion: a.descripcion, codigoInterno: a.codigo });
+                      }}
+                    />
+                    {(() => {
+                      const a = articuloPorCodigo(it.codigoInterno);
+                      return a?.precioLista != null ? (
+                        <span className="text-xs text-foreground/70">Precio de lista en iPN: {peso.format(a.precioLista)}</span>
+                      ) : null;
+                    })()}
+                  </div>
+                </Campo>
+              )}
 
               <Campo etiqueta="Ancho (cm) *">
                 <input value={it.ancho} onChange={(e) => cambiar(it.key, { ancho: e.target.value })} inputMode="decimal" className="input" />

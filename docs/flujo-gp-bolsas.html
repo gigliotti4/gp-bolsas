@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flujo de trabajo GP Bolsas</title>
+<meta name="claude:search" content="Cuadro sinóptico del sistema de gestión de una fábrica de bolsas plásticas: del cliente al presupuesto, la orden de trabajo, la producción por sectores en tablet, la facturación y los remitos. Muestra cada paso con sus subpasos, quién lo hace y en qué pantalla, más un diagrama lineal del circuito y los estados posibles. Es una página de lectura, un esquema de proceso o mapa de flujo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Source+Sans+3:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Cuadro sinóptico clásico: tronco a la izquierda, llaves y ramas hacia la derecha; el verde de la marca marca el camino principal. */
+    --fondo: #f6f8f5;
+    --papel: #ffffff;
+    --tinta: #1f2a21;
+    --tinta-suave: #5d6a5f;
+    --linea: #cfd9cf;
+    --marca: #0a7d0f;
+    --marca-tenue: #e4f3e4;
+    --ambar: #b96a00;
+    --ambar-tenue: #fff1dc;
+    --display: "Archivo", "Segoe UI", Arial, sans-serif;
+    --cuerpo: "Source Sans 3", "Segoe UI", Arial, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --fondo: #10160f; --papel: #182017; --tinta: #e8efe6; --tinta-suave: #a4b3a3; --linea: #334233;
+      --marca: #5fd164; --marca-tenue: #1d3a1f; --ambar: #f0b35b; --ambar-tenue: #3a2a10; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --fondo: #10160f; --papel: #182017; --tinta: #e8efe6; --tinta-suave: #a4b3a3; --linea: #334233;
+    --marca: #5fd164; --marca-tenue: #1d3a1f; --ambar: #f0b35b; --ambar-tenue: #3a2a10; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--fondo); color: var(--tinta); font-family: var(--cuerpo); font-size: 16px; line-height: 1.45; padding: 32px 16px 64px; }
+  main { max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px; }
+  h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; }
+  h1 { font-size: 30px; line-height: 1.15; }
+  h2 { font-size: 20px; }
+  p { margin: 0; }
+  .intro { max-width: 68ch; color: var(--tinta-suave); }
+  .intro strong { color: var(--tinta); }
+  header { display: flex; flex-direction: column; gap: 8px; }
+  .eyebrow { font-family: var(--display); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--marca); font-weight: 700; }
+
+  figure { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+  figcaption { font-size: 14px; color: var(--tinta-suave); max-width: 80ch; }
+  .lienzo { background: var(--papel); border: 1px solid var(--linea); border-radius: 10px; padding: 16px; overflow-x: auto; }
+  .lienzo svg { display: block; width: 100%; max-width: 100%; height: auto; min-width: 820px; }
+
+  /* Cuadro sinóptico */
+  .sinoptico { background: var(--papel); border: 1px solid var(--linea); border-radius: 10px; padding: 20px; overflow-x: auto; }
+  .sinoptico > .nivel { min-width: 900px; }
+  .nivel { display: flex; align-items: center; gap: 8px; }
+  .hijos { display: flex; flex-direction: column; gap: 10px; }
+  .llave { display: flex; align-self: stretch; width: 16px; flex: none; color: var(--marca); }
+  .llave svg { width: 16px; height: 100%; display: block; }
+  .llave.fina { color: var(--linea); width: 12px; }
+  .llave.fina svg { width: 12px; }
+  .tronco { font-family: var(--display); font-weight: 700; font-size: 18px; line-height: 1.2; background: var(--marca); color: #fff; padding: 14px 16px; border-radius: 8px; width: 150px; flex: none; }
+  .tronco small { display: block; font-family: var(--cuerpo); font-weight: 400; font-size: 13px; opacity: .9; margin-top: 4px; }
+  .rama { width: 200px; flex: none; border: 1px solid var(--linea); border-left: 4px solid var(--marca); border-radius: 8px; padding: 10px 12px; background: var(--fondo); display: flex; flex-direction: column; gap: 4px; }
+  .rama .num { font-family: var(--display); font-size: 12px; font-weight: 700; color: var(--marca); letter-spacing: .06em; }
+  .rama h3 { font-size: 16px; line-height: 1.2; }
+  .rama .meta { font-size: 13px; color: var(--tinta-suave); display: flex; flex-wrap: wrap; gap: 4px 8px; }
+  .rama .meta code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; background: var(--papel); border: 1px solid var(--linea); border-radius: 4px; padding: 0 5px; color: var(--tinta); }
+  .rama .rol { font-weight: 600; color: var(--tinta); }
+  .hoja { font-size: 14.5px; line-height: 1.35; max-width: 400px; padding: 2px 0; }
+  .hoja b { font-weight: 600; }
+  .hoja .nota { color: var(--tinta-suave); }
+  .hoja.pend { color: var(--ambar); }
+  .hoja.pend b { color: var(--ambar); }
+  .subhoja { display: flex; flex-direction: column; gap: 4px; }
+  .subhoja .hoja { max-width: 330px; }
+
+  /* Estados */
+  .estados { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .tarjeta { background: var(--papel); border: 1px solid var(--linea); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+  .pill { border: 1px solid var(--linea); border-radius: 999px; padding: 2px 10px; background: var(--fondo); font-weight: 600; }
+  .pill.ok { background: var(--marca-tenue); border-color: transparent; color: var(--marca); }
+  .pill.aviso { background: var(--ambar-tenue); border-color: transparent; color: var(--ambar); }
+  .flecha { color: var(--tinta-suave); }
+  .tarjeta p { font-size: 14px; color: var(--tinta-suave); }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 16px; font-size: 14px; color: var(--tinta-suave); }
+  .leyenda span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .leyenda .l-marca::before { background: var(--marca); }
+  .leyenda .l-ambar::before { background: var(--ambar); }
+  @media (max-width: 640px) { body { padding: 20px 16px 48px; } h1 { font-size: 24px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Sistema interno · GP Bolsas</p>
+    <h1>Flujo de trabajo: del cliente a la factura</h1>
+    <p class="intro">Cada pedido recorre <strong>siete pasos</strong>. El cuadro muestra qué se hace en cada uno, quién lo hace y en qué pantalla. Mientras siga iPN, la factura y el remito se emiten allá y acá solo se registran.</p>
+  </header>
+
+  <figure>
+    <div class="lienzo">
+      <svg viewBox="0 0 1180 152" role="img" aria-label="Circuito lineal: cliente, presupuesto, seguimiento, orden de trabajo, producción, facturación y remitos, cierre. La producción recorre extrusión, impresión y confección." xmlns="http://www.w3.org/2000/svg">
+        <defs><marker id="punta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor"/></marker></defs>
+        <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#punta)">
+          <line x1="138" y1="50" x2="190" y2="50"/>
+          <line x1="308" y1="50" x2="360" y2="50"/>
+          <line x1="478" y1="50" x2="530" y2="50"/>
+          <line x1="648" y1="50" x2="700" y2="50"/>
+          <line x1="818" y1="50" x2="870" y2="50"/>
+          <line x1="988" y1="50" x2="1040" y2="50"/>
+          <path d="M759 72 L759 108 L780 108" stroke-dasharray="4 3" marker-end="none"/>
+        </g>
+        <g font-family="Source Sans 3, Arial, sans-serif" font-size="10.5" fill="var(--tinta-suave)" text-anchor="middle">
+          <text x="164" y="43">alta</text>
+          <text x="334" y="43">cotiza</text>
+          <text x="504" y="43">acepta</text>
+          <text x="674" y="43">por ítem</text>
+          <text x="844" y="43">pasa a</text>
+          <text x="1014" y="43">registra</text>
+        </g>
+        <g font-family="Archivo, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">
+          <rect x="20" y="28" width="118" height="44" rx="7" fill="var(--marca-tenue)" stroke="var(--marca)" stroke-width="1.5"/>
+          <text x="79" y="55" fill="currentColor">1 · Cliente</text>
+          <rect x="190" y="28" width="118" height="44" rx="7" fill="var(--marca-tenue)" stroke="var(--marca)" stroke-width="1.5"/>
+          <text x="249" y="55" fill="currentColor">2 · Presupuesto</text>
+          <rect x="360" y="28" width="118" height="44" rx="7" fill="var(--marca-tenue)" stroke="var(--marca)" stroke-width="1.5"/>
+          <text x="419" y="55" fill="currentColor">3 · Seguimiento</text>
+          <rect x="530" y="28" width="118" height="44" rx="7" fill="var(--marca-tenue)" stroke="var(--marca)" stroke-width="1.5"/>
+          <text x="589" y="48" fill="currentColor">4 · Orden</text>
+          <text x="589" y="63" fill="currentColor">de trabajo</text>
+          <rect x="700" y="28" width="118" height="44" rx="7" fill="var(--marca)" stroke="var(--marca)" stroke-width="1.5"/>
+          <text x="759" y="55" fill="#ffffff">5 · Producción</text>
+          <rect x="870" y="28" width="118" height="44" rx="7" fill="var(--ambar-tenue)" stroke="var(--ambar)" stroke-width="1.5"/>
+          <text x="929" y="48" fill="currentColor">6 · Factura y</text>
+          <text x="929" y="63" fill="currentColor">remitos</text>
+          <rect x="1040" y="28" width="118" height="44" rx="7" fill="var(--marca-tenue)" stroke="var(--marca)" stroke-width="1.5"/>
+          <text x="1099" y="55" fill="currentColor">7 · Cierre</text>
+        </g>
+        <g font-family="Source Sans 3, Arial, sans-serif" font-size="12" fill="currentColor">
+          <rect x="780" y="93" width="90" height="30" rx="6" fill="none" stroke="currentColor" stroke-width="1"/>
+          <text x="825" y="112" text-anchor="middle">Extrusión</text>
+          <line x1="870" y1="108" x2="890" y2="108" stroke="currentColor" stroke-width="1.5" marker-end="url(#punta)"/>
+          <rect x="890" y="93" width="90" height="30" rx="6" fill="none" stroke="currentColor" stroke-width="1"/>
+          <text x="935" y="112" text-anchor="middle">Impresión</text>
+          <line x1="980" y1="108" x2="1000" y2="108" stroke="currentColor" stroke-width="1.5" marker-end="url(#punta)"/>
+          <rect x="1000" y="93" width="90" height="30" rx="6" fill="none" stroke="currentColor" stroke-width="1"/>
+          <text x="1045" y="112" text-anchor="middle">Confección</text>
+          <text x="740" y="143" fill="var(--tinta-suave)">Tablet por sector · impresión solo si hay colores · confección salvo "Sin confección"</text>
+        </g>
+      </svg>
+    </div>
+    <figcaption>El circuito completo. Los pasos 6 y 7 pueden solaparse con la producción: hay anticipos y entregas parciales.</figcaption>
+  </figure>
+
+  <section>
+    <h2 style="margin-bottom:12px">Cuadro sinóptico</h2>
+    <div class="sinoptico">
+      <div class="nivel">
+        <div class="tronco">Pedido en GP Bolsas<small>7 pasos, 3 roles</small></div>
+        <div class="llave"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+        <div class="hijos">
+
+          <div class="nivel">
+            <div class="rama"><span class="num">PASO 1</span><h3>Cliente</h3><div class="meta"><span class="rol">Admin · Vendedor</span><code>/clientes</code></div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>Alta o búsqueda</b> por razón social, CUIT o código. <span class="nota">Condición de IVA, transporte habitual.</span></p>
+              <p class="hoja"><b>Artículos de iPN</b> vinculados por el número de cliente del código <span class="nota">(201-ElTrebol-01)</span>.</p>
+            </div>
+          </div>
+
+          <div class="nivel">
+            <div class="rama"><span class="num">PASO 2</span><h3>Presupuesto</h3><div class="meta"><span class="rol">Vendedor · Admin</span><code>/presupuestos/nuevo</code></div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>Ítems</b>: medida, micronaje, material, colores, confección, cantidad.</p>
+              <p class="hoja"><b>Cotizador</b> calcula por 1.000 m de film con los parámetros vigentes y el dólar del día; <span class="nota">se guarda cómo se cotizó para reproducirlo igual.</span></p>
+              <p class="hoja"><b>Artículo de iPN</b> precarga descripción y código interno.</p>
+              <p class="hoja"><b>PDF</b> para mandarle al cliente. Número <span class="nota">AAAA-NNNN</span>.</p>
+            </div>
+          </div>
+
+          <div class="nivel">
+            <div class="rama"><span class="num">PASO 3</span><h3>Seguimiento</h3><div class="meta"><span class="rol">Vendedor · Admin</span><code>/presupuestos/[id]</code></div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>Estados</b>: Borrador → Enviado → Aceptado o Rechazado.</p>
+              <p class="hoja"><b>Bitácora</b>: cada cambio y las notas de contacto con fecha y usuario.</p>
+              <p class="hoja"><b>Aceptado</b> habilita generar OT por ítem y registrar la factura. <span class="nota">Solo el admin lo deshace, y solo si aún no hay OT.</span></p>
+            </div>
+          </div>
+
+          <div class="nivel">
+            <div class="rama"><span class="num">PASO 4</span><h3>Orden de trabajo</h3><div class="meta"><span class="rol">Admin</span><code>/ordenes</code></div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>Una OT por ítem aceptado</b>, precargada desde el presupuesto. Número <span class="nota">AAAA-MM-NNN</span>, reinicia cada mes.</p>
+              <p class="hoja"><b>Hoja técnica</b>: extrusión, impresión, confección y embalaje, con kg, bobinas y tiempos calculados y congelados.</p>
+              <p class="hoja"><b>Muestra de la bolsa</b>: foto o boceto con el logo, visible en tablet y PDF.</p>
+              <p class="hoja"><b>Impresos</b>: PDF de la OT, cartel de pallet, etiqueta de transporte.</p>
+            </div>
+          </div>
+
+          <div class="nivel">
+            <div class="rama"><span class="num">PASO 5</span><h3>Producción</h3><div class="meta"><span class="rol">Operario (tablet) · Admin</span><code>/produccion</code></div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>"Pasar a producción"</b> crea las etapas en orden fijo: extrusión → impresión → confección. <span class="nota">Cada sector se habilita cuando terminó el anterior.</span></p>
+              <div class="nivel">
+                <p class="hoja" style="max-width:130px"><b>En la tablet</b>, por sector</p>
+                <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+                <div class="subhoja">
+                  <p class="hoja">Cola "para hacer" y "en curso"; ficha del sector y foto de la muestra.</p>
+                  <p class="hoja">Iniciar · Pausar · Reanudar · Terminar <span class="nota">(acumula minutos trabajados)</span>.</p>
+                  <p class="hoja">Al terminar: cantidad producida, unidad y merma.</p>
+                  <p class="hoja">"Hay un problema" avisa a la oficina; el admin lo marca resuelto.</p>
+                </div>
+              </div>
+              <p class="hoja"><b>La OT pasa a Terminada sola</b> cuando terminó el último sector. El admin puede reabrir.</p>
+            </div>
+          </div>
+
+          <div class="nivel">
+            <div class="rama" style="border-left-color: var(--ambar)"><span class="num" style="color: var(--ambar)">PASO 6</span><h3>Factura y remitos</h3><div class="meta"><span class="rol">Admin</span><code>presupuesto · OT</code></div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>Hoy la emite iPN</b>; acá se registra lo emitido.</p>
+              <p class="hoja"><b>Comprobante contra el presupuesto</b>: tipo A o B según el cliente, punto de venta, número, neto, IVA, CAE. <span class="nota">Notas de crédito restan. Anticipos parciales permitidos.</span></p>
+              <p class="hoja"><b>Saldo a facturar</b> visible en el presupuesto, el listado y el inicio ("Aceptados sin facturar").</p>
+              <p class="hoja"><b>Remitos contra la OT</b>: número, fecha, cantidad, kg, bultos y transporte; varios por entregas parciales.</p>
+              <p class="hoja pend"><b>Etapa 2</b>: emitir la factura desde el sistema por ARCA (WSFEv1) cuando se dé de baja iPN.</p>
+            </div>
+          </div>
+
+          <div class="nivel">
+            <div class="rama"><span class="num">PASO 7</span><h3>Cierre</h3><div class="meta"><span class="rol">Admin</span><code>/</code> inicio</div></div>
+            <div class="llave fina"><svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><path d="M18 0 C9 0 9 4 9 12 L9 42 C9 48 6 50 1 50 C6 50 9 52 9 58 L9 88 C9 96 9 100 18 100" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/></svg></div>
+            <div class="hijos">
+              <p class="hoja"><b>OT terminada</b> + <b>entregado completo</b> (remitos) + <b>facturado completo</b> (sin saldo).</p>
+              <p class="hoja"><b>El inicio</b> resume lo pendiente: presupuestos por responder, OT en producción, aceptados sin facturar.</p>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+    <div class="leyenda" style="margin-top:10px"><span class="l-marca">Circuito principal</span><span class="l-ambar">Paso que hoy depende de iPN</span></div>
+  </section>
+
+  <section class="estados">
+    <div class="tarjeta">
+      <h2>Estados del presupuesto</h2>
+      <div class="pills"><span class="pill">Borrador</span><span class="flecha">→</span><span class="pill">Enviado</span><span class="flecha">→</span><span class="pill ok">Aceptado</span><span class="flecha">/</span><span class="pill aviso">Rechazado</span></div>
+      <p>Aceptado habilita las OT y la factura. Facturación: sin facturar, parcial o facturado.</p>
+    </div>
+    <div class="tarjeta">
+      <h2>Estados de la OT</h2>
+      <div class="pills"><span class="pill">Pendiente</span><span class="flecha">→</span><span class="pill ok">En producción</span><span class="flecha">→</span><span class="pill ok">Terminada</span><span class="flecha">/</span><span class="pill aviso">Cancelada</span></div>
+      <p>Cada etapa de sector: pendiente, en curso, pausada, terminada. La OT se edita solo mientras está pendiente o en producción.</p>
+    </div>
+    <div class="tarjeta">
+      <h2>Quién ve qué</h2>
+      <div class="pills"><span class="pill ok">Admin</span><span>todo</span></div>
+      <div class="pills"><span class="pill">Vendedor</span><span>clientes y presupuestos</span></div>
+      <div class="pills"><span class="pill">Operario</span><span>solo la tablet de su sector</span></div>
+      <p>Los PDF de la OT se abren desde la tablet sin precios.</p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

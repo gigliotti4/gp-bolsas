@@ -4,7 +4,10 @@ import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { ESTADOS_PRESUPUESTO, clientes, presupuestoItems, presupuestos, usuarios } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { requerirOficina } from "@/lib/auth";
+import { facturadoPorPresupuesto } from "@/lib/comprobantes";
+import { resumenDesdeFacturado } from "@/lib/facturacion";
+import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
 
 export default function PresupuestosPage({ searchParams }: PageProps<"/presupuestos">) {
   return (
@@ -18,10 +21,11 @@ export default function PresupuestosPage({ searchParams }: PageProps<"/presupues
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
 const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
-const ETIQUETA: Record<string, string> = { borrador: "Borrador", enviado: "Enviado", aceptado: "Aceptado", rechazado: "Rechazado" };
+const ETIQUETA = ETIQUETA_ESTADO_PRESUPUESTO;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos">["searchParams"] }) {
-  await getUsuarioActual();
+  const usuario = await requerirOficina();
+  const esAdmin = usuario.rol === "admin";
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const estado = typeof sp.estado === "string" && (ESTADOS_PRESUPUESTO as readonly string[]).includes(sp.estado) ? sp.estado : "";
@@ -35,6 +39,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
       numero: presupuestos.numero,
       creadoEn: presupuestos.creadoEn,
       estado: presupuestos.estado,
+      estadoEn: presupuestos.estadoEn,
       condicion: presupuestos.condicion,
       cliente: clientes.razonSocial,
       vendedor: usuarios.nombre,
@@ -53,6 +58,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .groupBy(presupuestos.id, clientes.razonSocial, usuarios.nombre)
     .orderBy(desc(presupuestos.id))
     .limit(200);
+  const facturado = esAdmin ? await facturadoPorPresupuesto(filas.filter((f) => f.estado === "aceptado").map((f) => f.id)) : new Map<number, number>();
 
   return (
     <>
@@ -83,6 +89,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
                 <th className="px-4 py-3">Condición</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3 text-right">Total (s/IVA)</th>
+                {esAdmin && <th className="px-4 py-3">Facturación</th>}
               </tr>
             </thead>
             <tbody>
@@ -95,8 +102,16 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
                   <td className="px-4 py-3 font-semibold text-strong">{f.cliente}</td>
                   <td className="px-4 py-3">{f.vendedor}</td>
                   <td className="px-4 py-3">{f.condicion}</td>
-                  <td className="px-4 py-3">{ETIQUETA[f.estado]}</td>
+                  <td className="px-4 py-3">
+                    {ETIQUETA[f.estado]}
+                    {f.estado !== "borrador" && <span className="block text-xs text-foreground/70">{fecha.format(f.estadoEn)}</span>}
+                  </td>
                   <td className="px-4 py-3 text-right">{peso.format(Number(f.total))}</td>
+                  {esAdmin && (
+                    <td className="px-4 py-3 text-xs">
+                      {f.estado === "aceptado" ? resumenDesdeFacturado(Number(f.total), facturado.get(f.id) ?? 0).texto : ""}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { requerirOficina } from "@/lib/auth";
 import { CAMPOS, parsearCliente } from "@/lib/clientes-campos";
 
 export type ClienteState =
@@ -20,7 +20,7 @@ export async function guardarCliente(
   _prev: ClienteState,
   formData: FormData,
 ): Promise<ClienteState> {
-  await getUsuarioActual(); // cualquier usuario activo puede gestionar clientes
+  await requerirOficina(); // cualquier usuario activo puede gestionar clientes
 
   const crudo = Object.fromEntries(CAMPOS.map((c) => [c.k, String(formData.get(c.k) ?? "")]));
   const idTexto = String(formData.get("id") ?? "");
@@ -40,7 +40,7 @@ export async function guardarCliente(
 }
 
 export async function cambiarEstadoCliente(formData: FormData) {
-  await getUsuarioActual();
+  await requerirOficina();
   const id = Number(formData.get("id"));
   const activo = formData.get("activo") === "true";
   if (!Number.isInteger(id)) return;

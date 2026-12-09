@@ -97,6 +97,13 @@ mark {
   transition: background-color 0.15s, color 0.15s;
   cursor: pointer;
 }
+/* Tablet de produccion: botones grandes para tocar con el dedo. */
+.btn-xl {
+  min-height: 3.5rem;
+  padding: 0.875rem 1.5rem;
+  font-size: 1.125rem;
+}
+
 .btn-primary {
   background: var(--brand-primary);
   color: #fff;

@@ -1,0 +1,50 @@
+import Image from "next/image";
+import Link from "next/link";
+import { Suspense } from "react";
+import { LogOut, ArrowLeft } from "lucide-react";
+import { logout } from "@/app/login/actions";
+import { SelectorTema } from "@/components/SelectorTema";
+import { requerirRol } from "@/lib/auth";
+import { ETIQUETA_SECTOR } from "@/lib/ot/opciones";
+import { AutoRefresh } from "./AutoRefresh";
+
+/** Cabecera de la tablet: sector, usuario y salida. Sin el menu lateral de oficina. */
+async function Cabecera() {
+  const u = await requerirRol("operario", "admin");
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <p className="font-semibold text-strong">
+        {u.sector ? ETIQUETA_SECTOR[u.sector] : u.nombre}
+      </p>
+      <SelectorTema />
+      {u.rol === "admin" && (
+        <Link href="/ordenes" className="btn btn-secondary py-1 text-sm">
+          <ArrowLeft size={16} aria-hidden="true" /> Oficina
+        </Link>
+      )}
+      <form action={logout}>
+        <button type="submit" className="btn btn-secondary py-1 text-sm" title="Cerrar sesión" aria-label="Cerrar sesión">
+          <LogOut size={16} aria-hidden="true" />
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export default function ProduccionLayout({ children }: LayoutProps<"/produccion">) {
+  return (
+    <div className="flex min-h-screen flex-col bg-surface">
+      <header className="flex items-center justify-between gap-4 border-b border-line bg-tint px-4 py-2">
+        <Link href="/produccion" className="flex items-center gap-3">
+          <Image src="/brand/logo-completo.webp" alt="GP Bolsas" width={120} height={50} className="h-10 w-auto rounded-btn bg-logo-plate p-1" />
+          <span className="text-lg font-semibold text-strong">Producción</span>
+        </Link>
+        <Suspense fallback={<span />}>
+          <Cabecera />
+        </Suspense>
+      </header>
+      <main className="flex-1 p-4 md:p-6">{children}</main>
+      <AutoRefresh />
+    </div>
+  );
+}

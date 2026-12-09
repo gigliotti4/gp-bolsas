@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
-import { getUsuarioActual } from "@/lib/auth";
+import { ETIQUETA_ROL, requerirOficina } from "@/lib/auth";
 import { logout } from "@/app/login/actions";
 import { Plus } from "lucide-react";
 import { SelectorTema } from "./SelectorTema";
@@ -11,9 +11,11 @@ const NAV = [
   { href: "/presupuestos", label: "Presupuestos" },
   { href: "/ordenes", label: "Órdenes de trabajo", soloAdmin: true },
   { href: "/clientes", label: "Clientes" },
+  { href: "/articulos", label: "Artículos (iPN)" },
   { href: "/vendedores", label: "Vendedores", soloAdmin: true },
   { href: "/parametros", label: "Parámetros y costos", soloAdmin: true },
   { href: "/usuarios", label: "Usuarios", soloAdmin: true },
+  { href: "/produccion", label: "Producción (tablet)", soloAdmin: true },
 ];
 
 function claseItem(activo: boolean) {
@@ -25,7 +27,7 @@ function claseItem(activo: boolean) {
 
 /** Menu lateral: el rol sale de la sesion, asi que se transmite en streaming. */
 async function SidebarNav({ active }: { active: string }) {
-  const usuario = await getUsuarioActual();
+  const usuario = await requerirOficina();
   const items = NAV.filter((i) => !i.soloAdmin || usuario.rol === "admin");
   return (
     <>
@@ -44,7 +46,7 @@ async function SidebarNav({ active }: { active: string }) {
       <div className="border-t border-line p-3 text-sm">
         <p className="truncate font-semibold text-strong">{usuario.nombre}</p>
         <p className="mb-2 text-xs text-foreground/70">
-          {usuario.rol === "admin" ? "Administrador" : "Vendedor"}
+          {ETIQUETA_ROL[usuario.rol]}
         </p>
         <div className="mb-2">
           <SelectorTema />

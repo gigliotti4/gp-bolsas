@@ -1,14 +1,16 @@
+import { rechazarSiNoRol } from "@/lib/pdf/respuesta";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { renderToBuffer } from "@react-pdf/renderer";
-import { getUsuarioOpcional } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { PresupuestoPdf, type PresupuestoPdfData } from "@/lib/pdf/PresupuestoPdf";
 import { cargarPresupuesto } from "@/lib/presupuestos";
 
 export async function GET(_req: Request, ctx: RouteContext<"/presupuestos/[id]/pdf">) {
   // La verificacion real de la sesion se hace aca: un route handler no pasa por la pagina.
-  if (!(await getUsuarioOpcional())) return new Response("No autorizado", { status: 401 });
+  // Tiene precios: solo oficina.
+  const rechazo = await rechazarSiNoRol("admin", "vendedor");
+  if (rechazo) return rechazo;
 
   const { id } = await ctx.params;
   const n = Number(id);

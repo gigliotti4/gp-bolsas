@@ -1,4 +1,5 @@
 import { CONDICIONES_IVA, type Cliente, type NuevoCliente } from "@/db/schema";
+import { CANALES_VENTA } from "./canales";
 import { normalizarCuit, validarCuit } from "./cuit";
 
 /**
@@ -19,6 +20,7 @@ export type TipoCampo =
   | "cuit"
   | "iva"
   | "vendedor"
+  | "canal"
   | "documento";
 
 type ClaveCampo = Exclude<keyof Cliente, "id" | "activo" | "creadoEn">;
@@ -53,6 +55,7 @@ export const SECCIONES: Seccion[] = [
       { k: "sexo", etiqueta: "Sexo", tipo: "texto" },
       { k: "fechaNacimiento", etiqueta: "Fecha de nacimiento / inicio de actividades", tipo: "fecha" },
       { k: "vendedorId", etiqueta: "Vendedor asignado", tipo: "vendedor" },
+      { k: "canal", etiqueta: "Canal por el que llegó (define la comisión)", tipo: "canal" },
     ],
   },
   {
@@ -242,6 +245,10 @@ export function parsearCliente(
       case "iva":
         if (v !== "" && !(CONDICIONES_IVA as readonly string[]).includes(v))
           errores[c.k] = "Condición de IVA inválida.";
+        else fila[c.k] = v || null;
+        break;
+      case "canal":
+        if (v !== "" && !(CANALES_VENTA as readonly string[]).includes(v)) errores[c.k] = "Canal inválido.";
         else fila[c.k] = v || null;
         break;
       case "documento":

@@ -1,0 +1,100 @@
+import "server-only";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { clientes, ordenesTrabajo, otEtapas, type OtEtapa } from "@/db/schema";
+import type { OtCalculo } from "@/lib/ot/calculo";
+import type { OtDatos } from "@/lib/ot/input";
+import type { Sector } from "@/lib/ot/opciones";
+import { cargarOrden, type OrdenCompleta } from "./ordenes";
+
+/** Etapas de una OT en orden de secuencia. */
+export async function etapasDeOrden(ordenId: number): Promise<OtEtapa[]> {
+  return db.select().from(otEtapas).where(eq(otEtapas.ordenId, ordenId)).orderBy(asc(otEtapas.orden));
+}
+
+/** Etapas de varias OT (para el listado), agrupadas por OT. */
+export async function etapasDeOrdenes(ids: number[]): Promise<Map<number, OtEtapa[]>> {
+  const mapa = new Map<number, OtEtapa[]>();
+  if (ids.length === 0) return mapa;
+  const filas = await db.select().from(otEtapas).where(inArray(otEtapas.ordenId, ids)).orderBy(asc(otEtapas.orden));
+  for (const f of filas) {
+    const lista = mapa.get(f.ordenId) ?? [];
+    lista.push(f);
+    mapa.set(f.ordenId, lista);
+  }
+  return mapa;
+}
+
+export type TareaCola = {
+  etapa: OtEtapa;
+  orden: {
+    id: number;
+    numero: string;
+    trabajo: string;
+    codigoInterno: string | null;
+    fechaEntrega: string;
+    datos: OtDatos;
+    calculo: OtCalculo;
+  };
+  cliente: string;
+  /** Todas las etapas anteriores terminadas: se puede trabajar. */
+  habilitada: boolean;
+};
+
+/**
+ * Cola de un sector: etapas sin terminar de OT en produccion, primero las de
+ * entrega mas cercana. `habilitada` dice si la etapa anterior ya termino.
+ */
+export async function colaSector(sector: Sector): Promise<TareaCola[]> {
+  const habilitada = sql<boolean>`not exists (
+    select 1 from ${otEtapas} e2
+    where e2.orden_id = ${otEtapas.ordenId} and e2.orden < ${otEtapas.orden} and e2.estado <> 'terminada'
+  )`;
+  const filas = await db
+    .select({
+      etapa: otEtapas,
+      ordenId: ordenesTrabajo.id,
+      numero: ordenesTrabajo.numero,
+      trabajo: ordenesTrabajo.trabajo,
+      codigoInterno: ordenesTrabajo.codigoInterno,
+      fechaEntrega: ordenesTrabajo.fechaEntrega,
+      datos: ordenesTrabajo.datos,
+      calculo: ordenesTrabajo.calculo,
+      cliente: clientes.razonSocial,
+      habilitada,
+    })
+    .from(otEtapas)
+    .innerJoin(ordenesTrabajo, eq(otEtapas.ordenId, ordenesTrabajo.id))
+    .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
+    .where(and(eq(otEtapas.sector, sector), ne(otEtapas.estado, "terminada"), eq(ordenesTrabajo.estado, "en_produccion")))
+    .orderBy(asc(ordenesTrabajo.fechaEntrega), asc(ordenesTrabajo.numero));
+  return filas.map((f) => ({
+    etapa: f.etapa,
+    orden: {
+      id: f.ordenId,
+      numero: f.numero,
+      trabajo: f.trabajo,
+      codigoInterno: f.codigoInterno,
+      fechaEntrega: f.fechaEntrega,
+      datos: f.datos,
+      calculo: f.calculo,
+    },
+    cliente: f.cliente,
+    habilitada: Boolean(f.habilitada),
+  }));
+}
+
+export type TareaCompleta = {
+  etapa: OtEtapa;
+  todas: OtEtapa[];
+  orden: OrdenCompleta;
+};
+
+/** Una etapa con sus hermanas y la OT completa. Null si no existe. */
+export async function cargarTarea(etapaId: number): Promise<TareaCompleta | null> {
+  const [etapa] = await db.select().from(otEtapas).where(eq(otEtapas.id, etapaId)).limit(1);
+  if (!etapa) return null;
+  const [todas, orden] = await Promise.all([etapasDeOrden(etapa.ordenId), cargarOrden(etapa.ordenId)]);
+  if (!orden) return null;
+  return { etapa, todas, orden };
+}

@@ -1,16 +1,20 @@
 import "server-only";
-import { getUsuarioOpcional } from "@/lib/auth";
+import { getUsuarioOpcional, type Rol } from "@/lib/auth";
 
 /**
  * Chequeo de sesion para los route handlers de PDF de las OT: un route handler
  * no pasa por la pagina, asi que verifica por su cuenta. Devuelve la respuesta
- * de error, o null si el usuario es admin.
+ * de error, o null si el usuario tiene uno de los roles pedidos.
  */
-export async function rechazarSiNoAdmin(): Promise<Response | null> {
+export async function rechazarSiNoRol(...roles: Rol[]): Promise<Response | null> {
   const u = await getUsuarioOpcional();
   if (!u) return new Response("No autorizado", { status: 401 });
-  if (u.rol !== "admin") return new Response("Solo para administradores", { status: 403 });
+  if (!roles.includes(u.rol)) return new Response("Sin permiso para este documento", { status: 403 });
   return null;
+}
+
+export function rechazarSiNoAdmin(): Promise<Response | null> {
+  return rechazarSiNoRol("admin");
 }
 
 /** Nombre de archivo sin caracteres raros (el nombre del cliente es dato libre). */

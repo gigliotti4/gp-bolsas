@@ -136,3 +136,35 @@ export const RENDIMIENTOS_DEFECTO: Rendimientos = {
 export const DIAS_ENTREGA_DEFECTO = 15;
 /** G25. */
 export const PCT_LINEAL_DEFECTO = 50;
+
+// --- Produccion por sectores -------------------------------------------------
+
+/** Sectores de la fabrica, en el orden en que pasa una OT. */
+export const SECTORES = ["extrusion", "impresion", "confeccion"] as const;
+export type Sector = (typeof SECTORES)[number];
+export const ETIQUETA_SECTOR: Record<Sector, string> = {
+  extrusion: "Extrusión",
+  impresion: "Impresión",
+  confeccion: "Confección",
+};
+
+/** Estado de una etapa de la OT en un sector. */
+export const ESTADOS_ETAPA = ["pendiente", "en_curso", "pausada", "terminada"] as const;
+export type EstadoEtapa = (typeof ESTADOS_ETAPA)[number];
+export const ETIQUETA_ESTADO_ETAPA: Record<EstadoEtapa, string> = {
+  pendiente: "En cola",
+  en_curso: "En curso",
+  pausada: "Pausada",
+  terminada: "Terminada",
+};
+
+/** Unidad en la que el operario carga lo producido al terminar. */
+export const UNIDADES_PRODUCIDO = ["kg", "m", "unidades"] as const;
+export type UnidadProducido = (typeof UNIDADES_PRODUCIDO)[number];
+export const ETIQUETA_UNIDAD: Record<UnidadProducido, string> = { kg: "kg", m: "metros", unidades: "unidades" };
+/** Que unidades acepta cada sector; la primera es la sugerida. */
+export const UNIDADES_POR_SECTOR: Record<Sector, readonly UnidadProducido[]> = {
+  extrusion: ["kg"],
+  impresion: ["m", "kg"],
+  confeccion: ["unidades", "kg"],
+};

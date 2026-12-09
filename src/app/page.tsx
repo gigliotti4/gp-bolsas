@@ -4,7 +4,8 @@ import { desc, eq, sql } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, presupuestos } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { requerirOficina } from "@/lib/auth";
+import { aceptadosSinFacturar } from "@/lib/comprobantes";
 import { dolarEfectivo } from "@/lib/dolar";
 import { parametrosVigentes } from "@/lib/parametros";
 
@@ -22,13 +23,13 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
 
 async function Contenido() {
-  const usuario = await getUsuarioActual();
+  const usuario = await requerirOficina();
   const inicioMes = new Date();
   inicioMes.setDate(1);
   inicioMes.setHours(0, 0, 0, 0);
 
   const params = await parametrosVigentes();
-  const [dolar, conteo, ultimos] = await Promise.all([
+  const [dolar, conteo, ultimos, sinFacturar] = await Promise.all([
     dolarEfectivo(params.dolarModo, params.dolar),
     db
       .select({
@@ -49,13 +50,15 @@ async function Contenido() {
       .innerJoin(clientes, eq(presupuestos.clienteId, clientes.id))
       .orderBy(desc(presupuestos.id))
       .limit(5),
+    usuario.rol === "admin" ? aceptadosSinFacturar() : Promise.resolve(null),
   ]);
   const c = conteo[0];
 
-  const stats = [
+  const stats: { label: string; value: string; href?: string }[] = [
     { label: "Presupuestos del mes", value: String(Number(c.mes)) },
-    { label: "Enviados, sin respuesta", value: String(Number(c.pendientes)) },
+    { label: "Enviados, sin respuesta", value: String(Number(c.pendientes)), href: "/presupuestos?estado=enviado" },
     { label: "Aceptados del mes", value: String(Number(c.aceptados)) },
+    ...(sinFacturar !== null ? [{ label: "Aceptados sin facturar", value: String(sinFacturar), href: "/presupuestos?estado=aceptado" }] : []),
     {
       label: dolar.fuente === "manual" ? "Dólar (manual)" : "Dólar oficial (venta BNA)",
       value: peso.format(dolar.venta),
@@ -68,12 +71,23 @@ async function Contenido() {
         Hola, <span className="font-semibold text-strong">{usuario.nombre}</span>.
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {stats.map((s) => (
-          <div key={s.label} className="rounded-btn border border-line bg-tint p-4">
-            <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">{s.label}</p>
-            <p className="mt-2 text-3xl font-bold text-brand">{s.value}</p>
-          </div>
-        ))}
+        {stats.map((s) => {
+          const cuerpo = (
+            <>
+              <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">{s.label}</p>
+              <p className="mt-2 text-3xl font-bold text-brand">{s.value}</p>
+            </>
+          );
+          return s.href ? (
+            <Link key={s.label} href={s.href} className="rounded-btn border border-line bg-tint p-4 hover:border-brand">
+              {cuerpo}
+            </Link>
+          ) : (
+            <div key={s.label} className="rounded-btn border border-line bg-tint p-4">
+              {cuerpo}
+            </div>
+          );
+        })}
       </div>
 
       <section className="mt-8 rounded-btn border border-line p-6">

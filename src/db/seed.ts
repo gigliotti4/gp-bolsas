@@ -3,12 +3,15 @@ import { eq } from "drizzle-orm";
 import { PARAMETROS_USD_DEFECTO } from "@/lib/pricing/tarifas";
 import { crearDb } from "./client";
 import { parametrosCosto, usuarios } from "./schema";
+import { ETIQUETA_SECTOR, SECTORES } from "@/lib/ot/opciones";
 
 /**
  * Datos iniciales (idempotente):
  *  - Usuario administrador (el duenio). Requiere SEED_ADMIN_EMAIL y
  *    SEED_ADMIN_PASSWORD en el entorno (ver .env.example).
  *  - Primera version de parametros de costo, copiada del Excel.
+ *  - Si hay SEED_OPERARIO_PASSWORD: un usuario operario por sector
+ *    (extrusion@, impresion@, confeccion@ con el dominio del admin).
  */
 async function main() {
   const email = process.env.SEED_ADMIN_EMAIL;
@@ -47,6 +50,18 @@ async function main() {
     console.log("Parametros de costo iniciales cargados.");
   } else {
     console.log("Ya hay parametros de costo.");
+  }
+  const passOperario = process.env.SEED_OPERARIO_PASSWORD;
+  if (passOperario) {
+    const dominio = email.split("@")[1];
+    const hash = await bcrypt.hash(passOperario, 12);
+    for (const sector of SECTORES) {
+      const emailOp = `${sector}@${dominio}`;
+      const [ya] = await db.select({ id: usuarios.id }).from(usuarios).where(eq(usuarios.email, emailOp));
+      if (ya) continue;
+      await db.insert(usuarios).values({ nombre: `Tablet ${ETIQUETA_SECTOR[sector]}`, email: emailOp, passwordHash: hash, rol: "operario", sector });
+      console.log(`Operario ${emailOp} creado.`);
+    }
   }
   process.exit(0);
 }

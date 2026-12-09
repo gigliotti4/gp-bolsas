@@ -2,13 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
-import { ESTADOS_PRESUPUESTO } from "@/db/schema";
-import { getUsuarioActual } from "@/lib/auth";
+import { requerirOficina } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { ordenesDePresupuesto } from "@/lib/ordenes";
-import { cargarPresupuesto } from "@/lib/presupuestos";
-import { cambiarEstadoPresupuesto } from "../actions";
+import { ETIQUETA_ESTADO_PRESUPUESTO, transicionesPermitidas } from "@/lib/presupuesto-estados";
+import { cargarPresupuesto, eventosDePresupuesto } from "@/lib/presupuestos";
+import { comprobantesDePresupuesto, ultimoPuntoVenta } from "@/lib/comprobantes";
+import { borradorFactura, hoyIso, resumenFacturacion } from "@/lib/facturacion";
+import { comisionDelPresupuesto } from "@/lib/comisiones-datos";
+import { fraccionAPorcentaje } from "@/lib/comisiones";
+import { PanelFacturacion } from "./PanelFacturacion";
+import { SeguimientoPresupuesto } from "./SeguimientoPresupuesto";
 import { ClipboardPlus, Copy, FileDown, Pencil } from "lucide-react";
 
 export default function PresupuestoPage({ params }: PageProps<"/presupuestos/[id]">) {
@@ -23,25 +28,42 @@ export default function PresupuestoPage({ params }: PageProps<"/presupuestos/[id
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
 const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "long", timeZone: "America/Argentina/Buenos_Aires" });
+const fechaCorta = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
 
-const ETIQUETA_ESTADO: Record<(typeof ESTADOS_PRESUPUESTO)[number], string> = {
-  borrador: "Borrador",
-  enviado: "Enviado",
-  aceptado: "Aceptado",
-  rechazado: "Rechazado",
-};
+/** "hace 5 días" / "hoy". */
+function haceDias(d: Date): string {
+  const dias = Math.floor((Date.now() - d.getTime()) / 86_400_000);
+  if (dias <= 0) return "hoy";
+  return dias === 1 ? "hace 1 día" : `hace ${dias} días`;
+}
 
 async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["params"] }) {
-  const usuario = await getUsuarioActual();
+  const usuario = await requerirOficina();
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
   // Las ordenes de trabajo son solo para el admin.
   const esAdmin = usuario.rol === "admin";
-  const [pres, ordenes] = await Promise.all([cargarPresupuesto(n), esAdmin ? ordenesDePresupuesto(n) : []]);
+  const [pres, ordenes, eventos, comprobantes, puntoVenta] = await Promise.all([
+    cargarPresupuesto(n),
+    esAdmin ? ordenesDePresupuesto(n) : [],
+    eventosDePresupuesto(n),
+    esAdmin ? comprobantesDePresupuesto(n) : [],
+    esAdmin ? ultimoPuntoVenta() : null,
+  ]);
   if (!pres) notFound();
   const { p, cliente, vendedor, items, total, vence } = pres;
+  const transiciones = transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 });
+  const otDelItem = (itemId: number) => ordenes.find((o) => o.presupuestoItemId === itemId);
+  const itemsSinOt = esAdmin && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
+  // Facturacion: solo el admin, y solo con el presupuesto aceptado.
+  const facturacion = esAdmin && p.estado === "aceptado" ? resumenFacturacion(total, comprobantes) : null;
+  const borrador = facturacion
+    ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total, comprobantes })
+    : null;
+  // Comision del vendedor: solo la ve el admin, sobre el presupuesto aceptado.
+  const comision = esAdmin ? await comisionDelPresupuesto(pres) : null;
 
   return (
     <div className="flex max-w-6xl flex-col gap-6">
@@ -52,10 +74,34 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
             {fecha.format(p.creadoEn)} · Vendedor: {vendedor} · Válido hasta {fecha.format(vence)}
           </p>
         </div>
-        <span className="rounded-btn bg-tint px-3 py-1 text-sm font-semibold text-brand">
-          {ETIQUETA_ESTADO[p.estado]}
-        </span>
+        <div className="text-right">
+          <span className="rounded-btn bg-tint px-3 py-1 text-sm font-semibold text-brand">
+            {ETIQUETA_ESTADO_PRESUPUESTO[p.estado]}
+          </span>
+          {p.estado !== "borrador" && (
+            <p className="mt-1 text-xs text-foreground/70">
+              {ETIQUETA_ESTADO_PRESUPUESTO[p.estado]} el {fechaCorta.format(p.estadoEn)} · {haceDias(p.estadoEn)}
+            </p>
+          )}
+        </div>
       </div>
+
+      {itemsSinOt > 0 && (
+        <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
+          {itemsSinOt === 1 ? "Hay 1 ítem sin orden de trabajo." : `Hay ${itemsSinOt} ítems sin orden de trabajo.`} Generala desde la
+          columna Detalle.
+        </p>
+      )}
+      {facturacion && facturacion.estado === "facturado" && (
+        <p className="rounded-btn bg-tint px-4 py-3 text-sm font-semibold text-brand">Facturado completo.</p>
+      )}
+      {facturacion && (facturacion.estado === "sin_facturar" || facturacion.estado === "parcial") && (
+        <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
+          Falta facturar <strong>{peso.format(facturacion.saldo)}</strong>
+          {facturacion.estado === "parcial" ? ` (ya se facturaron ${peso.format(facturacion.facturado)} de ${peso.format(total)})` : ` (de ${peso.format(total)})`}.
+          {!p.conFactura && " El presupuesto se cotizó sin factura."} Registrá el comprobante en la sección Facturación.
+        </p>
+      )}
 
       <section className="grid grid-cols-1 gap-4 rounded-btn border border-line p-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
@@ -107,12 +153,19 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
                     <span className="font-semibold text-strong">{it.descripcion ?? "—"}</span>
                     {it.codigoInterno && <span className="block text-xs">Cód. {it.codigoInterno}</span>}
                     {e.confeccion && <span className="block text-xs">{e.confeccion}</span>}
-                    {esAdmin && p.estado === "aceptado" && (
-                      <Link href={`/ordenes/nueva?presupuestoItem=${it.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
-                        <ClipboardPlus size={14} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
-                        Generar OT
-                      </Link>
-                    )}
+                    {esAdmin && p.estado === "aceptado" && (() => {
+                      const ot = otDelItem(it.id);
+                      return ot ? (
+                        <Link href={`/ordenes/${ot.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
+                          OT {ot.numero} · {ETIQUETA_ESTADO_OT[ot.estado]}
+                        </Link>
+                      ) : (
+                        <Link href={`/ordenes/nueva?presupuestoItem=${it.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
+                          <ClipboardPlus size={14} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
+                          Generar OT
+                        </Link>
+                      );
+                    })()}
                   </td>
                   <td className="px-4 py-3">
                     {e.ancho} × {e.largo} cm{e.fuelle ? ` (fuelle ${e.fuelle})` : ""}, {e.micrones} mic
@@ -138,6 +191,21 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
               <td colSpan={7} className="px-4 py-3 text-right font-semibold">Total (no incluye IVA)</td>
               <td className="px-4 py-3 text-right text-lg font-bold text-brand">{peso.format(total)}</td>
             </tr>
+            {comision && (
+              <tr className="border-t border-line text-sm">
+                <td colSpan={7} className="px-4 py-2 text-right">
+                  Comisión del vendedor · {comision.detalle} · {fraccionAPorcentaje(comision.porcentaje)} %
+                </td>
+                <td className="px-4 py-2 text-right font-semibold">{peso.format(comision.monto)}</td>
+              </tr>
+            )}
+            {esAdmin && p.estado === "aceptado" && !cliente.canal && (
+              <tr className="border-t border-line text-sm">
+                <td colSpan={8} className="px-4 py-2 text-right">
+                  Sin comisión calculada: el cliente no tiene cargado el canal por el que llegó.
+                </td>
+              </tr>
+            )}
           </tfoot>
         </table>
       </div>
@@ -160,6 +228,18 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
             })}
           </ul>
         </section>
+      )}
+
+      <SeguimientoPresupuesto presupuestoId={p.id} transiciones={transiciones} eventos={eventos} />
+
+      {borrador && (
+        <PanelFacturacion
+          presupuestoId={p.id}
+          borrador={borrador}
+          comprobantes={comprobantes}
+          puntoVentaInicial={puntoVenta ?? 1}
+          hoy={hoyIso()}
+        />
       )}
 
       <details className="rounded-btn border border-line p-4 text-sm">
@@ -187,13 +267,6 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
             <Pencil size={18} aria-hidden="true" /> Editar
           </Link>
         )}
-        {ESTADOS_PRESUPUESTO.filter((s) => s !== p.estado).map((s) => (
-          <form key={s} action={cambiarEstadoPresupuesto}>
-            <input type="hidden" name="id" value={p.id} />
-            <input type="hidden" name="estado" value={s} />
-            <button type="submit" className="btn btn-secondary">Marcar como {ETIQUETA_ESTADO[s].toLowerCase()}</button>
-          </form>
-        ))}
         <Link href="/presupuestos" className="ml-auto text-sm font-semibold text-brand hover:underline">
           ← Volver al listado
         </Link>

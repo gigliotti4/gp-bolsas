@@ -3,10 +3,19 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { requerirAdmin } from "@/lib/auth";
+import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { fechaCorta, formatearMinutos, medidaTexto } from "@/lib/ot/formato";
-import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
+import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
+import { etapasDeOrden } from "@/lib/produccion";
+import { remitosDeOrden } from "@/lib/comprobantes";
+import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
+import { hoyIso } from "@/lib/facturacion";
 import { cambiarEstadoOrden } from "../actions";
+import { BotonPasarAProduccion } from "./BotonPasarAProduccion";
+import { PanelEtapas } from "./PanelEtapas";
+import { PanelImagen } from "./PanelImagen";
+import { PanelRemitos } from "./PanelRemitos";
 import { Pencil, Printer, Tag, Truck } from "lucide-react";
 
 export default function OrdenPage({ params }: PageProps<"/ordenes/[id]">) {
@@ -48,9 +57,10 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const orden = await cargarOrden(n);
+  const [orden, etapas, remitos, imagen] = await Promise.all([cargarOrden(n), etapasDeOrden(n), remitosDeOrden(n), imagenDeOrden(n)]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
+  const hayProblema = etapas.some((e) => e.problema);
   const d = o.datos;
   const c = o.calculo;
   const editable = ESTADOS_OT_EDITABLES.includes(o.estado);
@@ -74,8 +84,26 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             )}
           </p>
         </div>
-        <span className="rounded-btn bg-tint px-3 py-1 text-sm font-semibold text-brand">{ETIQUETA_ESTADO_OT[o.estado]}</span>
+        <div className="text-right">
+          <span className="rounded-btn bg-tint px-3 py-1 text-sm font-semibold text-brand">{ETIQUETA_ESTADO_OT[o.estado]}</span>
+          {etapas.length > 0 && <p className="mt-1 text-xs text-foreground/70">{resumenAvance(etapas)}</p>}
+        </div>
       </div>
+
+      {hayProblema && (
+        <p className="rounded-btn aviso-error px-4 py-3 text-sm font-semibold">Un sector avisó un problema en esta orden. Revisá el avance más abajo.</p>
+      )}
+
+      {o.estado === "pendiente" && (
+        <BotonPasarAProduccion ordenId={o.id} etapas={sectoresRequeridos(d).map((s) => ETIQUETA_SECTOR[s])} />
+      )}
+
+      {etapas.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Avance en producción</p>
+          <PanelEtapas etapas={etapas} calculo={c} />
+        </div>
+      )}
 
       <section className="grid grid-cols-1 gap-4 rounded-btn border border-line p-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
@@ -184,6 +212,18 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
         </section>
       )}
 
+      <PanelImagen ordenId={o.id} imagen={imagen} url={imagen ? urlImagenOrden(o.id, imagen) : null} />
+
+      <PanelRemitos
+        ordenId={o.id}
+        remitos={remitos}
+        transporteInicial={cliente.transporte ?? ""}
+        cantidadSugerida={d.embalaje.tipo === "Bob" ? c.kgTotal : c.bolsasAprox > 0 ? c.bolsasAprox : null}
+        unidadSugerida={d.embalaje.tipo === "Bob" ? "kg" : "unidades"}
+        hoy={hoyIso()}
+        cancelada={o.estado === "cancelada"}
+      />
+
       <section className="flex flex-wrap items-end gap-4 rounded-btn border border-line bg-tint p-4">
         <a href={`/ordenes/${o.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">
           <Printer size={18} aria-hidden="true" /> Imprimir OT
@@ -212,7 +252,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             <Pencil size={18} aria-hidden="true" /> Editar
           </Link>
         )}
-        {ESTADOS_OT.filter((s) => s !== o.estado).map((s) => (
+        {editable && etapas.length > 0 && <span className="text-xs text-foreground/70">Al editar se ajustan las etapas que todavía no empezaron.</span>}
+        {transicionesOtAdmin(o.estado, etapas.length > 0).map((s) => (
           <form key={s} action={cambiarEstadoOrden}>
             <input type="hidden" name="id" value={o.id} />
             <input type="hidden" name="estado" value={s} />

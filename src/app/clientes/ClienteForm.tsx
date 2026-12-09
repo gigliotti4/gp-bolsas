@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { CONDICIONES_IVA, type Cliente } from "@/db/schema";
 import { SECCIONES, TIPOS_DOCUMENTO, valorFormulario, type Campo } from "@/lib/clientes-campos";
+import { CANALES_VENTA, ETIQUETA_CANAL } from "@/lib/comisiones";
 import { guardarCliente, type ClienteState } from "./actions";
 
 type Props = {
@@ -34,6 +35,17 @@ export function ClienteForm({ cliente, vendedores }: Props) {
             {CONDICIONES_IVA.map((o) => (
               <option key={o} value={o}>
                 {o}
+              </option>
+            ))}
+          </select>
+        );
+      case "canal":
+        return (
+          <select {...comun}>
+            <option value="">Sin definir</option>
+            {CANALES_VENTA.map((o) => (
+              <option key={o} value={o}>
+                {ETIQUETA_CANAL[o]}
               </option>
             ))}
           </select>

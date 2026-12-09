@@ -11,6 +11,9 @@ export const EMPRESA = {
   direccion: "SubOficial Perdomo 1856 - Ituzaingó - Buenos Aires",
   telefono: "Tel: (011) 4624-1064 / Whatsapp: +54 9 11 3296-6317",
   emails: "E-Mail: Admin@gpbolsas.com / Ventas@gpbolsas.com",
+  /** Datos fiscales del emisor (los necesita la etapa 2, emision en ARCA). Completar con el CUIT real. */
+  cuit: "",
+  condicionIva: "Responsable Inscripto",
 } as const;
 
 export const AVISO_NO_VALIDO = "Documento no válido como factura";

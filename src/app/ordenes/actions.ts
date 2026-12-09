@@ -4,10 +4,14 @@ import { and, desc, eq, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { clientes, ordenesTrabajo, presupuestoItems } from "@/db/schema";
+import { clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoItems, remitos } from "@/db/schema";
 import { requerirAdmin } from "@/lib/auth";
+import { ordenesConRemito } from "@/lib/comprobantes";
+import { parsearRemito } from "@/lib/facturacion";
 import { esViolacionUnica } from "@/lib/db-errores";
+import { validarImagen } from "@/lib/imagen-ot";
 import { calcularOt } from "@/lib/ot/calculo";
+import { diferenciaEtapas, etapasNuevas, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { ordenSchema, transporteSchema } from "@/lib/ot/input";
 import { prefijoMes, siguienteNumero } from "@/lib/ot/numero";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, type EstadoOt } from "@/lib/ot/opciones";
@@ -66,17 +70,29 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
     if (!ESTADOS_OT_EDITABLES.includes(actual.estado)) {
       return { error: "Una orden terminada o cancelada no se puede editar." };
     }
-    await db
-      .update(ordenesTrabajo)
-      .set({
-        ...cabecera,
-        // La etiqueta de transporte se carga aparte: no se pierde al editar la OT.
-        datos: { ...p.datos, transporte: p.datos.transporte ?? actual.datos.transporte },
-        actualizadoEn: new Date(),
-      })
-      .where(eq(ordenesTrabajo.id, id));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(ordenesTrabajo)
+        .set({
+          ...cabecera,
+          // La etiqueta de transporte se carga aparte: no se pierde al editar la OT.
+          datos: { ...p.datos, transporte: p.datos.transporte ?? actual.datos.transporte },
+          actualizadoEn: new Date(),
+        })
+        .where(eq(ordenesTrabajo.id, id));
+      // Si ya esta en produccion, las etapas pendientes se ajustan a los datos nuevos.
+      if (actual.estado === "en_produccion") {
+        const existentes = await tx.select({ sector: otEtapas.sector, estado: otEtapas.estado }).from(otEtapas).where(eq(otEtapas.ordenId, id));
+        const dif = diferenciaEtapas(existentes, p.datos);
+        if (dif.crear.length > 0) await tx.insert(otEtapas).values(dif.crear.map((e) => ({ ...e, ordenId: id })));
+        for (const sector of dif.borrar) {
+          await tx.delete(otEtapas).where(and(eq(otEtapas.ordenId, id), eq(otEtapas.sector, sector), eq(otEtapas.estado, "pendiente")));
+        }
+      }
+    });
     revalidatePath("/ordenes");
     revalidatePath(`/ordenes/${id}`);
+    revalidatePath("/produccion");
     if (actual.presupuestoId !== null) revalidatePath(`/presupuestos/${actual.presupuestoId}`);
     redirect(`/ordenes/${id}`);
   }
@@ -116,19 +132,61 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
   redirect(`/ordenes/${nuevoId}`);
 }
 
+export type ProduccionState = { error?: string } | undefined;
+
+/**
+ * Pasa una OT pendiente a produccion: crea las etapas que le corresponden
+ * (extrusion y, si aplican, impresion y confeccion) y cambia el estado.
+ */
+export async function pasarAProduccion(_prev: ProduccionState, formData: FormData): Promise<ProduccionState> {
+  await requerirAdmin();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return { error: "Orden inválida." };
+  const [o] = await db.select().from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
+  if (!o) return { error: "La orden no existe." };
+  if (o.estado !== "pendiente") return { error: "Solo una orden pendiente puede pasar a producción." };
+  const [ya] = await db.select({ id: otEtapas.id }).from(otEtapas).where(eq(otEtapas.ordenId, id)).limit(1);
+  if (ya) return { error: "La orden ya tiene etapas de producción." };
+
+  const ahora = new Date();
+  const ok = await db.transaction(async (tx) => {
+    const filas = await tx
+      .update(ordenesTrabajo)
+      .set({ estado: "en_produccion", actualizadoEn: ahora })
+      .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, "pendiente")))
+      .returning({ id: ordenesTrabajo.id });
+    if (filas.length === 0) return false;
+    await tx.insert(otEtapas).values(etapasNuevas(o.datos).map((e) => ({ ...e, ordenId: id })));
+    return true;
+  });
+  if (!ok) return { error: "La orden cambió de estado mientras tanto. Recargá la página." };
+
+  revalidatePath("/ordenes");
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/produccion");
+  if (o.presupuestoId !== null) revalidatePath(`/presupuestos/${o.presupuestoId}`);
+  return undefined;
+}
+
+/** Cancelar / reabrir / volver a pendiente, solo por las transiciones del admin. */
 export async function cambiarEstadoOrden(formData: FormData) {
   await requerirAdmin();
   const id = Number(formData.get("id"));
   const estado = String(formData.get("estado"));
   if (!Number.isInteger(id)) return;
   if (!(ESTADOS_OT as readonly string[]).includes(estado)) return;
+  const [actual] = await db.select({ estado: ordenesTrabajo.estado }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
+  if (!actual) return;
+  const [etapa] = await db.select({ id: otEtapas.id }).from(otEtapas).where(eq(otEtapas.ordenId, id)).limit(1);
+  if (!transicionesOtAdmin(actual.estado, etapa !== undefined).includes(estado as EstadoOt)) return;
   const [fila] = await db
     .update(ordenesTrabajo)
     .set({ estado: estado as EstadoOt, actualizadoEn: new Date() })
-    .where(and(eq(ordenesTrabajo.id, id)))
+    .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
     .returning({ presupuestoId: ordenesTrabajo.presupuestoId });
   revalidatePath("/ordenes");
   revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/produccion");
   if (fila?.presupuestoId) revalidatePath(`/presupuestos/${fila.presupuestoId}`);
 }
 
@@ -164,4 +222,106 @@ export async function guardarTransporteOrden(_prev: TransporteState, formData: F
   revalidatePath(`/ordenes/${id}`);
   revalidatePath(`/ordenes/${id}/etiqueta`);
   return { ok: true };
+}
+
+// --- Remitos (registro de entregas) ----------------------------------------------
+
+export type RemitoState = { error?: string; ok?: string } | undefined;
+
+/** Registra un remito ya hecho (en iPN o a mano) contra la OT. Admite entregas parciales. */
+export async function registrarRemito(_prev: RemitoState, formData: FormData): Promise<RemitoState> {
+  const usuario = await requerirAdmin();
+  const ordenId = Number(formData.get("ordenId"));
+  if (!Number.isInteger(ordenId)) return { error: "Orden inválida." };
+  const crudo: Record<string, string> = {};
+  for (const k of ["numero", "fecha", "cantidad", "kg", "bultos", "transporte", "observaciones"]) crudo[k] = String(formData.get(k) ?? "");
+  const r = parsearRemito(crudo);
+  if (!r.ok) return { error: r.error };
+  const d = r.datos;
+
+  const [o] = await db
+    .select({ estado: ordenesTrabajo.estado, clienteId: ordenesTrabajo.clienteId })
+    .from(ordenesTrabajo)
+    .where(eq(ordenesTrabajo.id, ordenId))
+    .limit(1);
+  if (!o) return { error: "La orden no existe." };
+  if (o.estado === "cancelada") return { error: "La orden está cancelada." };
+
+  const repetidas = await ordenesConRemito(d.numero, ordenId);
+  await db.insert(remitos).values({
+    ordenId,
+    clienteId: o.clienteId,
+    numero: d.numero,
+    fecha: d.fecha,
+    cantidad: d.cantidad,
+    kg: d.kg,
+    bultos: d.bultos,
+    transporte: d.transporte === "" ? null : d.transporte,
+    observaciones: d.observaciones === "" ? null : d.observaciones,
+    creadoPor: usuario.id,
+  });
+  revalidatePath("/ordenes");
+  revalidatePath(`/ordenes/${ordenId}`);
+  return {
+    ok:
+      repetidas.length > 0
+        ? `Remito ${d.numero} registrado. Ojo: ya había un remito con ese número en la OT ${repetidas.join(", ")}.`
+        : `Remito ${d.numero} registrado.`,
+  };
+}
+
+export async function eliminarRemito(formData: FormData) {
+  await requerirAdmin();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return;
+  const [r] = await db.select({ ordenId: remitos.ordenId }).from(remitos).where(eq(remitos.id, id)).limit(1);
+  if (!r) return;
+  await db.delete(remitos).where(eq(remitos.id, id));
+  revalidatePath("/ordenes");
+  revalidatePath(`/ordenes/${r.ordenId}`);
+}
+
+// --- Muestra de la bolsa (foto o boceto con el logo) ---
+
+export type ImagenState = { error?: string; ok?: string } | undefined;
+
+/** Sube o reemplaza la imagen de la OT. Una sola por orden. */
+export async function subirImagenOrden(_prev: ImagenState, formData: FormData): Promise<ImagenState> {
+  const usuario = await requerirAdmin();
+  const ordenId = Number(formData.get("ordenId"));
+  if (!Number.isInteger(ordenId)) return { error: "Orden inválida." };
+  const archivo = formData.get("archivo");
+  if (!(archivo instanceof File)) return { error: "Elegí una imagen." };
+  const invalido = validarImagen(archivo);
+  if (invalido) return { error: invalido };
+
+  const [o] = await db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, ordenId)).limit(1);
+  if (!o) return { error: "La orden no existe." };
+
+  const datos = Buffer.from(await archivo.arrayBuffer()).toString("base64");
+  const fila = {
+    ordenId,
+    nombre: archivo.name.slice(0, 120) || "imagen",
+    mime: archivo.type,
+    tamano: archivo.size,
+    datos,
+    creadoPor: usuario.id,
+    creadoEn: new Date(),
+  };
+  await db.insert(otImagenes).values(fila).onConflictDoUpdate({ target: otImagenes.ordenId, set: fila });
+
+  revalidatePath(`/ordenes/${ordenId}`);
+  revalidatePath("/produccion", "layout");
+  return { ok: "Muestra guardada." };
+}
+
+export async function quitarImagenOrden(formData: FormData) {
+  await requerirAdmin();
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return;
+  const [img] = await db.select({ ordenId: otImagenes.ordenId }).from(otImagenes).where(eq(otImagenes.id, id)).limit(1);
+  if (!img) return;
+  await db.delete(otImagenes).where(eq(otImagenes.id, id));
+  revalidatePath(`/ordenes/${img.ordenId}`);
+  revalidatePath("/produccion", "layout");
 }
