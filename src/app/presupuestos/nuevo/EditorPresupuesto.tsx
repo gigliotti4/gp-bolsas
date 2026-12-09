@@ -1,8 +1,10 @@
 "use client";
 
-import { useActionState, useId, useMemo, useState } from "react";
+import { useActionState, useCallback, useId, useMemo, useState } from "react";
 import type { ArticuloEditor } from "@/lib/articulos";
 import { SelectorCliente } from "@/components/SelectorCliente";
+import { ModalNuevoCliente } from "@/components/ModalNuevoCliente";
+import type { ClienteCreado } from "@/app/clientes/actions";
 import { calcularItem, precioVenta } from "@/lib/pricing/engine";
 import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
 import { CONDICIONES, PricingError, type Condicion, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
@@ -191,8 +193,11 @@ export function EditorPresupuesto({
   contexto,
   inicial,
   articulos = [],
+  puedeCrearCliente = false,
 }: {
   clientes: ClienteOpcion[];
+  /** Muestra el "+" para dar de alta un cliente sin salir del cotizador (permiso clientes.editar). */
+  puedeCrearCliente?: boolean;
   contexto: ContextoPublico;
   inicial?: InicialEditor;
   /** Catalogo de iPN: elegir uno precarga descripcion y codigo interno. */
@@ -204,6 +209,18 @@ export function EditorPresupuesto({
   const { tarifas } = ctx;
 
   const [clienteId, setClienteId] = useState(inicial ? String(inicial.clienteId) : "");
+  const [listaClientes, setListaClientes] = useState(clientes);
+  // Texto con que se abrio el alta de cliente; null = modal cerrado.
+  const [altaCliente, setAltaCliente] = useState<string | null>(null);
+  // Cambia al crear un cliente para remontar el buscador con el nuevo ya elegido.
+  const [versionSelector, setVersionSelector] = useState(0);
+  const cerrarAlta = useCallback(() => setAltaCliente(null), []);
+  const clienteCreado = useCallback((c: ClienteCreado) => {
+    setListaClientes((prev) => [...prev, c].sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, "es")));
+    setClienteId(String(c.id));
+    setVersionSelector((v) => v + 1);
+    setAltaCliente(null);
+  }, []);
   const [condicion, setCondicion] = useState<Condicion>(inicial?.condicion ?? "30 dias");
   const [conFactura, setConFactura] = useState(inicial?.conFactura ?? false);
   const [validezDias, setValidezDias] = useState(String(inicial?.validezDias ?? 7));
@@ -317,7 +334,14 @@ export function EditorPresupuesto({
 
       <section className="grid grid-cols-1 gap-4 rounded-btn border border-line p-4 sm:grid-cols-2 lg:grid-cols-4">
         <Campo etiqueta="Cliente *" ancho="lg:col-span-2">
-          <SelectorCliente clientes={clientes} value={clienteId} onChange={setClienteId} required />
+          <SelectorCliente
+            key={versionSelector}
+            clientes={listaClientes}
+            value={clienteId}
+            onChange={setClienteId}
+            required
+            onNuevo={puedeCrearCliente ? setAltaCliente : undefined}
+          />
         </Campo>
         <Campo etiqueta="Condición de venta">
           <select value={condicion} onChange={(e) => setCondicion(e.target.value as Condicion)} className="input">
@@ -522,6 +546,9 @@ export function EditorPresupuesto({
           )}
         </div>
       </section>
+      {altaCliente !== null && (
+        <ModalNuevoCliente textoInicial={altaCliente} onCerrar={cerrarAlta} onCreado={clienteCreado} />
+      )}
     </form>
   );
 }

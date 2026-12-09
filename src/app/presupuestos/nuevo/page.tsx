@@ -47,7 +47,8 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
     articulosParaEditor(),
   ]);
 
-  if (filas.length === 0) {
+  const puedeCrearCliente = tienePermiso(usuario, "clientes.editar");
+  if (filas.length === 0 && !puedeCrearCliente) {
     return (
       <p className="rounded-btn border border-line p-6 text-sm">
         Para cotizar primero hay que cargar un cliente.{" "}
@@ -71,6 +72,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={origen ? aInicialEditor(origen, false) : undefined}
+        puedeCrearCliente={puedeCrearCliente}
       />
     </>
   );

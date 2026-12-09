@@ -1,7 +1,9 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
+import { Plus } from "lucide-react";
 import { coincide } from "@/lib/buscar-texto";
+import { BotonIcono } from "./BotonIcono";
 import { Resaltar } from "./Resaltar";
 
 export type ClienteBuscable = {
@@ -18,6 +20,8 @@ type Props = {
   value: string;
   onChange: (id: string) => void;
   required?: boolean;
+  /** Si viene, muestra un "+" para dar de alta un cliente; recibe lo tipeado. */
+  onNuevo?: (textoBuscado: string) => void;
 };
 
 const MAX_RESULTADOS = 10;
@@ -31,7 +35,7 @@ function etiqueta(c: ClienteBuscable) {
  * entre los clientes ya cargados (nombre, fantasia, codigo o CUIT), con
  * teclado (flechas, Enter, Escape) y mouse.
  */
-export function SelectorCliente({ clientes, value, onChange, required }: Props) {
+export function SelectorCliente({ clientes, value, onChange, required, onNuevo }: Props) {
   const elegido = useMemo(() => clientes.find((c) => String(c.id) === value) ?? null, [clientes, value]);
   const [texto, setTexto] = useState(elegido ? etiqueta(elegido) : "");
   const [abierto, setAbierto] = useState(false);
@@ -124,6 +128,7 @@ export function SelectorCliente({ clientes, value, onChange, required }: Props) 
             ×
           </button>
         )}
+        {onNuevo && <BotonIcono icono={Plus} titulo="Nuevo cliente" tono="brand" onClick={() => onNuevo(elegido ? "" : texto)} />}
       </div>
       {mostrarLista && (
         <ul
@@ -132,7 +137,22 @@ export function SelectorCliente({ clientes, value, onChange, required }: Props) 
           className="absolute z-20 mt-1 max-h-72 w-full overflow-auto rounded-btn border border-line bg-background shadow-lg"
         >
           {resultados.length === 0 ? (
-            <li className="px-3 py-2 text-sm text-foreground/60">Ningún cliente coincide.</li>
+            <li className="px-3 py-2 text-sm text-foreground/60">
+              Ningún cliente coincide.
+              {onNuevo && texto.trim() !== "" && (
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setAbierto(false);
+                    onNuevo(texto);
+                  }}
+                  className="ml-2 font-semibold text-brand hover:underline"
+                >
+                  Crear «{texto.trim()}»
+                </button>
+              )}
+            </li>
           ) : (
             resultados.map((c, i) => (
               <li

@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
 import { requerirPermiso, tienePermiso, type UsuarioSesion } from "@/lib/auth";
 import { CAMPOS, parsearCliente } from "@/lib/clientes-campos";
+import { formatearCuit } from "@/lib/cuit";
 
 export type ClienteState =
   | {
@@ -55,4 +56,53 @@ async function puedeTocar(usuario: UsuarioSesion, clienteId: number): Promise<bo
   if (tienePermiso(usuario, "clientes.todos")) return true;
   const [c] = await db.select({ vendedorId: clientes.vendedorId }).from(clientes).where(eq(clientes.id, clienteId)).limit(1);
   return c !== undefined && c.vendedorId !== null && c.vendedorId === usuario.vendedorId;
+}
+
+/** Campos del alta rapida desde el cotizador; el resto se completa despues en Clientes. */
+const CAMPOS_ALTA_RAPIDA = ["razonSocial", "cuit", "condicionIva", "telefono", "email", "contacto", "canal"] as const;
+
+export type ClienteCreado = {
+  id: number;
+  razonSocial: string;
+  cuit: string | null;
+  codigo: string | null;
+  nombreFantasia: string | null;
+  condicionIva: string | null;
+};
+
+export type AltaRapidaState =
+  | { errores?: Partial<Record<string, string>>; mensaje?: string; creado?: ClienteCreado }
+  | undefined;
+
+/**
+ * Alta de un cliente desde el editor de presupuesto (modal), sin salir de la
+ * pantalla. Queda asignado al vendedor vinculado del usuario, asi tambien lo ve
+ * quien no tiene "clientes.todos".
+ */
+export async function crearClienteRapido(_prev: AltaRapidaState, formData: FormData): Promise<AltaRapidaState> {
+  const usuario = await requerirPermiso("clientes.editar");
+
+  const crudo: Record<string, string> = {};
+  for (const k of CAMPOS_ALTA_RAPIDA) crudo[k] = String(formData.get(k) ?? "");
+  const r = parsearCliente(crudo, new Set());
+  if (!r.ok) return { errores: r.errores };
+
+  if (r.fila.cuit) {
+    const [existe] = await db.select({ id: clientes.id }).from(clientes).where(eq(clientes.cuit, r.fila.cuit)).limit(1);
+    if (existe) return { errores: { cuit: "Ya hay un cliente con ese CUIT: buscalo en la lista." } };
+  }
+
+  const [nuevo] = await db
+    .insert(clientes)
+    .values({ ...r.fila, razonSocial: r.fila.razonSocial!, vendedorId: usuario.vendedorId })
+    .returning({
+      id: clientes.id,
+      razonSocial: clientes.razonSocial,
+      cuit: clientes.cuit,
+      codigo: clientes.codigo,
+      nombreFantasia: clientes.nombreFantasia,
+      condicionIva: clientes.condicionIva,
+    });
+  revalidatePath("/clientes");
+  return { creado: { ...nuevo, cuit: nuevo.cuit ? formatearCuit(nuevo.cuit) : null } };
 }

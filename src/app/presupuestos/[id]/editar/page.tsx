@@ -65,6 +65,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={aInicialEditor(pres, true)}
+        puedeCrearCliente={tienePermiso(usuario, "clientes.editar")}
       />
     </>
   );

@@ -161,3 +161,8 @@ mark {
   background: var(--warn-bg);
   color: var(--warn-fg);
 }
+
+/* Modales (<dialog>): oscurece lo de atras en ambos temas. */
+.modal::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
