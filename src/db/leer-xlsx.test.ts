@@ -70,6 +70,18 @@ describe("leerPrimeraHoja", () => {
     ]);
   });
 
+  it("lee hojas con prefijo de namespace (export de ventas de iPN)", () => {
+    const hoja = `﻿<?xml version="1.0"?><x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData>
+<x:row r="1"><x:c r="A1" t="inlineStr"><x:is><x:t xml:space="preserve">Referencia</x:t></x:is></x:c><x:c r="B1" s="2" /><x:c r="C1" t="inlineStr"><x:is><x:t>Total</x:t></x:is></x:c></x:row>
+<x:row r="2"><x:c r="A2" t="inlineStr"><x:is><x:t xml:space="preserve">Encabezado</x:t></x:is></x:c><x:c r="C2"><x:v>538106.36</x:v></x:c></x:row>
+</x:sheetData></x:worksheet>`;
+    const archivo = zip({ "xl/worksheets/sheet1.xml": hoja });
+    expect(leerPrimeraHoja(archivo)).toEqual([
+      ["Referencia", "", "Total"],
+      ["Encabezado", "", "538106.36"],
+    ]);
+  });
+
   it("rechaza lo que no es un zip", () => {
     expect(() => leerPrimeraHoja(Buffer.from("hola"))).toThrow(/xlsx/);
   });

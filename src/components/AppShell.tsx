@@ -14,6 +14,7 @@ const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean
   { href: "/ordenes", label: "Órdenes de trabajo", permiso: "ordenes.ver" },
   { href: "/clientes", label: "Clientes", permiso: "clientes.ver" },
   { href: "/articulos", label: "Artículos (iPN)", permiso: "articulos.ver" },
+  { href: "/ventas", label: "Ventas (iPN)", permiso: "facturacion" },
   { href: "/vendedores", label: "Vendedores", permiso: "vendedores" },
   { href: "/parametros", label: "Parámetros y costos", permiso: "parametros" },
   { href: "/usuarios", label: "Usuarios", soloAdmin: true },

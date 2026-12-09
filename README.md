@@ -72,6 +72,7 @@ Luego hacer push a `main`: Vercel construye y publica solo.
 | `npm run db:seed` / `db:seed:prod` | admin inicial y parametros de costo |
 | `npm run db:copiar-a-pg` | copia PGlite -> Neon (una vez) |
 | `npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts <archivo> [--aplicar]` | importa artículos y categorías exportados de iPN (ver abajo) |
+| `npx tsx --env-file-if-exists=.env.local scripts/importar-ventas-ipn.ts <archivo.xlsx> [--aplicar]` | importa un mes del historial de ventas de iPN (ver abajo) |
 | `npx tsx --env-file-if-exists=.env.local scripts/crear-usuarios-vendedores.ts [--aplicar] [--sin-archivo]` | crea un usuario (rol vendedor) por cada vendedor activo sin cuenta, con email provisorio `nombre.apellido@<dominio del admin>`; las contraseñas quedan en `.data/usuarios-vendedores.txt` |
 
 ## Usuarios y permisos
@@ -135,3 +136,26 @@ Reconoce las columnas por nombre (Código, Descripción, Categoría, Marca, Clie
 en `atributos`. El prefijo numerico del codigo (`123-Cliente-02`) se vincula con `clientes.codigo` o `clientes.id_externo`.
 Se puede volver a correr con una exportacion nueva. Con PGlite, detener `next dev` antes. Los artículos se ven en
 /articulos y se pueden elegir en el editor de presupuesto (precargan descripcion y codigo interno).
+
+## Importar el historial de ventas de iPN
+
+En iPN: Reportes > Ventas > "Detalle de ventas realizadas", elegir un mes (iPN no deja mas de 31 dias), "Buscar",
+"Exportar Excel" > "Exportación directa" > **"Encabezados - Detalles - Valores"**. Un archivo por mes:
+
+```bash
+npx tsx --env-file-if-exists=.env.local scripts/importar-ventas-ipn.ts ventas-2026-11.xlsx            # muestra el resumen, no guarda
+npx tsx --env-file-if-exists=.env.local scripts/importar-ventas-ipn.ts ventas-2026-11.xlsx --aplicar  # guarda
+npx tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.production.local scripts/importar-ventas-ipn.ts ventas-2026-11.xlsx --aplicar   # contra Neon
+```
+
+Guarda cada comprobante (facturas, remitos, notas de credito y debito, con CAE, comprobante asociado y nota de venta)
+en `ventas_ipn` y sus renglones (articulo, costo, cantidad, precio) en `ventas_ipn_items`. Es un archivo de consulta:
+no mueve saldos ni comisiones. Upsert por "ID operación" e "ID de fila", asi un mes se puede volver a importar. El
+cliente se vincula por `clientes.id_externo` (o por CUIT) y el renglon por codigo de articulo: si los articulos se
+importan despues, volver a correr las ventas para completar el vinculo. El resumen muestra el neto por cuenta A
+(facturas y notas con letra) y B (remitos y notas internas) para compararlo con el mismo reporte de iPN filtrado por
+cuenta; esa asignacion de cuentas es inferida y falta confirmarla con el dueno.
+
+El historial se ve en **Ventas (iPN)** (quien tenga el permiso de facturacion): busqueda por cliente, CUIT, numero,
+vendedor o articulo, filtros por tipo, cuenta y meses, totales del filtro y el detalle de cada comprobante con sus
+renglones y costos. La ficha de cada cliente muestra sus ultimas compras con un enlace a todas.

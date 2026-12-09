@@ -501,6 +501,91 @@ export const otImagenes = pgTable(
   (t) => [uniqueIndex("ot_imagenes_orden_uq").on(t.ordenId)],
 );
 
+/**
+ * Historial de comprobantes de venta emitidos en iPN (reporte "Detalle de
+ * ventas realizadas"), importado con `scripts/importar-ventas-ipn.ts`. Es un
+ * archivo de consulta: no mueve saldos ni se edita desde la app. Guarda los
+ * datos del cliente tal cual venian, ademas del vinculo, por si el cliente no
+ * existe en `clientes`.
+ */
+export const ventasIpn = pgTable(
+  "ventas_ipn",
+  {
+    id: serial("id").primaryKey(),
+    /** "ID operación" de iPN: clave de la importacion (upsert). */
+    idOperacion: integer("id_operacion").notNull(),
+    idTransaccion: integer("id_transaccion"),
+    sucursal: text("sucursal"),
+    fecha: date("fecha", { mode: "string" }).notNull(),
+    fechaCarga: timestamp("fecha_carga", { mode: "string" }),
+    /** RE, FCA, FCB, NCA, NCB, NC, ND... tal cual iPN. */
+    tipo: text("tipo").notNull(),
+    puntoVenta: integer("punto_venta").notNull(),
+    numero: integer("numero").notNull(),
+    tipoAsociado: text("tipo_asociado"),
+    numeroAsociado: text("numero_asociado"),
+    notaVenta: text("nota_venta"),
+    clienteId: integer("cliente_id").references(() => clientes.id),
+    /** "ID cliente" de iPN; coincide con `clientes.id_externo`. */
+    clienteIdIpn: integer("cliente_id_ipn"),
+    clienteCodigo: text("cliente_codigo"),
+    razonSocial: text("razon_social"),
+    documento: text("documento"),
+    condicionIva: text("condicion_iva"),
+    vendedor: text("vendedor"),
+    condicionVenta: text("condicion_venta"),
+    condicionEntrega: text("condicion_entrega"),
+    listaPrecios: text("lista_precios"),
+    vencimiento: date("vencimiento", { mode: "string" }),
+    cae: text("cae"),
+    /** Importes con signo: las notas de credito vienen en negativo. */
+    neto: doublePrecision("neto").notNull(),
+    iva105: doublePrecision("iva_105").notNull().default(0),
+    iva21: doublePrecision("iva_21").notNull().default(0),
+    otros: doublePrecision("otros").notNull().default(0),
+    total: doublePrecision("total").notNull(),
+    moneda: text("moneda"),
+    tipoCambio: doublePrecision("tipo_cambio"),
+    usuario: text("usuario"),
+    observaciones: text("observaciones"),
+    importadoEn: timestamp("importado_en").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("ventas_ipn_operacion_uq").on(t.idOperacion),
+    index("ventas_ipn_fecha_idx").on(t.fecha),
+    index("ventas_ipn_cliente_idx").on(t.clienteId),
+  ],
+);
+
+/** Renglones de cada comprobante de `ventas_ipn`. */
+export const ventasIpnItems = pgTable(
+  "ventas_ipn_items",
+  {
+    id: serial("id").primaryKey(),
+    ventaId: integer("venta_id")
+      .notNull()
+      .references(() => ventasIpn.id, { onDelete: "cascade" }),
+    /** "ID de fila" de iPN: clave de la importacion. */
+    idFila: integer("id_fila").notNull(),
+    articuloId: integer("articulo_id").references(() => articulos.id),
+    idArticuloIpn: integer("id_articulo_ipn"),
+    codigo: text("codigo"),
+    descripcion: text("descripcion"),
+    /** Costo unitario que tenia el articulo en iPN al vender. */
+    costo: doublePrecision("costo"),
+    cantidad: doublePrecision("cantidad"),
+    precioUnitario: doublePrecision("precio_unitario"),
+    descuentoUnitario: doublePrecision("descuento_unitario"),
+    subtotal: doublePrecision("subtotal"),
+    alicuota: doublePrecision("alicuota"),
+  },
+  (t) => [
+    uniqueIndex("ventas_ipn_items_fila_uq").on(t.idFila),
+    index("ventas_ipn_items_venta_idx").on(t.ventaId),
+    index("ventas_ipn_items_articulo_idx").on(t.articuloId),
+  ],
+);
+
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 
 export type Usuario = typeof usuarios.$inferSelect;
@@ -520,3 +605,5 @@ export type Remito = typeof remitos.$inferSelect;
 export type Categoria = typeof categorias.$inferSelect;
 export type Articulo = typeof articulos.$inferSelect;
 export type OtImagen = typeof otImagenes.$inferSelect;
+export type VentaIpnFila = typeof ventasIpn.$inferSelect;
+export type VentaIpnItemFila = typeof ventasIpnItems.$inferSelect;

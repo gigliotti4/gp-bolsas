@@ -2,8 +2,9 @@ import { inflateRawSync } from "node:zlib";
 
 /**
  * Lector minimo de .xlsx (sin dependencias): un .xlsx es un zip con XML.
- * Lee la primera hoja y devuelve las celdas como texto, suficiente para la
- * exportacion de articulos de iPN. No soporta zip64 ni archivos cifrados.
+ * Lee la primera hoja y devuelve las celdas como texto, suficiente para las
+ * exportaciones de iPN. Acepta etiquetas con prefijo de namespace (`<x:row>`,
+ * como en el detalle de ventas). No soporta zip64 ni archivos cifrados.
  */
 
 type Entrada = { nombre: string; datos: Buffer };
@@ -53,9 +54,17 @@ function desescapar(xml: string): string {
     .replace(/&amp;/g, "&");
 }
 
+/** Prefijo de namespace opcional en una etiqueta: `<row>` o `<x:row>`. */
+const NS = String.raw`(?:[A-Za-z_][\w.-]*:)?`;
+const RE_T = new RegExp(String.raw`<${NS}t(?:\s[^>]*)?>([\s\S]*?)<\/${NS}t>`, "g");
+const RE_SI = new RegExp(String.raw`<${NS}si>([\s\S]*?)<\/${NS}si>`, "g");
+const RE_ROW = new RegExp(String.raw`<${NS}row\b[^>]*>([\s\S]*?)<\/${NS}row>`, "g");
+const RE_C = new RegExp(String.raw`<${NS}c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/${NS}c>)`, "g");
+const RE_V = new RegExp(String.raw`<${NS}v>([\s\S]*?)<\/${NS}v>`);
+
 /** Texto de un <si> o <is>: concatena los <t> (texto enriquecido tiene varios). */
 function textoDe(xml: string): string {
-  return [...xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((m) => desescapar(m[1])).join("");
+  return [...xml.matchAll(RE_T)].map((m) => desescapar(m[1])).join("");
 }
 
 /** "AB" -> 27 (columna base 0 = 26). */
@@ -71,15 +80,15 @@ export function leerPrimeraHoja(archivo: Buffer): string[][] {
   const entradas = entradasZip(archivo);
   const buscar = (re: RegExp) => entradas.find((e) => re.test(e.nombre));
   const compartidas = buscar(/^xl\/sharedStrings\.xml$/);
-  const cadenas = compartidas ? [...compartidas.datos.toString("utf8").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textoDe(m[1])) : [];
+  const cadenas = compartidas ? [...compartidas.datos.toString("utf8").matchAll(RE_SI)].map((m) => textoDe(m[1])) : [];
   const hoja = buscar(/^xl\/worksheets\/sheet1\.xml$/) ?? buscar(/^xl\/worksheets\/sheet\d+\.xml$/);
   if (!hoja) throw new Error("El .xlsx no tiene hojas.");
   const xml = hoja.datos.toString("utf8");
 
   const filas: string[][] = [];
-  for (const fila of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
+  for (const fila of xml.matchAll(RE_ROW)) {
     const celdas: string[] = [];
-    for (const celda of fila[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    for (const celda of fila[1].matchAll(RE_C)) {
       const attrs = celda[1];
       const cuerpo = celda[2] ?? "";
       const ref = /\br="([A-Z]+)\d+"/.exec(attrs)?.[1] ?? "";
@@ -87,12 +96,12 @@ export function leerPrimeraHoja(archivo: Buffer): string[][] {
       const tipo = /\bt="(\w+)"/.exec(attrs)?.[1] ?? "n";
       let valor = "";
       if (tipo === "s") {
-        const idx = Number(/<v>([\s\S]*?)<\/v>/.exec(cuerpo)?.[1] ?? "-1");
+        const idx = Number(RE_V.exec(cuerpo)?.[1] ?? "-1");
         valor = cadenas[idx] ?? "";
       } else if (tipo === "inlineStr") {
         valor = textoDe(cuerpo);
       } else {
-        valor = desescapar(/<v>([\s\S]*?)<\/v>/.exec(cuerpo)?.[1] ?? "");
+        valor = desescapar(RE_V.exec(cuerpo)?.[1] ?? "");
         if (tipo === "b") valor = valor === "1" ? "true" : "false";
       }
       while (celdas.length < col) celdas.push("");
