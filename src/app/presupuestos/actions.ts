@@ -5,12 +5,17 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { ESTADOS_PRESUPUESTO, clientes, comprobantes, ordenesTrabajo, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
-import { requerirAdmin, requerirOficina } from "@/lib/auth";
+import { requerirPermiso, tienePermiso, type UsuarioSesion } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { ETIQUETA_TIPO_COMPROBANTE, calcularImportes, formatearNumeroComprobante, parsearComprobante } from "@/lib/facturacion";
 import { notaSchema, puedeTransicionar, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { calcularPresupuesto, presupuestoSchema, type ItemCalculado } from "@/lib/presupuesto-input";
 import { aContextoPublico, contextoCotizacion, type ContextoPublico } from "@/lib/parametros";
+
+/** Sin "presupuestos.todos" solo se tocan los presupuestos propios (los que creo el mismo usuario). */
+function esPropio(usuario: UsuarioSesion, vendedorId: number): boolean {
+  return tienePermiso(usuario, "presupuestos.todos") || vendedorId === usuario.id;
+}
 
 export type GuardarState =
   | {
@@ -38,7 +43,7 @@ export async function guardarPresupuesto(
   _prev: GuardarState,
   formData: FormData,
 ): Promise<GuardarState> {
-  const usuario = await requerirOficina();
+  const usuario = await requerirPermiso("presupuestos.editar");
 
   let crudo: unknown;
   try {
@@ -76,6 +81,7 @@ export async function guardarPresupuesto(
     const id = Number(idEditado);
     if (!Number.isInteger(id)) return { error: "Presupuesto inválido." };
     const [actual] = await db.select().from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
+    if (actual && !esPropio(usuario, actual.vendedorId)) return { error: "Ese presupuesto no es tuyo." };
     if (!actual) return { error: "El presupuesto no existe." };
     if (actual.estado !== "borrador") {
       return { error: "Solo se pueden editar presupuestos en borrador. Usá Duplicar para crear uno nuevo." };
@@ -152,7 +158,7 @@ export type SeguimientoState = { error?: string; ok?: string } | undefined;
  * La nota es opcional ("mandado por WhatsApp").
  */
 export async function cambiarEstadoPresupuesto(_prev: SeguimientoState, formData: FormData): Promise<SeguimientoState> {
-  const usuario = await requerirOficina();
+  const usuario = await requerirPermiso("presupuestos.editar");
   const id = Number(formData.get("id"));
   const estado = String(formData.get("estado"));
   if (!Number.isInteger(id)) return { error: "Presupuesto inválido." };
@@ -160,8 +166,13 @@ export async function cambiarEstadoPresupuesto(_prev: SeguimientoState, formData
   const nota = notaSchema.safeParse(formData.get("nota") ?? "");
   if (!nota.success) return { error: nota.error.issues[0].message };
 
-  const [actual] = await db.select({ estado: presupuestos.estado }).from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
+  const [actual] = await db
+    .select({ estado: presupuestos.estado, vendedorId: presupuestos.vendedorId })
+    .from(presupuestos)
+    .where(eq(presupuestos.id, id))
+    .limit(1);
   if (!actual) return { error: "El presupuesto no existe." };
+  if (!esPropio(usuario, actual.vendedorId)) return { error: "Ese presupuesto no es tuyo." };
   const [ot] = await db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.presupuestoId, id)).limit(1);
   const a = estado as EstadoPresupuesto;
   if (!puedeTransicionar(actual.estado, a, { esAdmin: usuario.rol === "admin", tieneOrdenes: ot !== undefined })) {
@@ -198,13 +209,14 @@ export async function cambiarEstadoPresupuesto(_prev: SeguimientoState, formData
 
 /** Nota de seguimiento comercial: "llamé", "pidió cambio de medida". */
 export async function agregarNotaPresupuesto(_prev: SeguimientoState, formData: FormData): Promise<SeguimientoState> {
-  const usuario = await requerirOficina();
+  const usuario = await requerirPermiso("presupuestos.editar");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return { error: "Presupuesto inválido." };
   const nota = notaSchema.min(1, "Escribí la nota.").safeParse(formData.get("nota") ?? "");
   if (!nota.success) return { error: nota.error.issues[0].message };
-  const [existe] = await db.select({ id: presupuestos.id }).from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
+  const [existe] = await db.select({ vendedorId: presupuestos.vendedorId }).from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
   if (!existe) return { error: "El presupuesto no existe." };
+  if (!esPropio(usuario, existe.vendedorId)) return { error: "Ese presupuesto no es tuyo." };
   await db.insert(presupuestoEventos).values({ presupuestoId: id, tipo: "nota", nota: nota.data, usuarioId: usuario.id });
   revalidatePath(`/presupuestos/${id}`);
   return { ok: "Nota agregada." };
@@ -225,7 +237,7 @@ function crudoDe(formData: FormData, claves: string[]): Record<string, string> {
  * ARCA) contra un presupuesto aceptado. IVA y total se recalculan aca.
  */
 export async function registrarComprobante(_prev: ComprobanteState, formData: FormData): Promise<ComprobanteState> {
-  const usuario = await requerirAdmin();
+  const usuario = await requerirPermiso("facturacion");
   const presupuestoId = Number(formData.get("presupuestoId"));
   if (!Number.isInteger(presupuestoId)) return { error: "Presupuesto inválido." };
   const r = parsearComprobante(crudoDe(formData, ["tipo", "puntoVenta", "numero", "fecha", "neto", "alicuota", "cae", "caeVence", "detalle"]));
@@ -273,7 +285,7 @@ export async function registrarComprobante(_prev: ComprobanteState, formData: Fo
 
 /** Borra un registro cargado por error. No es una anulacion fiscal: para eso va una nota de credito. */
 export async function eliminarComprobante(formData: FormData) {
-  await requerirAdmin();
+  await requerirPermiso("facturacion");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
   const [c] = await db.select({ presupuestoId: comprobantes.presupuestoId }).from(comprobantes).where(eq(comprobantes.id, id)).limit(1);

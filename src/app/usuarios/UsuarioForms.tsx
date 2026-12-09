@@ -3,6 +3,7 @@
 import { useActionState, useState } from "react";
 import { ETIQUETA_SECTOR, SECTORES, type Sector } from "@/lib/ot/opciones";
 import type { Rol } from "@/lib/auth";
+import { DETALLE_PERMISO, GRUPOS_PERMISO, PERMISOS, PERMISOS_POR_ROL, permisosEfectivos, type Permiso } from "@/lib/permisos";
 import { crearUsuario, editarUsuario, restablecerPassword, type UsuarioState } from "./actions";
 import { KeyRound, Save } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
@@ -90,6 +91,33 @@ function CamposRol({
   );
 }
 
+/**
+ * Casilleros de permisos agrupados. Se remonta al cambiar el rol (`key`), asi
+ * arranca con los permisos de ese rol. El admin no se configura: tiene todos.
+ */
+function Permisos({ rol, iniciales }: { rol: Rol; iniciales: readonly Permiso[] }) {
+  if (rol === "admin") {
+    return <p className="text-sm text-foreground/70">El administrador tiene todos los permisos.</p>;
+  }
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {GRUPOS_PERMISO.map((grupo) => (
+        <fieldset key={grupo} className="rounded-btn border border-line p-3">
+          <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-foreground/70">{grupo}</legend>
+          <div className="flex flex-col gap-1">
+            {PERMISOS.filter((p) => DETALLE_PERMISO[p].grupo === grupo).map((p) => (
+              <label key={p} className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="permisos" value={p} defaultChecked={iniciales.includes(p)} className="mt-0.5" />
+                <span>{DETALLE_PERMISO[p].etiqueta}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+    </div>
+  );
+}
+
 export function NuevoUsuarioForm({ vendedores }: { vendedores: VendedorOpcion[] }) {
   const [state, action, pending] = useActionState<UsuarioState, FormData>(crearUsuario, undefined);
   const [rol, setRol] = useState<Rol>("vendedor");
@@ -109,6 +137,10 @@ export function NuevoUsuarioForm({ vendedores }: { vendedores: VendedorOpcion[] 
         <input name="password" type="password" required minLength={10} autoComplete="new-password" className="input" />
       </label>
       <div className="sm:col-span-2">
+        <p className="mb-2 text-sm font-semibold text-strong">Permisos</p>
+        <Permisos key={rol} rol={rol} iniciales={PERMISOS_POR_ROL[rol]} />
+      </div>
+      <div className="sm:col-span-2">
         <Mensaje state={state} />
       </div>
       <div className="sm:col-span-2">
@@ -120,16 +152,28 @@ export function NuevoUsuarioForm({ vendedores }: { vendedores: VendedorOpcion[] 
   );
 }
 
-/** Edicion en linea de nombre, email, rol y sector o vendedor, en la fila de la tabla. */
+/** Edicion en linea de nombre, email, rol, sector o vendedor y permisos, en la fila de la tabla. */
 export function EditarUsuarioForm({
   usuario,
   vendedores,
 }: {
-  usuario: { id: number; nombre: string; email: string; rol: Rol; sector: Sector | null; vendedorId: number | null };
+  usuario: {
+    id: number;
+    nombre: string;
+    email: string;
+    rol: Rol;
+    sector: Sector | null;
+    vendedorId: number | null;
+    permisos: Permiso[] | null;
+  };
   vendedores: VendedorOpcion[];
 }) {
   const [state, action, pending] = useActionState<UsuarioState, FormData>(editarUsuario, undefined);
   const [rol, setRol] = useState<Rol>(usuario.rol);
+  // Al cambiar el rol se proponen los permisos de ese rol; con el rol original, los que tiene hoy.
+  const efectivos = permisosEfectivos(usuario.rol, usuario.permisos);
+  const iniciales = rol === usuario.rol ? efectivos : PERMISOS_POR_ROL[rol];
+  const resumen = usuario.rol === "admin" ? "todos" : `${efectivos.length} de ${PERMISOS.length}`;
   return (
     <form action={action} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
@@ -137,8 +181,14 @@ export function EditarUsuarioForm({
         <input name="nombre" defaultValue={usuario.nombre} required aria-label="Nombre" className="input max-w-56 py-1 text-sm font-semibold" />
         <input name="email" type="email" defaultValue={usuario.email} required aria-label="Email" className="input max-w-xs py-1 text-sm" />
         <CamposRol rol={rol} onRol={setRol} sector={usuario.sector} vendedorId={usuario.vendedorId} vendedores={vendedores} compacto />
-        <BotonIcono type="submit" disabled={pending} icono={Save} titulo="Guardar los datos del usuario" tono="brand" />
+        <BotonIcono type="submit" disabled={pending} icono={Save} titulo="Guardar los datos y permisos del usuario" tono="brand" />
       </div>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-semibold text-brand">Permisos ({resumen})</summary>
+        <div className="mt-2">
+          <Permisos key={rol} rol={rol} iniciales={iniciales} />
+        </div>
+      </details>
       <Mensaje state={state} />
     </form>
   );

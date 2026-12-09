@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { Resaltar } from "@/components/Resaltar";
 import { listarArticulos, listarCategorias } from "@/lib/articulos";
-import { requerirOficina } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { coincide } from "@/lib/buscar-texto";
 
 export default function ArticulosPage({ searchParams }: PageProps<"/articulos">) {
@@ -20,7 +20,7 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 const MAX = 300;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["searchParams"] }) {
-  await requerirOficina();
+  await requerirPermiso("articulos.ver");
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const categoriaId = typeof sp.categoria === "string" && /^\d+$/.test(sp.categoria) ? Number(sp.categoria) : null;

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { dolarEfectivo } from "@/lib/dolar";
 import { historialParametros, parametrosVigentes } from "@/lib/parametros";
 import { actualizarDolarAhora } from "./actions";
@@ -19,7 +19,7 @@ export default function ParametrosPage() {
 const FUENTES = { bna: "Banco Nación", dolarapi: "dolarapi.com (respaldo)", manual: "valor manual" } as const;
 
 async function Contenido() {
-  await requerirAdmin();
+  await requerirPermiso("parametros");
   const vigente = await parametrosVigentes();
   const [dolar, historial] = await Promise.all([
     dolarEfectivo(vigente.dolarModo, vigente.dolar),

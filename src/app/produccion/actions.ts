@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { ordenesTrabajo, otEtapas } from "@/db/schema";
-import { requerirRol } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import {
   ACCIONES_ETAPA,
   accionesDisponibles,
@@ -38,8 +38,8 @@ function revalidarTarea(etapaId: number, ordenId: number) {
  * forzar. Al terminar la ultima etapa la OT pasa a terminada.
  */
 export async function accionEtapa(_prev: EtapaState, formData: FormData): Promise<EtapaState> {
-  const u = await requerirRol("operario", "admin");
-  const esAdmin = u.rol === "admin";
+  const u = await requerirPermiso("produccion.tablet");
+  const esAdmin = tienePermiso(u, "ordenes.editar"); // supervisa la produccion
   const etapaId = Number(formData.get("etapaId"));
   const accion = String(formData.get("accion")) as AccionEtapa;
   if (!Number.isInteger(etapaId)) return { error: "Tarea inválida." };
@@ -109,11 +109,11 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
 const notaProblema = z.string().trim().min(1, "Contá qué pasó.").max(500, "Máximo 500 caracteres.");
 
 async function etapaDelUsuario(etapaId: number) {
-  const u = await requerirRol("operario", "admin");
+  const u = await requerirPermiso("produccion.tablet");
   if (!Number.isInteger(etapaId)) return { error: "Tarea inválida." as const };
   const [etapa] = await db.select().from(otEtapas).where(eq(otEtapas.id, etapaId)).limit(1);
   if (!etapa) return { error: "La tarea no existe." as const };
-  if (u.rol !== "admin" && etapa.sector !== u.sector) return { error: "Esta tarea es de otro sector." as const };
+  if (!tienePermiso(u, "ordenes.editar") && etapa.sector !== u.sector) return { error: "Esta tarea es de otro sector." as const };
   return { etapa, u };
 }
 
@@ -154,7 +154,7 @@ export async function agregarObservacionEtapa(_prev: EtapaState, formData: FormD
 
 /** El admin da por resuelto el problema; la nota queda en las observaciones. */
 export async function resolverProblema(formData: FormData) {
-  await requerirRol("admin");
+  await requerirPermiso("ordenes.editar");
   const etapaId = Number(formData.get("etapaId"));
   if (!Number.isInteger(etapaId)) return;
   const [fila] = await db

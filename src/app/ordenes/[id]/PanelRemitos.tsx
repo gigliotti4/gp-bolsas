@@ -25,6 +25,7 @@ export function PanelRemitos({
   unidadSugerida,
   hoy,
   cancelada,
+  soloLectura = false,
 }: {
   ordenId: number;
   remitos: RemitoConUsuario[];
@@ -33,6 +34,8 @@ export function PanelRemitos({
   unidadSugerida: "unidades" | "kg";
   hoy: string;
   cancelada: boolean;
+  /** Sin permiso de facturacion: se ven los remitos pero no se cargan. */
+  soloLectura?: boolean;
 }) {
   const [estado, accion, pendiente] = useActionState<RemitoState, FormData>(registrarRemito, undefined);
 
@@ -83,7 +86,7 @@ export function PanelRemitos({
 
       {cancelada ? (
         <p className="text-sm">La orden está cancelada: no se registran entregas.</p>
-      ) : (
+      ) : soloLectura ? null : (
         <form action={accion} key={estado?.ok} className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <input type="hidden" name="ordenId" value={ordenId} />
           <label className="etiqueta">

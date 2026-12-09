@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
-import { requerirOficina } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { ordenesDePresupuesto } from "@/lib/ordenes";
@@ -38,32 +38,40 @@ function haceDias(d: Date): string {
 }
 
 async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["params"] }) {
-  const usuario = await requerirOficina();
+  const usuario = await requerirPermiso("presupuestos.ver");
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  // Las ordenes de trabajo son solo para el admin.
-  const esAdmin = usuario.rol === "admin";
-  const [pres, ordenes, eventos, comprobantes, puntoVenta] = await Promise.all([
-    cargarPresupuesto(n),
-    esAdmin ? ordenesDePresupuesto(n) : [],
-    eventosDePresupuesto(n),
-    esAdmin ? comprobantesDePresupuesto(n) : [],
-    esAdmin ? ultimoPuntoVenta() : null,
-  ]);
+  const pres = await cargarPresupuesto(n);
   if (!pres) notFound();
+  // Sin "presupuestos.todos" solo ve los suyos.
+  if (!tienePermiso(usuario, "presupuestos.todos") && pres.p.vendedorId !== usuario.id) notFound();
+
+  const puedeEditar = tienePermiso(usuario, "presupuestos.editar");
+  const veOrdenes = tienePermiso(usuario, "ordenes.ver");
+  const creaOrdenes = tienePermiso(usuario, "ordenes.editar");
+  const factura = tienePermiso(usuario, "facturacion");
+  const veComision = tienePermiso(usuario, "vendedores");
+  // Volver un aceptado a enviado lo hace solo el duenio.
+  const esAdmin = usuario.rol === "admin";
+  const [ordenes, eventos, comprobantes, puntoVenta] = await Promise.all([
+    veOrdenes ? ordenesDePresupuesto(n) : [],
+    eventosDePresupuesto(n),
+    factura ? comprobantesDePresupuesto(n) : [],
+    factura ? ultimoPuntoVenta() : null,
+  ]);
   const { p, cliente, vendedor, items, total, vence } = pres;
-  const transiciones = transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 });
+  const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 }) : [];
   const otDelItem = (itemId: number) => ordenes.find((o) => o.presupuestoItemId === itemId);
-  const itemsSinOt = esAdmin && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
-  // Facturacion: solo el admin, y solo con el presupuesto aceptado.
-  const facturacion = esAdmin && p.estado === "aceptado" ? resumenFacturacion(total, comprobantes) : null;
+  const itemsSinOt = creaOrdenes && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
+  // Facturacion: con permiso, y solo con el presupuesto aceptado.
+  const facturacion = factura && p.estado === "aceptado" ? resumenFacturacion(total, comprobantes) : null;
   const borrador = facturacion
     ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total, comprobantes })
     : null;
-  // Comision del vendedor: solo la ve el admin, sobre el presupuesto aceptado.
-  const comision = esAdmin ? await comisionDelPresupuesto(pres) : null;
+  // Comision del vendedor: la ve quien administra vendedores, sobre el presupuesto aceptado.
+  const comision = veComision ? await comisionDelPresupuesto(pres) : null;
 
   return (
     <div className="flex max-w-6xl flex-col gap-6">
@@ -153,18 +161,18 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
                     <span className="font-semibold text-strong">{it.descripcion ?? "—"}</span>
                     {it.codigoInterno && <span className="block text-xs">Cód. {it.codigoInterno}</span>}
                     {e.confeccion && <span className="block text-xs">{e.confeccion}</span>}
-                    {esAdmin && p.estado === "aceptado" && (() => {
+                    {veOrdenes && p.estado === "aceptado" && (() => {
                       const ot = otDelItem(it.id);
                       return ot ? (
                         <Link href={`/ordenes/${ot.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
                           OT {ot.numero} · {ETIQUETA_ESTADO_OT[ot.estado]}
                         </Link>
-                      ) : (
+                      ) : creaOrdenes ? (
                         <Link href={`/ordenes/nueva?presupuestoItem=${it.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
                           <ClipboardPlus size={14} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
                           Generar OT
                         </Link>
-                      );
+                      ) : null;
                     })()}
                   </td>
                   <td className="px-4 py-3">
@@ -199,7 +207,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
                 <td className="px-4 py-2 text-right font-semibold">{peso.format(comision.monto)}</td>
               </tr>
             )}
-            {esAdmin && p.estado === "aceptado" && !cliente.canal && (
+            {veComision && p.estado === "aceptado" && !cliente.canal && (
               <tr className="border-t border-line text-sm">
                 <td colSpan={8} className="px-4 py-2 text-right">
                   Sin comisión calculada: el cliente no tiene cargado el canal por el que llegó.
@@ -230,7 +238,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
         </section>
       )}
 
-      <SeguimientoPresupuesto presupuestoId={p.id} transiciones={transiciones} eventos={eventos} />
+      <SeguimientoPresupuesto presupuestoId={p.id} transiciones={transiciones} eventos={eventos} puedeEditar={puedeEditar} />
 
       {borrador && (
         <PanelFacturacion
@@ -259,10 +267,12 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
         <a href={`/presupuestos/${p.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">
           <FileDown size={18} aria-hidden="true" /> Descargar PDF
         </a>
-        <Link href={`/presupuestos/nuevo?duplicar=${p.id}`} className="btn btn-secondary">
-          <Copy size={18} aria-hidden="true" /> Duplicar
-        </Link>
-        {p.estado === "borrador" && (
+        {puedeEditar && (
+          <Link href={`/presupuestos/nuevo?duplicar=${p.id}`} className="btn btn-secondary">
+            <Copy size={18} aria-hidden="true" /> Duplicar
+          </Link>
+        )}
+        {puedeEditar && p.estado === "borrador" && (
           <Link href={`/presupuestos/${p.id}/editar`} className="btn btn-secondary">
             <Pencil size={18} aria-hidden="true" /> Editar
           </Link>

@@ -38,10 +38,13 @@ export function SeguimientoPresupuesto({
   presupuestoId,
   transiciones,
   eventos,
+  puedeEditar = true,
 }: {
   presupuestoId: number;
   transiciones: EstadoPresupuesto[];
   eventos: EventoPresupuesto[];
+  /** Sin permiso de edicion solo se ve el historial. */
+  puedeEditar?: boolean;
 }) {
   const [estadoCambio, accionCambio, pendCambio] = useActionState<SeguimientoState, FormData>(cambiarEstadoPresupuesto, undefined);
   const [estadoNota, accionNota, pendNota] = useActionState<SeguimientoState, FormData>(agregarNotaPresupuesto, undefined);
@@ -77,10 +80,11 @@ export function SeguimientoPresupuesto({
             </div>
             <Mensaje state={estadoCambio} />
           </form>
-        ) : (
+        ) : puedeEditar ? (
           <p className="text-sm">Este presupuesto ya no cambia de estado.</p>
-        )}
+        ) : null}
 
+        {puedeEditar && (
         <form action={accionNota} key={`nota-${estadoNota?.ok ?? ""}-${eventos.length}`} className="mt-2 flex flex-col gap-2">
           <input type="hidden" name="id" value={presupuestoId} />
           <label className="etiqueta">
@@ -94,6 +98,7 @@ export function SeguimientoPresupuesto({
           </div>
           <Mensaje state={estadoNota} />
         </form>
+        )}
       </div>
 
       <div>

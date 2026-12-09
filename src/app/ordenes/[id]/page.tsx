@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { fechaCorta, formatearMinutos, medidaTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
@@ -52,7 +52,9 @@ function Caja({ titulo, filas }: { titulo: string; filas: [string, string][] }) 
 }
 
 async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["params"] }) {
-  await requerirAdmin();
+  const usuario = await requerirPermiso("ordenes.ver");
+  const puedeEditar = tienePermiso(usuario, "ordenes.editar");
+  const puedeFacturar = tienePermiso(usuario, "facturacion");
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
@@ -94,14 +96,14 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
         <p className="rounded-btn aviso-error px-4 py-3 text-sm font-semibold">Un sector avisó un problema en esta orden. Revisá el avance más abajo.</p>
       )}
 
-      {o.estado === "pendiente" && (
+      {puedeEditar && o.estado === "pendiente" && (
         <BotonPasarAProduccion ordenId={o.id} etapas={sectoresRequeridos(d).map((s) => ETIQUETA_SECTOR[s])} />
       )}
 
       {etapas.length > 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Avance en producción</p>
-          <PanelEtapas etapas={etapas} calculo={c} />
+          <PanelEtapas etapas={etapas} calculo={c} soloLectura={!puedeEditar} />
         </div>
       )}
 
@@ -212,7 +214,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
         </section>
       )}
 
-      <PanelImagen ordenId={o.id} imagen={imagen} url={imagen ? urlImagenOrden(o.id, imagen) : null} />
+      <PanelImagen ordenId={o.id} imagen={imagen} url={imagen ? urlImagenOrden(o.id, imagen) : null} soloLectura={!puedeEditar} />
 
       <PanelRemitos
         ordenId={o.id}
@@ -222,6 +224,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
         unidadSugerida={d.embalaje.tipo === "Bob" ? "kg" : "unidades"}
         hoy={hoyIso()}
         cancelada={o.estado === "cancelada"}
+        soloLectura={!puedeFacturar}
       />
 
       <section className="flex flex-wrap items-end gap-4 rounded-btn border border-line bg-tint p-4">
@@ -247,13 +250,13 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
       </section>
 
       <div className="flex flex-wrap items-center gap-3">
-        {editable && (
+        {puedeEditar && editable && (
           <Link href={`/ordenes/${o.id}/editar`} className="btn btn-secondary">
             <Pencil size={18} aria-hidden="true" /> Editar
           </Link>
         )}
-        {editable && etapas.length > 0 && <span className="text-xs text-foreground/70">Al editar se ajustan las etapas que todavía no empezaron.</span>}
-        {transicionesOtAdmin(o.estado, etapas.length > 0).map((s) => (
+        {puedeEditar && editable && etapas.length > 0 && <span className="text-xs text-foreground/70">Al editar se ajustan las etapas que todavía no empezaron.</span>}
+        {puedeEditar && transicionesOtAdmin(o.estado, etapas.length > 0).map((s) => (
           <form key={s} action={cambiarEstadoOrden}>
             <input type="hidden" name="id" value={o.id} />
             <input type="hidden" name="estado" value={s} />

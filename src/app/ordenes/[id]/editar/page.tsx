@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { ESTADOS_OT_EDITABLES } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
@@ -22,7 +22,7 @@ export default function EditarOrdenPage({ params }: PageProps<"/ordenes/[id]/edi
 }
 
 async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/editar">["params"] }) {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.editar");
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();

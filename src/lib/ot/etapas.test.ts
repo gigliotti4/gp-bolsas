@@ -214,11 +214,11 @@ describe("tiempoEstimadoMin y transicionesOtAdmin", () => {
 });
 
 describe("sectorParaProduccion", () => {
-  it("el operario usa su sector; el admin elige por parametro", () => {
-    expect(sectorParaProduccion({ rol: "operario", sector: "impresion" }, "extrusion")).toBe("impresion");
-    expect(sectorParaProduccion({ rol: "operario", sector: null }, "extrusion")).toBeNull();
-    expect(sectorParaProduccion({ rol: "admin", sector: null }, "confeccion")).toBe("confeccion");
-    expect(sectorParaProduccion({ rol: "admin", sector: null }, "otro")).toBeNull();
-    expect(sectorParaProduccion({ rol: "vendedor", sector: null }, "extrusion")).toBeNull();
+  it("la tablet usa su sector; quien supervisa elige por parametro", () => {
+    expect(sectorParaProduccion({ sector: "impresion", supervisa: false }, "extrusion")).toBe("impresion");
+    expect(sectorParaProduccion({ sector: "impresion", supervisa: true }, "extrusion")).toBe("impresion");
+    expect(sectorParaProduccion({ sector: null, supervisa: false }, "extrusion")).toBeNull();
+    expect(sectorParaProduccion({ sector: null, supervisa: true }, "confeccion")).toBe("confeccion");
+    expect(sectorParaProduccion({ sector: null, supervisa: true }, "otro")).toBeNull();
   });
 });

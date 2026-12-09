@@ -1,9 +1,17 @@
 import { CircleCheck } from "lucide-react";
 import type { OtEtapa } from "@/db/schema";
 import type { OtCalculo } from "@/lib/ot/calculo";
-import { accionesDisponibles, estaHabilitada, tiempoEstimadoMin } from "@/lib/ot/etapas";
+import {
+  accionesDisponibles,
+  estaHabilitada,
+  tiempoEstimadoMin,
+} from "@/lib/ot/etapas";
 import { formatearMinutos } from "@/lib/ot/formato";
-import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
+import {
+  ETIQUETA_ESTADO_ETAPA,
+  ETIQUETA_SECTOR,
+  ETIQUETA_UNIDAD,
+} from "@/lib/ot/opciones";
 import { AccionesEtapa } from "@/components/produccion/AccionesEtapa";
 import { resolverProblema } from "@/app/produccion/actions";
 import { Cronometro } from "@/app/produccion/Cronometro";
@@ -22,64 +30,116 @@ const CLASE_ESTADO: Record<OtEtapa["estado"], string> = {
   terminada: "bg-tint text-brand",
 };
 
-/** Avance de la OT por etapa, para el admin: estado, tiempos, producido, problema y acciones. */
-export function PanelEtapas({ etapas, calculo }: { etapas: OtEtapa[]; calculo: OtCalculo }) {
+/** Avance de la OT por etapa: estado, tiempos, producido, problema y, si puede supervisar, las acciones. */
+export function PanelEtapas({
+  etapas,
+  calculo,
+  soloLectura = false,
+}: {
+  etapas: OtEtapa[];
+  calculo: OtCalculo;
+  soloLectura?: boolean;
+}) {
   return (
     <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
       {etapas.map((e) => {
         const habilitada = estaHabilitada(e, etapas);
-        const acciones = accionesDisponibles(e, { habilitada, esAdmin: true });
+        const acciones = soloLectura
+          ? []
+          : accionesDisponibles(e, { habilitada, esAdmin: true });
         const estimado = tiempoEstimadoMin(e.sector, calculo);
         return (
-          <article key={e.id} className={`flex flex-col gap-3 rounded-btn border p-4 ${e.problema ? "border-danger" : "border-line"}`}>
+          <article
+            key={e.id}
+            className={`flex flex-col gap-3 rounded-btn border p-4 ${e.problema ? "border-danger" : "border-line"}`}
+          >
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-lg">
                 {e.orden}. {ETIQUETA_SECTOR[e.sector]}
               </h3>
-              <span className={`rounded-btn px-2 py-1 text-xs font-semibold ${CLASE_ESTADO[e.estado]}`}>{ETIQUETA_ESTADO_ETAPA[e.estado]}</span>
+              <span
+                className={`rounded-btn px-2 py-1 text-xs font-semibold ${CLASE_ESTADO[e.estado]}`}
+              >
+                {ETIQUETA_ESTADO_ETAPA[e.estado]}
+              </span>
             </div>
 
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
               <dt className="text-foreground/70">Iniciada</dt>
-              <dd className="text-right font-semibold text-strong">{e.iniciadaEn ? fechaHora.format(e.iniciadaEn) : "—"}</dd>
+              <dd className="text-right font-semibold text-strong">
+                {e.iniciadaEn ? fechaHora.format(e.iniciadaEn) : "—"}
+              </dd>
               <dt className="text-foreground/70">Terminada</dt>
-              <dd className="text-right font-semibold text-strong">{e.terminadaEn ? fechaHora.format(e.terminadaEn) : "—"}</dd>
+              <dd className="text-right font-semibold text-strong">
+                {e.terminadaEn ? fechaHora.format(e.terminadaEn) : "—"}
+              </dd>
               <dt className="text-foreground/70">Tiempo real / estimado</dt>
               <dd className="text-right font-semibold text-strong">
-                <Cronometro minutosBase={e.minutosTrabajados} desde={e.estado === "en_curso" && e.ultimoInicioEn ? e.ultimoInicioEn.toISOString() : null} /> /{" "}
-                {formatearMinutos(estimado)}
+                <Cronometro
+                  minutosBase={e.minutosTrabajados}
+                  desde={
+                    e.estado === "en_curso" && e.ultimoInicioEn
+                      ? e.ultimoInicioEn.toISOString()
+                      : null
+                  }
+                />{" "}
+                / {formatearMinutos(estimado)}
               </dd>
               <dt className="text-foreground/70">Producido</dt>
               <dd className="text-right font-semibold text-strong">
-                {e.producido !== null && e.unidadProducido ? `${n1.format(e.producido)} ${ETIQUETA_UNIDAD[e.unidadProducido]}` : "—"}
+                {e.producido !== null && e.unidadProducido
+                  ? `${n1.format(e.producido)} ${ETIQUETA_UNIDAD[e.unidadProducido]}`
+                  : "—"}
               </dd>
               <dt className="text-foreground/70">Merma</dt>
-              <dd className="text-right font-semibold text-strong">{e.merma !== null ? `${n1.format(e.merma)} kg` : "—"}</dd>
+              <dd className="text-right font-semibold text-strong">
+                {e.merma !== null ? `${n1.format(e.merma)} kg` : "—"}
+              </dd>
             </dl>
 
-            {e.observaciones && <p className="whitespace-pre-line rounded-btn bg-tint p-2 text-xs">{e.observaciones}</p>}
+            {e.observaciones && (
+              <p className="whitespace-pre-line rounded-btn bg-tint p-2 text-xs">
+                {e.observaciones}
+              </p>
+            )}
 
             {e.problema && (
               <div className="flex flex-col gap-2 rounded-btn aviso-error p-3 text-sm">
                 <p className="font-semibold">Problema avisado por el sector</p>
                 <p className="whitespace-pre-line">{e.problemaNota}</p>
-                <form action={resolverProblema}>
-                  <input type="hidden" name="etapaId" value={e.id} />
-                  <button type="submit" className="btn btn-secondary py-1 text-sm">
-                    <CircleCheck size={16} aria-hidden="true" /> Marcar resuelto
-                  </button>
-                </form>
+                {!soloLectura && (
+                  <form action={resolverProblema}>
+                    <input type="hidden" name="etapaId" value={e.id} />
+                    <button
+                      type="submit"
+                      className="btn btn-secondary py-1 text-sm"
+                    >
+                      <CircleCheck size={16} aria-hidden="true" /> Marcar
+                      resuelto
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 
-            {!habilitada && e.estado === "pendiente" && <p className="text-xs text-foreground/70">Espera a que termine la etapa anterior.</p>}
+            {!habilitada && e.estado === "pendiente" && (
+              <p className="text-xs text-foreground/70">
+                Espera a que termine la etapa anterior.
+              </p>
+            )}
 
-            <AccionesEtapa
-              etapaId={e.id}
-              sector={e.sector}
-              acciones={acciones}
-              valoresCierre={{ producido: e.producido, unidad: e.unidadProducido, merma: e.merma }}
-            />
+            {acciones.length > 0 && (
+              <AccionesEtapa
+                etapaId={e.id}
+                sector={e.sector}
+                acciones={acciones}
+                valoresCierre={{
+                  producido: e.producido,
+                  unidad: e.unidadProducido,
+                  merma: e.merma,
+                }}
+              />
+            )}
           </article>
         );
       })}

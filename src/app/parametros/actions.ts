@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { parametrosCosto } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { obtenerDolarBna } from "@/lib/dolar";
 import { parametrosVigentes } from "@/lib/parametros";
 import { parametrosDesdeFormulario } from "@/lib/parametros-form";
@@ -16,7 +16,7 @@ export async function guardarParametros(
   _prev: ParametrosState,
   formData: FormData,
 ): Promise<ParametrosState> {
-  const admin = await requerirAdmin();
+  const admin = await requerirPermiso("parametros");
   const vigente = await parametrosVigentes();
 
   const r = parametrosDesdeFormulario((k) => {
@@ -42,7 +42,7 @@ export async function guardarParametros(
 }
 
 export async function actualizarDolarAhora() {
-  await requerirAdmin();
+  await requerirPermiso("parametros");
   await obtenerDolarBna(true);
   revalidatePath("/parametros");
 }

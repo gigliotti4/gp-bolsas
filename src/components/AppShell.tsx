@@ -1,21 +1,23 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ETIQUETA_ROL, requerirOficina } from "@/lib/auth";
+import { ETIQUETA_ROL, getUsuarioActual, tienePermiso } from "@/lib/auth";
+import type { Permiso } from "@/lib/permisos";
 import { logout } from "@/app/login/actions";
 import { Plus } from "lucide-react";
 import { SelectorTema } from "./SelectorTema";
 
-const NAV = [
+/** Cada entrada pide un permiso (`src/lib/permisos.ts`); Usuarios es solo del admin. */
+const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean }[] = [
   { href: "/", label: "Inicio" },
-  { href: "/presupuestos", label: "Presupuestos" },
-  { href: "/ordenes", label: "Órdenes de trabajo", soloAdmin: true },
-  { href: "/clientes", label: "Clientes" },
-  { href: "/articulos", label: "Artículos (iPN)" },
-  { href: "/vendedores", label: "Vendedores", soloAdmin: true },
-  { href: "/parametros", label: "Parámetros y costos", soloAdmin: true },
+  { href: "/presupuestos", label: "Presupuestos", permiso: "presupuestos.ver" },
+  { href: "/ordenes", label: "Órdenes de trabajo", permiso: "ordenes.ver" },
+  { href: "/clientes", label: "Clientes", permiso: "clientes.ver" },
+  { href: "/articulos", label: "Artículos (iPN)", permiso: "articulos.ver" },
+  { href: "/vendedores", label: "Vendedores", permiso: "vendedores" },
+  { href: "/parametros", label: "Parámetros y costos", permiso: "parametros" },
   { href: "/usuarios", label: "Usuarios", soloAdmin: true },
-  { href: "/produccion", label: "Producción (tablet)", soloAdmin: true },
+  { href: "/produccion", label: "Producción (tablet)", permiso: "produccion.tablet" },
 ];
 
 function claseItem(activo: boolean) {
@@ -27,8 +29,8 @@ function claseItem(activo: boolean) {
 
 /** Menu lateral: el rol sale de la sesion, asi que se transmite en streaming. */
 async function SidebarNav({ active }: { active: string }) {
-  const usuario = await requerirOficina();
-  const items = NAV.filter((i) => !i.soloAdmin || usuario.rol === "admin");
+  const usuario = await getUsuarioActual();
+  const items = NAV.filter((i) => (i.soloAdmin ? usuario.rol === "admin" : !i.permiso || tienePermiso(usuario, i.permiso)));
   return (
     <>
       <nav className="flex flex-1 flex-col gap-1 p-3">
@@ -58,6 +60,28 @@ async function SidebarNav({ active }: { active: string }) {
         </form>
       </div>
     </>
+  );
+}
+
+/**
+ * Boton principal de la cabecera, visible solo con el permiso indicado. Lee la
+ * sesion, asi que va dentro de su propio Suspense (la pagina puede ser estatica).
+ */
+export function AccionConPermiso({ permiso, href, label }: { permiso: Permiso; href: string; label: string }) {
+  return (
+    <Suspense fallback={<span />}>
+      <AccionInterna permiso={permiso} href={href} label={label} />
+    </Suspense>
+  );
+}
+
+async function AccionInterna({ permiso, href, label }: { permiso: Permiso; href: string; label: string }) {
+  const usuario = await getUsuarioActual();
+  if (!tienePermiso(usuario, permiso)) return <span />;
+  return (
+    <Link href={href} className="btn btn-primary">
+      <Plus size={18} aria-hidden="true" /> {label}
+    </Link>
   );
 }
 
@@ -94,11 +118,7 @@ export function AppShell({
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between border-b border-line px-6 py-4">
           <h1 className="text-xl">{title}</h1>
-          {action ?? (
-            <Link href="/presupuestos/nuevo" className="btn btn-primary">
-              <Plus size={18} aria-hidden="true" /> Nuevo presupuesto
-            </Link>
-          )}
+          {action ?? <AccionConPermiso permiso="presupuestos.editar" href="/presupuestos/nuevo" label="Nuevo presupuesto" />}
         </header>
         <main className="flex-1 bg-surface p-6">{children}</main>
       </div>

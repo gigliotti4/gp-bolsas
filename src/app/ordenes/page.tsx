@@ -1,28 +1,24 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { and, desc, eq, ilike, like, or } from "drizzle-orm";
-import { AppShell } from "@/components/AppShell";
+import { AccionConPermiso, AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, ordenesTrabajo } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { resumenAvance } from "@/lib/ot/etapas";
 import { fechaCorta } from "@/lib/ot/formato";
 import { ESTADOS_OT, ETIQUETA_ESTADO_OT, type EstadoOt } from "@/lib/ot/opciones";
 import { etapasDeOrdenes } from "@/lib/produccion";
 import { remitosPorOrden } from "@/lib/comprobantes";
 import { resumenRemitos } from "@/lib/facturacion";
-import { Plus, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 
 export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
   return (
     <AppShell
       active="/ordenes"
       title="Órdenes de trabajo"
-      action={
-        <Link href="/ordenes/nueva" className="btn btn-primary">
-          <Plus size={18} aria-hidden="true" /> Nueva OT
-        </Link>
-      }
+      action={<AccionConPermiso permiso="ordenes.editar" href="/ordenes/nueva" label="Nueva OT" />}
     >
       <Suspense fallback={<p className="text-sm">Cargando órdenes…</p>}>
         <Lista searchParams={searchParams} />
@@ -35,7 +31,7 @@ const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "
 const kg = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["searchParams"] }) {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.ver");
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const estado =

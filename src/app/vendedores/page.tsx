@@ -4,7 +4,7 @@ import { and, asc, count, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { cambiarEstadoVendedor } from "./actions";
 import { ComisionesForm, EditarVendedorForm, NuevoVendedorForm } from "./VendedorForms";
 import { reglasComisionVigentes } from "@/lib/comisiones-datos";
@@ -22,7 +22,7 @@ export default function VendedoresPage() {
 }
 
 async function Contenido() {
-  await requerirAdmin();
+  await requerirPermiso("vendedores");
   const [filas, reglas] = await Promise.all([
     db
       .select({ v: vendedores, clientes: count(clientes.id) })

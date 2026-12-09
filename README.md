@@ -74,6 +74,14 @@ Luego hacer push a `main`: Vercel construye y publica solo.
 | `npx tsx --env-file-if-exists=.env.local scripts/importar-articulos-ipn.ts <archivo> [--aplicar]` | importa artículos y categorías exportados de iPN (ver abajo) |
 | `npx tsx --env-file-if-exists=.env.local scripts/crear-usuarios-vendedores.ts [--aplicar] [--sin-archivo]` | crea un usuario (rol vendedor) por cada vendedor activo sin cuenta, con email provisorio `nombre.apellido@<dominio del admin>`; las contraseñas quedan en `.data/usuarios-vendedores.txt` |
 
+## Usuarios y permisos
+
+Cada usuario tiene un rol (administrador, vendedor, operario) que trae permisos por defecto: el vendedor ve y edita
+presupuestos, clientes y el catalogo; el operario solo usa la tablet de su sector. En **Usuarios**, el administrador
+ajusta los permisos de cada uno (desplegable "Permisos" en la fila): por ejemplo, que un vendedor vea solo sus propios
+presupuestos y los clientes que tiene asignados, que vea las ordenes de trabajo sin editarlas, o que registre facturas
+y remitos. El administrador siempre tiene todos los permisos. Un usuario sin ningun permiso ve la pantalla "Sin acceso".
+
 ## Produccion por sectores (tablets)
 
 Cada OT pasa a produccion con el boton "Pasar a produccion" del detalle: se crean las etapas que correspondan

@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
 import { articulosParaEditor } from "@/lib/articulos";
-import { requerirOficina } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
 import { cargarPresupuesto } from "@/lib/presupuestos";
@@ -23,7 +23,9 @@ export default function NuevoPresupuestoPage({ searchParams }: PageProps<"/presu
 }
 
 async function Contenido({ searchParams }: { searchParams: PageProps<"/presupuestos/nuevo">["searchParams"] }) {
-  await requerirOficina();
+  const usuario = await requerirPermiso("presupuestos.editar");
+  // Sin "clientes.todos" solo cotiza a sus clientes.
+  const clientesVisibles = tienePermiso(usuario, "clientes.todos") ? undefined : eq(clientes.vendedorId, usuario.vendedorId ?? -1);
   const sp = await searchParams;
   const idDuplicar = typeof sp.duplicar === "string" ? Number(sp.duplicar) : NaN;
 
@@ -39,7 +41,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
         condicionIva: clientes.condicionIva,
       })
       .from(clientes)
-      .where(eq(clientes.activo, true))
+      .where(and(eq(clientes.activo, true), clientesVisibles))
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(idDuplicar) ? cargarPresupuesto(idDuplicar) : Promise.resolve(null),
     articulosParaEditor(),

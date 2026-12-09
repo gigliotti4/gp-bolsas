@@ -1,11 +1,11 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { EtiquetaTransportePdf } from "@/lib/pdf/EtiquetaTransportePdf";
 import { cargarLogo } from "@/lib/pdf/logo";
-import { limpiarNombre, rechazarSiNoAdmin, respuestaPdf } from "@/lib/pdf/respuesta";
+import { limpiarNombre, rechazarSiNoPermiso, respuestaPdf } from "@/lib/pdf/respuesta";
 import { cargarOrden } from "@/lib/ordenes";
 
 export async function GET(_req: Request, ctx: RouteContext<"/ordenes/[id]/etiqueta/pdf">) {
-  const rechazo = await rechazarSiNoAdmin();
+  const rechazo = await rechazarSiNoPermiso("ordenes.ver");
   if (rechazo) return rechazo;
 
   const { id } = await ctx.params;

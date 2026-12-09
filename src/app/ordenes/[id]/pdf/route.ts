@@ -1,14 +1,14 @@
 import { renderToBuffer } from "@react-pdf/renderer";
 import { cargarLogo } from "@/lib/pdf/logo";
 import { OrdenTrabajoPdf, type OrdenTrabajoPdfData } from "@/lib/pdf/OrdenTrabajoPdf";
-import { limpiarNombre, rechazarSiNoRol, respuestaPdf } from "@/lib/pdf/respuesta";
+import { limpiarNombre, respuestaPdf, rechazarSiNoPermiso } from "@/lib/pdf/respuesta";
 import { cargarOrden } from "@/lib/ordenes";
 import { imagenConDatos } from "@/lib/imagenes-ot";
 import { formatoPdf } from "@/lib/imagen-ot";
 
 export async function GET(_req: Request, ctx: RouteContext<"/ordenes/[id]/pdf">) {
   // El operario abre la OT desde la tablet; el PDF no tiene precios.
-  const rechazo = await rechazarSiNoRol("admin", "operario");
+  const rechazo = await rechazarSiNoPermiso("ordenes.ver", "produccion.tablet");
   if (rechazo) return rechazo;
 
   const { id } = await ctx.params;

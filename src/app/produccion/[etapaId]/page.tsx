@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { ArrowLeft, FileText, TriangleAlert } from "lucide-react";
 import { AccionesEtapa } from "@/components/produccion/AccionesEtapa";
 import { BotonProblema } from "@/components/produccion/BotonProblema";
-import { requerirRol } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { accionesDisponibles, estaHabilitada, sectorQueBloquea, tiempoEstimadoMin } from "@/lib/ot/etapas";
 import { fichaSector } from "@/lib/ot/ficha-sector";
 import { fechaCorta, formatearMinutos } from "@/lib/ot/formato";
@@ -24,24 +24,24 @@ export default function TareaPage({ params }: PageProps<"/produccion/[etapaId]">
 const n1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 
 async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["params"] }) {
-  const u = await requerirRol("operario", "admin");
+  const u = await requerirPermiso("produccion.tablet");
+  const esAdmin = tienePermiso(u, "ordenes.editar"); // supervisa: fuerza acciones fuera de orden y reabre
   const { etapaId } = await params;
   const n = Number(etapaId);
   if (!Number.isInteger(n)) notFound();
   const t = await cargarTarea(n);
   if (!t) notFound();
   const imagen = await imagenDeOrden(t.orden.o.id);
-  // El operario solo ve las tareas de su sector.
-  if (u.rol === "operario" && t.etapa.sector !== u.sector) notFound();
+  // La tablet de un sector solo ve las tareas de ese sector.
+  if (!esAdmin && t.etapa.sector !== u.sector) notFound();
 
   const { etapa, todas, orden } = t;
   const { o, cliente } = orden;
-  const esAdmin = u.rol === "admin";
   const habilitada = estaHabilitada(etapa, todas);
   const acciones = accionesDisponibles(etapa, { habilitada, esAdmin });
   const bloqueadaPor = habilitada ? null : sectorQueBloquea(etapa, todas);
   const enProduccion = o.estado === "en_produccion";
-  const volver = esAdmin ? `/produccion?sector=${etapa.sector}` : "/produccion";
+  const volver = esAdmin && !u.sector ? `/produccion?sector=${etapa.sector}` : "/produccion";
   const enCurso = etapa.estado === "en_curso";
 
   return (

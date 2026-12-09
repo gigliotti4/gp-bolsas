@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { otDesdePresupuesto, otVacia } from "@/lib/ot/desde-presupuesto";
 import { cargarOrigenPresupuesto } from "@/lib/ordenes";
@@ -21,7 +21,7 @@ export default function NuevaOrdenPage({ searchParams }: PageProps<"/ordenes/nue
 }
 
 async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/nueva">["searchParams"] }) {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.editar");
   const sp = await searchParams;
   const itemId = typeof sp.presupuestoItem === "string" ? Number(sp.presupuestoItem) : NaN;
 

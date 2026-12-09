@@ -2,12 +2,12 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { medidaTexto, pesoAproxPallet } from "@/lib/ot/formato";
 import { CartelPalletPdf, type CartelPalletPdfData } from "@/lib/pdf/CartelPalletPdf";
 import { cargarLogo } from "@/lib/pdf/logo";
-import { limpiarNombre, rechazarSiNoAdmin, respuestaPdf } from "@/lib/pdf/respuesta";
+import { limpiarNombre, respuestaPdf, rechazarSiNoPermiso } from "@/lib/pdf/respuesta";
 import { cargarOrden } from "@/lib/ordenes";
 
 /** Cartel de pallet. Query: cantidad (unidades en el pallet, opcional) y obs. */
 export async function GET(req: Request, ctx: RouteContext<"/ordenes/[id]/cartel">) {
-  const rechazo = await rechazarSiNoAdmin();
+  const rechazo = await rechazarSiNoPermiso("ordenes.ver");
   if (rechazo) return rechazo;
 
   const { id } = await ctx.params;

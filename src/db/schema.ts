@@ -18,6 +18,7 @@ import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO } from "../lib/
 import { ESTADOS_PRESUPUESTO, TIPOS_EVENTO_PRESUPUESTO } from "../lib/presupuesto-estados";
 import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE } from "../lib/facturacion";
 import { CANALES_VENTA } from "../lib/canales";
+import type { Permiso } from "../lib/permisos";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
 export const ROLES = ["admin", "vendedor", "operario"] as const;
@@ -35,6 +36,8 @@ export const usuarios = pgTable(
     sector: text("sector", { enum: SECTORES }),
     /** Solo para rol vendedor: su fila en `vendedores` (la de los clientes asignados). */
     vendedorId: integer("vendedor_id").references(() => vendedores.id),
+    /** Permisos ajustados por el admin (`src/lib/permisos.ts`); null = los del rol. El admin siempre tiene todos. */
+    permisos: jsonb("permisos").$type<Permiso[]>(),
     activo: boolean("activo").notNull().default(true),
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
   },

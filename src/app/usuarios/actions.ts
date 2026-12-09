@@ -9,6 +9,7 @@ import { ROLES, usuarios, vendedores } from "@/db/schema";
 import { requerirAdmin } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { SECTORES } from "@/lib/ot/opciones";
+import { PERMISOS, esPermiso, permisosAGuardar } from "@/lib/permisos";
 
 export type UsuarioState = { error?: string; ok?: string } | undefined;
 
@@ -22,6 +23,7 @@ const esquemaDatos = z
     rol: z.enum(ROLES),
     sector: z.enum(SECTORES).nullable(),
     vendedorId: z.preprocess((v) => (v ? Number(v) : null), z.number().int().positive().nullable()),
+    permisos: z.array(z.enum(PERMISOS)),
   })
   .superRefine((u, ctx) => {
     if (u.rol === "operario" && u.sector === null) {
@@ -38,10 +40,14 @@ function leerDatos(formData: FormData) {
     rol: formData.get("rol"),
     sector: formData.get("sector") || null,
     vendedorId: formData.get("vendedorId") || null,
+    permisos: formData.getAll("permisos").filter(esPermiso),
   });
 }
 
-/** Deja solo lo que corresponde al rol: sector para operario, vendedor para vendedor. */
+/**
+ * Deja solo lo que corresponde al rol: sector para operario, vendedor para vendedor.
+ * Los permisos se guardan solo si difieren de los del rol (el admin siempre tiene todos).
+ */
 function segunRol(d: Datos) {
   return {
     nombre: d.nombre,
@@ -49,6 +55,7 @@ function segunRol(d: Datos) {
     rol: d.rol,
     sector: d.rol === "operario" ? d.sector : null,
     vendedorId: d.rol === "vendedor" ? d.vendedorId : null,
+    permisos: permisosAGuardar(d.rol, d.permisos),
   };
 }
 

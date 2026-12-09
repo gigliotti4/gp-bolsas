@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { desc, eq, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, presupuestos } from "@/db/schema";
-import { requerirOficina } from "@/lib/auth";
+import { getUsuarioActual, inicioDe, tienePermiso } from "@/lib/auth";
+import { tieneOficina } from "@/lib/permisos";
 import { aceptadosSinFacturar } from "@/lib/comprobantes";
 import { dolarEfectivo } from "@/lib/dolar";
 import { parametrosVigentes } from "@/lib/parametros";
@@ -23,7 +25,11 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" });
 
 async function Contenido() {
-  const usuario = await requerirOficina();
+  const usuario = await getUsuarioActual();
+  if (!tieneOficina(usuario.permisos)) redirect(inicioDe(usuario));
+  const vePresupuestos = tienePermiso(usuario, "presupuestos.ver");
+  // Sin "presupuestos.todos" los numeros son solo de los suyos.
+  const propios = tienePermiso(usuario, "presupuestos.todos") ? undefined : eq(presupuestos.vendedorId, usuario.id);
   const inicioMes = new Date();
   inicioMes.setDate(1);
   inicioMes.setHours(0, 0, 0, 0);
@@ -37,8 +43,10 @@ async function Contenido() {
         pendientes: sql<number>`count(*) filter (where ${presupuestos.estado} = 'enviado')`,
         aceptados: sql<number>`count(*) filter (where ${presupuestos.estado} = 'aceptado' and ${presupuestos.creadoEn} >= ${inicioMes})`,
       })
-      .from(presupuestos),
-    db
+      .from(presupuestos)
+      .where(propios),
+    vePresupuestos
+      ? db
       .select({
         id: presupuestos.id,
         numero: presupuestos.numero,
@@ -48,16 +56,22 @@ async function Contenido() {
       })
       .from(presupuestos)
       .innerJoin(clientes, eq(presupuestos.clienteId, clientes.id))
+      .where(propios)
       .orderBy(desc(presupuestos.id))
-      .limit(5),
-    usuario.rol === "admin" ? aceptadosSinFacturar() : Promise.resolve(null),
+      .limit(5)
+      : Promise.resolve([]),
+    tienePermiso(usuario, "facturacion") ? aceptadosSinFacturar() : Promise.resolve(null),
   ]);
   const c = conteo[0];
 
   const stats: { label: string; value: string; href?: string }[] = [
-    { label: "Presupuestos del mes", value: String(Number(c.mes)) },
-    { label: "Enviados, sin respuesta", value: String(Number(c.pendientes)), href: "/presupuestos?estado=enviado" },
-    { label: "Aceptados del mes", value: String(Number(c.aceptados)) },
+    ...(vePresupuestos
+      ? [
+          { label: "Presupuestos del mes", value: String(Number(c.mes)) },
+          { label: "Enviados, sin respuesta", value: String(Number(c.pendientes)), href: "/presupuestos?estado=enviado" },
+          { label: "Aceptados del mes", value: String(Number(c.aceptados)) },
+        ]
+      : []),
     ...(sinFacturar !== null ? [{ label: "Aceptados sin facturar", value: String(sinFacturar), href: "/presupuestos?estado=aceptado" }] : []),
     {
       label: dolar.fuente === "manual" ? "Dólar (manual)" : "Dólar oficial (venta BNA)",

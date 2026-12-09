@@ -1,20 +1,23 @@
 import "server-only";
-import { getUsuarioOpcional, type Rol } from "@/lib/auth";
+import { getUsuarioOpcional, tienePermiso, type UsuarioSesion } from "@/lib/auth";
+import type { Permiso } from "@/lib/permisos";
 
 /**
- * Chequeo de sesion para los route handlers de PDF de las OT: un route handler
+ * Chequeo de sesion para los route handlers (PDF, imagen): un route handler
  * no pasa por la pagina, asi que verifica por su cuenta. Devuelve la respuesta
- * de error, o null si el usuario tiene uno de los roles pedidos.
+ * de error, o el usuario si tiene alguno de los permisos pedidos.
  */
-export async function rechazarSiNoRol(...roles: Rol[]): Promise<Response | null> {
+export async function usuarioConPermiso(...alguno: Permiso[]): Promise<UsuarioSesion | Response> {
   const u = await getUsuarioOpcional();
   if (!u) return new Response("No autorizado", { status: 401 });
-  if (!roles.includes(u.rol)) return new Response("Sin permiso para este documento", { status: 403 });
-  return null;
+  if (!tienePermiso(u, ...alguno)) return new Response("Sin permiso para este documento", { status: 403 });
+  return u;
 }
 
-export function rechazarSiNoAdmin(): Promise<Response | null> {
-  return rechazarSiNoRol("admin");
+/** Igual que `usuarioConPermiso`, para los handlers que no necesitan al usuario: la respuesta de error o null. */
+export async function rechazarSiNoPermiso(...alguno: Permiso[]): Promise<Response | null> {
+  const r = await usuarioConPermiso(...alguno);
+  return r instanceof Response ? r : null;
 }
 
 /** Nombre de archivo sin caracteres raros (el nombre del cliente es dato libre). */

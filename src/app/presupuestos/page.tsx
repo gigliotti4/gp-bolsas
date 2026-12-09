@@ -4,7 +4,7 @@ import { and, desc, eq, ilike, sql } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { ESTADOS_PRESUPUESTO, clientes, presupuestoItems, presupuestos, usuarios } from "@/db/schema";
-import { requerirOficina } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { facturadoPorPresupuesto } from "@/lib/comprobantes";
 import { resumenDesdeFacturado } from "@/lib/facturacion";
 import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
@@ -24,8 +24,10 @@ const fecha = new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "
 const ETIQUETA = ETIQUETA_ESTADO_PRESUPUESTO;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos">["searchParams"] }) {
-  const usuario = await requerirOficina();
-  const esAdmin = usuario.rol === "admin";
+  const usuario = await requerirPermiso("presupuestos.ver");
+  const veFacturacion = tienePermiso(usuario, "facturacion");
+  // Sin "presupuestos.todos" solo ve los que hizo el mismo.
+  const propios = tienePermiso(usuario, "presupuestos.todos") ? undefined : eq(presupuestos.vendedorId, usuario.id);
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const estado = typeof sp.estado === "string" && (ESTADOS_PRESUPUESTO as readonly string[]).includes(sp.estado) ? sp.estado : "";
@@ -51,6 +53,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .leftJoin(presupuestoItems, eq(presupuestoItems.presupuestoId, presupuestos.id))
     .where(
       and(
+        propios,
         q ? ilike(clientes.razonSocial, patron) : undefined,
         estado ? eq(presupuestos.estado, estado as (typeof ESTADOS_PRESUPUESTO)[number]) : undefined,
       ),
@@ -58,7 +61,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .groupBy(presupuestos.id, clientes.razonSocial, usuarios.nombre)
     .orderBy(desc(presupuestos.id))
     .limit(200);
-  const facturado = esAdmin ? await facturadoPorPresupuesto(filas.filter((f) => f.estado === "aceptado").map((f) => f.id)) : new Map<number, number>();
+  const facturado = veFacturacion ? await facturadoPorPresupuesto(filas.filter((f) => f.estado === "aceptado").map((f) => f.id)) : new Map<number, number>();
 
   return (
     <>
@@ -89,7 +92,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
                 <th className="px-4 py-3">Condición</th>
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3 text-right">Total (s/IVA)</th>
-                {esAdmin && <th className="px-4 py-3">Facturación</th>}
+                {veFacturacion && <th className="px-4 py-3">Facturación</th>}
               </tr>
             </thead>
             <tbody>
@@ -107,7 +110,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
                     {f.estado !== "borrador" && <span className="block text-xs text-foreground/70">{fecha.format(f.estadoEn)}</span>}
                   </td>
                   <td className="px-4 py-3 text-right">{peso.format(Number(f.total))}</td>
-                  {esAdmin && (
+                  {veFacturacion && (
                     <td className="px-4 py-3 text-xs">
                       {f.estado === "aceptado" ? resumenDesdeFacturado(Number(f.total), facturado.get(f.id) ?? 0).texto : ""}
                     </td>

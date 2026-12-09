@@ -32,7 +32,8 @@ async function Contenido() {
         <h2 className="mb-3 text-lg">Equipo</h2>
         <p className="mb-3 text-sm">
           Nombre, email, rol y sector o vendedor vinculado se editan en la fila. El vendedor vinculado es el de la lista de
-          Vendedores: la de sus clientes asignados.
+          Vendedores: la de sus clientes asignados. Cada rol trae permisos por defecto; en &quot;Permisos&quot; se ajustan
+          usuario por usuario y se guardan con el mismo botón. El administrador siempre tiene todos.
         </p>
         <div className="overflow-x-auto rounded-btn border border-line">
           <table className="w-full text-left text-sm">

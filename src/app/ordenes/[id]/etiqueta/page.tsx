@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import type { OtTransporte } from "@/lib/ot/input";
 import { cargarOrden } from "@/lib/ordenes";
@@ -20,7 +20,7 @@ export default function EtiquetaPage({ params }: PageProps<"/ordenes/[id]/etique
 }
 
 async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/etiqueta">["params"] }) {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.ver");
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();

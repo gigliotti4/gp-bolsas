@@ -1,13 +1,13 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { getUsuarioOpcional, inicioSegunRol } from "@/lib/auth";
+import { getUsuarioOpcional, inicioDe } from "@/lib/auth";
 import { LoginForm } from "./LoginForm";
 
 /** Si ya hay una sesion valida (verificada en la base), no se muestra el login. */
 async function RedirigirSiHaySesion() {
   const u = await getUsuarioOpcional();
-  if (u) redirect(inicioSegunRol(u.rol));
+  if (u) redirect(inicioDe(u));
   return null;
 }
 

@@ -1,11 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
 import { articulosParaEditor } from "@/lib/articulos";
-import { requerirOficina } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
 import { cargarPresupuesto } from "@/lib/presupuestos";
@@ -23,13 +23,18 @@ export default function EditarPresupuestoPage({ params }: PageProps<"/presupuest
 }
 
 async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/editar">["params"] }) {
-  await requerirOficina();
+  const usuario = await requerirPermiso("presupuestos.editar");
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
   const pres = await cargarPresupuesto(n);
   if (!pres) notFound();
+  if (!tienePermiso(usuario, "presupuestos.todos") && pres.p.vendedorId !== usuario.id) notFound();
+  // Sin "clientes.todos" solo elige entre sus clientes (y el que ya tiene el presupuesto).
+  const clientesVisibles = tienePermiso(usuario, "clientes.todos")
+    ? undefined
+    : or(eq(clientes.vendedorId, usuario.vendedorId ?? -1), eq(clientes.id, pres.p.clienteId));
   // Solo los borradores se editan; los demas se duplican.
   if (pres.p.estado !== "borrador") redirect(`/presupuestos/${n}`);
 
@@ -45,7 +50,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
         condicionIva: clientes.condicionIva,
       })
       .from(clientes)
-      .where(eq(clientes.activo, true))
+      .where(and(eq(clientes.activo, true), clientesVisibles))
       .orderBy(asc(clientes.razonSocial)),
     articulosParaEditor(),
   ]);

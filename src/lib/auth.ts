@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { usuarios, type ROLES } from "@/db/schema";
 import type { Sector } from "./ot/opciones";
+import { inicioSegunPermisos, permisosEfectivos, type Permiso } from "./permisos";
 import {
   COOKIE_SESION,
   DURACION_SESION_S,
@@ -24,6 +25,8 @@ export type UsuarioSesion = {
   sector: Sector | null;
   /** Solo vendedores: su fila en `vendedores` (la de los clientes asignados). */
   vendedorId: number | null;
+  /** Permisos efectivos (los del rol, ajustados por el admin). El admin tiene todos. */
+  permisos: Permiso[];
 };
 
 export const ETIQUETA_ROL: Record<Rol, string> = {
@@ -32,9 +35,13 @@ export const ETIQUETA_ROL: Record<Rol, string> = {
   operario: "Operario",
 };
 
-/** Pantalla de inicio segun el rol: el operario va directo a su tablet. */
-export function inicioSegunRol(rol: Rol): string {
-  return rol === "operario" ? "/produccion" : "/";
+/** Pantalla de inicio segun lo que puede hacer: oficina, tablet o "sin acceso". */
+export function inicioDe(usuario: Pick<UsuarioSesion, "permisos">): string {
+  return inicioSegunPermisos(usuario.permisos);
+}
+
+export function tienePermiso(usuario: Pick<UsuarioSesion, "permisos">, ...alguno: Permiso[]): boolean {
+  return alguno.some((p) => usuario.permisos.includes(p));
 }
 
 export async function crearSesion(userId: number) {
@@ -61,7 +68,15 @@ export const getUsuarioOpcional = cache(async (): Promise<UsuarioSesion | null> 
   const [u] = await db.select().from(usuarios).where(eq(usuarios.id, uid)).limit(1);
   if (!u || !u.activo) return null;
 
-  return { id: u.id, nombre: u.nombre, email: u.email, rol: u.rol, sector: u.sector, vendedorId: u.vendedorId };
+  return {
+    id: u.id,
+    nombre: u.nombre,
+    email: u.email,
+    rol: u.rol,
+    sector: u.sector,
+    vendedorId: u.vendedorId,
+    permisos: permisosEfectivos(u.rol, u.permisos),
+  };
 });
 
 /**
@@ -75,21 +90,18 @@ export const getUsuarioActual = cache(async (): Promise<UsuarioSesion> => {
 });
 
 /**
- * Usuario logueado con uno de los roles indicados; si no, lo manda a su
- * pantalla de inicio (asi un operario nunca ve la oficina ni al reves).
+ * Usuario logueado con al menos uno de los permisos indicados; si no tiene
+ * ninguno, lo manda a su pantalla de inicio (asi un operario nunca ve la oficina).
  */
-export async function requerirRol(...roles: Rol[]): Promise<UsuarioSesion> {
+export async function requerirPermiso(...alguno: Permiso[]): Promise<UsuarioSesion> {
   const u = await getUsuarioActual();
-  if (!roles.includes(u.rol)) redirect(inicioSegunRol(u.rol));
+  if (!tienePermiso(u, ...alguno)) redirect(inicioDe(u));
   return u;
 }
 
-/** Para paginas y acciones que solo puede usar el duenio. */
-export function requerirAdmin(): Promise<UsuarioSesion> {
-  return requerirRol("admin");
-}
-
-/** Presupuestos, clientes e inicio: admin y vendedores. */
-export function requerirOficina(): Promise<UsuarioSesion> {
-  return requerirRol("admin", "vendedor");
+/** Solo el administrador: gestion de usuarios y permisos (no se delega). */
+export async function requerirAdmin(): Promise<UsuarioSesion> {
+  const u = await getUsuarioActual();
+  if (u.rol !== "admin") redirect(inicioDe(u));
+  return u;
 }

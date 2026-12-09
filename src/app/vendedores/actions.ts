@@ -4,7 +4,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { comisionesCanal, vendedores } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { CANALES_VENTA, ETIQUETA_CANAL, porcentajeAFraccion } from "@/lib/comisiones";
 
 export type VendedorState = { error?: string; ok?: string } | undefined;
@@ -23,7 +23,7 @@ async function nombreRepetido(nombre: string, excepto?: number) {
 }
 
 export async function crearVendedor(_prev: VendedorState, formData: FormData): Promise<VendedorState> {
-  await requerirAdmin();
+  await requerirPermiso("vendedores");
   const nombre = String(formData.get("nombre") ?? "").trim();
   if (nombre.length < 2) return { error: "Ingresá el nombre." };
   if (await nombreRepetido(nombre)) return { error: "Ya existe un vendedor con ese nombre." };
@@ -34,7 +34,7 @@ export async function crearVendedor(_prev: VendedorState, formData: FormData): P
 }
 
 export async function guardarVendedor(_prev: VendedorState, formData: FormData): Promise<VendedorState> {
-  await requerirAdmin();
+  await requerirPermiso("vendedores");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return { error: "Vendedor inválido." };
   const nombre = String(formData.get("nombre") ?? "").trim();
@@ -48,7 +48,7 @@ export async function guardarVendedor(_prev: VendedorState, formData: FormData):
 }
 
 export async function cambiarEstadoVendedor(formData: FormData) {
-  await requerirAdmin();
+  await requerirPermiso("vendedores");
   const id = Number(formData.get("id"));
   const activo = formData.get("activo") === "true";
   if (!Number.isInteger(id)) return;
@@ -59,7 +59,7 @@ export async function cambiarEstadoVendedor(formData: FormData) {
 
 /** Guarda los porcentajes de los cuatro canales (campos `<canal>.primera` y `<canal>.siguientes`, en %). */
 export async function guardarComisiones(_prev: VendedorState, formData: FormData): Promise<VendedorState> {
-  await requerirAdmin();
+  await requerirPermiso("vendedores");
   const filas: { canal: (typeof CANALES_VENTA)[number]; primera: number; siguientes: number }[] = [];
   for (const canal of CANALES_VENTA) {
     const primera = porcentajeAFraccion(String(formData.get(`${canal}.primera`) ?? ""));

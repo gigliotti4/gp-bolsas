@@ -10,9 +10,11 @@ import { guardarCliente, type ClienteState } from "./actions";
 type Props = {
   cliente?: Cliente;
   vendedores: { id: number; nombre: string; activo: boolean }[];
+  /** Sin permiso de edicion: se ve la ficha, sin guardar. */
+  soloLectura?: boolean;
 };
 
-export function ClienteForm({ cliente, vendedores }: Props) {
+export function ClienteForm({ cliente, vendedores, soloLectura = false }: Props) {
   const [state, action, pending] = useActionState<ClienteState, FormData>(guardarCliente, undefined);
   const err = state?.errores ?? {};
   // Tras un error se conservan los valores tipeados; si no, los del cliente.
@@ -95,7 +97,7 @@ export function ClienteForm({ cliente, vendedores }: Props) {
     <form action={action} className="flex max-w-4xl flex-col gap-8">
       {cliente && <input type="hidden" name="id" value={cliente.id} />}
       {SECCIONES.map((s) => (
-        <fieldset key={s.titulo} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <fieldset key={s.titulo} disabled={soloLectura} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <legend className="mb-2 text-lg font-semibold text-strong">{s.titulo}</legend>
           {s.campos.map((c) =>
             c.tipo === "bool" ? (
@@ -121,11 +123,13 @@ export function ClienteForm({ cliente, vendedores }: Props) {
       )}
 
       <div className="flex gap-3">
-        <button type="submit" disabled={pending} className="btn btn-primary disabled:opacity-60">
-          {pending ? "Guardando…" : cliente ? "Guardar cambios" : "Crear cliente"}
-        </button>
+        {!soloLectura && (
+          <button type="submit" disabled={pending} className="btn btn-primary disabled:opacity-60">
+            {pending ? "Guardando…" : cliente ? "Guardar cambios" : "Crear cliente"}
+          </button>
+        )}
         <Link href="/clientes" className="btn btn-secondary">
-          Cancelar
+          {soloLectura ? "Volver" : "Cancelar"}
         </Link>
       </div>
     </form>

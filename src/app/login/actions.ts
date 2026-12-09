@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { usuarios } from "@/db/schema";
-import { borrarSesion, crearSesion, inicioSegunRol } from "@/lib/auth";
+import { borrarSesion, crearSesion } from "@/lib/auth";
+import { inicioSegunPermisos, permisosEfectivos } from "@/lib/permisos";
 
 export type LoginState = { error?: string; email?: string } | undefined;
 
@@ -62,7 +63,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
 
   intentos.delete(email);
   await crearSesion(u.id);
-  redirect(inicioSegunRol(u.rol));
+  redirect(inicioSegunPermisos(permisosEfectivos(u.rol, u.permisos)));
 }
 
 export async function logout() {

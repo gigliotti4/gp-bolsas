@@ -64,6 +64,13 @@
       "when": 1796783463965,
       "tag": "0008_comisiones_canal",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796785424552,
+      "tag": "0009_permisos_usuario",
+      "breakpoints": true
     }
   ]
 }

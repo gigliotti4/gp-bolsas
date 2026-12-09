@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoItems, remitos } from "@/db/schema";
-import { requerirAdmin } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
 import { ordenesConRemito } from "@/lib/comprobantes";
 import { parsearRemito } from "@/lib/facturacion";
 import { esViolacionUnica } from "@/lib/db-errores";
@@ -19,7 +19,7 @@ import { ESTADOS_OT, ESTADOS_OT_EDITABLES, type EstadoOt } from "@/lib/ot/opcion
 export type GuardarOrdenState = { error?: string } | undefined;
 
 export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData): Promise<GuardarOrdenState> {
-  const usuario = await requerirAdmin();
+  const usuario = await requerirPermiso("ordenes.editar");
 
   let crudo: unknown;
   try {
@@ -139,7 +139,7 @@ export type ProduccionState = { error?: string } | undefined;
  * (extrusion y, si aplican, impresion y confeccion) y cambia el estado.
  */
 export async function pasarAProduccion(_prev: ProduccionState, formData: FormData): Promise<ProduccionState> {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return { error: "Orden inválida." };
   const [o] = await db.select().from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
@@ -170,7 +170,7 @@ export async function pasarAProduccion(_prev: ProduccionState, formData: FormDat
 
 /** Cancelar / reabrir / volver a pendiente, solo por las transiciones del admin. */
 export async function cambiarEstadoOrden(formData: FormData) {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("id"));
   const estado = String(formData.get("estado"));
   if (!Number.isInteger(id)) return;
@@ -194,7 +194,7 @@ export type TransporteState = { error?: string; ok?: boolean } | undefined;
 
 /** Guarda los datos de la etiqueta de transporte dentro de la OT (datos.transporte). */
 export async function guardarTransporteOrden(_prev: TransporteState, formData: FormData): Promise<TransporteState> {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("ordenId"));
   if (!Number.isInteger(id)) return { error: "Orden inválida." };
   const t = (k: string) => String(formData.get(k) ?? "");
@@ -230,7 +230,7 @@ export type RemitoState = { error?: string; ok?: string } | undefined;
 
 /** Registra un remito ya hecho (en iPN o a mano) contra la OT. Admite entregas parciales. */
 export async function registrarRemito(_prev: RemitoState, formData: FormData): Promise<RemitoState> {
-  const usuario = await requerirAdmin();
+  const usuario = await requerirPermiso("facturacion");
   const ordenId = Number(formData.get("ordenId"));
   if (!Number.isInteger(ordenId)) return { error: "Orden inválida." };
   const crudo: Record<string, string> = {};
@@ -271,7 +271,7 @@ export async function registrarRemito(_prev: RemitoState, formData: FormData): P
 }
 
 export async function eliminarRemito(formData: FormData) {
-  await requerirAdmin();
+  await requerirPermiso("facturacion");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
   const [r] = await db.select({ ordenId: remitos.ordenId }).from(remitos).where(eq(remitos.id, id)).limit(1);
@@ -287,7 +287,7 @@ export type ImagenState = { error?: string; ok?: string } | undefined;
 
 /** Sube o reemplaza la imagen de la OT. Una sola por orden. */
 export async function subirImagenOrden(_prev: ImagenState, formData: FormData): Promise<ImagenState> {
-  const usuario = await requerirAdmin();
+  const usuario = await requerirPermiso("ordenes.editar");
   const ordenId = Number(formData.get("ordenId"));
   if (!Number.isInteger(ordenId)) return { error: "Orden inválida." };
   const archivo = formData.get("archivo");
@@ -316,7 +316,7 @@ export async function subirImagenOrden(_prev: ImagenState, formData: FormData): 
 }
 
 export async function quitarImagenOrden(formData: FormData) {
-  await requerirAdmin();
+  await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
   const [img] = await db.select({ ordenId: otImagenes.ordenId }).from(otImagenes).where(eq(otImagenes.id, id)).limit(1);

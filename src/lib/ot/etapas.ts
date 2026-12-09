@@ -279,15 +279,16 @@ export function transicionesOtAdmin(estado: EstadoOt, tieneEtapas: boolean): Est
 // --- Tablet ------------------------------------------------------------------
 
 /**
- * Sector que muestra la pantalla de produccion: el del operario, o el que
- * elige el admin por `?sector=`. Null si no se puede determinar.
+ * Sector que muestra la pantalla de produccion: el asignado al usuario (la tablet
+ * de un sector) o, si supervisa y no tiene sector fijo, el que elige por `?sector=`.
+ * Null si no se puede determinar.
  */
 export function sectorParaProduccion(
-  usuario: { rol: string; sector: Sector | null },
+  usuario: { sector: Sector | null; supervisa: boolean },
   sectorPedido: string | undefined,
 ): Sector | null {
-  if (usuario.rol === "operario") return usuario.sector;
-  if (usuario.rol === "admin" && sectorPedido && (SECTORES as readonly string[]).includes(sectorPedido)) {
+  if (usuario.sector) return usuario.sector;
+  if (usuario.supervisa && sectorPedido && (SECTORES as readonly string[]).includes(sectorPedido)) {
     return sectorPedido as Sector;
   }
   return null;

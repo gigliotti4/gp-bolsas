@@ -4,20 +4,21 @@ import { Suspense } from "react";
 import { LogOut, ArrowLeft } from "lucide-react";
 import { logout } from "@/app/login/actions";
 import { SelectorTema } from "@/components/SelectorTema";
-import { requerirRol } from "@/lib/auth";
+import { requerirPermiso } from "@/lib/auth";
+import { tieneOficina } from "@/lib/permisos";
 import { ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { AutoRefresh } from "./AutoRefresh";
 
 /** Cabecera de la tablet: sector, usuario y salida. Sin el menu lateral de oficina. */
 async function Cabecera() {
-  const u = await requerirRol("operario", "admin");
+  const u = await requerirPermiso("produccion.tablet");
   return (
     <div className="flex items-center gap-3 text-sm">
       <p className="font-semibold text-strong">
         {u.sector ? ETIQUETA_SECTOR[u.sector] : u.nombre}
       </p>
       <SelectorTema />
-      {u.rol === "admin" && (
+      {tieneOficina(u.permisos) && (
         <Link href="/ordenes" className="btn btn-secondary py-1 text-sm">
           <ArrowLeft size={16} aria-hidden="true" /> Oficina
         </Link>

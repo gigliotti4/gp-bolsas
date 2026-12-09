@@ -1,15 +1,15 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { and, asc, count, eq, ilike, isNull, or } from "drizzle-orm";
-import { AppShell } from "@/components/AppShell";
+import { AccionConPermiso, AppShell } from "@/components/AppShell";
 import { BuscadorClientes } from "@/components/BuscadorClientes";
 import { Resaltar } from "@/components/Resaltar";
 import { db } from "@/db";
 import { clientes, vendedores } from "@/db/schema";
-import { requerirOficina } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { cambiarEstadoCliente } from "./actions";
-import { Ban, Pencil, Plus, RotateCcw } from "lucide-react";
+import { Ban, Eye, Pencil, RotateCcw } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 
 export default function ClientesPage({ searchParams }: PageProps<"/clientes">) {
@@ -17,11 +17,7 @@ export default function ClientesPage({ searchParams }: PageProps<"/clientes">) {
     <AppShell
       active="/clientes"
       title="Clientes"
-      action={
-        <Link href="/clientes/nuevo" className="btn btn-primary">
-          <Plus size={18} aria-hidden="true" /> Nuevo cliente
-        </Link>
-      }
+      action={<AccionConPermiso permiso="clientes.editar" href="/clientes/nuevo" label="Nuevo cliente" />}
     >
       <Suspense fallback={<p className="text-sm">Cargando clientes…</p>}>
         <Lista searchParams={searchParams} />
@@ -31,7 +27,10 @@ export default function ClientesPage({ searchParams }: PageProps<"/clientes">) {
 }
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["searchParams"] }) {
-  await requerirOficina();
+  const usuario = await requerirPermiso("clientes.ver");
+  const puedeEditar = tienePermiso(usuario, "clientes.editar");
+  // Sin "clientes.todos" solo ve los asignados a su vendedor vinculado (ninguno si no esta vinculado).
+  const soloPropios = tienePermiso(usuario, "clientes.todos") ? undefined : eq(clientes.vendedorId, usuario.vendedorId ?? -1);
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const verInactivos = sp.inactivos === "1";
@@ -42,6 +41,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
 
   const patron = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
   const filtro = and(
+    soloPropios,
     verInactivos ? undefined : eq(clientes.activo, true),
     vendedorFiltro === "ninguno"
       ? isNull(clientes.vendedorId)
@@ -139,7 +139,8 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
                   <td className="px-4 py-3">{vendedor ?? "—"}</td>
                   <td className="px-4 py-2">
                     <div className="flex justify-end gap-1">
-                      <BotonIcono href={`/clientes/${c.id}`} icono={Pencil} titulo="Editar cliente" tono="brand" />
+                      <BotonIcono href={`/clientes/${c.id}`} icono={puedeEditar ? Pencil : Eye} titulo={puedeEditar ? "Editar cliente" : "Ver cliente"} tono="brand" />
+                      {puedeEditar && (
                       <form action={cambiarEstadoCliente}>
                         <input type="hidden" name="id" value={c.id} />
                         <input type="hidden" name="activo" value={String(!c.activo)} />
@@ -150,6 +151,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/clientes">["s
                           tono={c.activo ? "peligro" : "brand"}
                         />
                       </form>
+                      )}
                     </div>
                   </td>
                 </tr>

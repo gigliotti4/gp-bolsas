@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { TriangleAlert } from "lucide-react";
-import { requerirRol } from "@/lib/auth";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { sectorParaProduccion } from "@/lib/ot/etapas";
 import { datoClaveSector } from "@/lib/ot/ficha-sector";
 import { fechaCorta, fechaIso } from "@/lib/ot/formato";
@@ -77,12 +77,14 @@ function ElegirSector() {
 }
 
 async function Cola({ searchParams }: { searchParams: PageProps<"/produccion">["searchParams"] }) {
-  const u = await requerirRol("operario", "admin");
+  const u = await requerirPermiso("produccion.tablet");
+  // Quien edita las OT supervisa la produccion: elige sector y fuerza acciones.
+  const supervisa = tienePermiso(u, "ordenes.editar");
   const sp = await searchParams;
-  const sector = sectorParaProduccion(u, typeof sp.sector === "string" ? sp.sector : undefined);
+  const sector = sectorParaProduccion({ sector: u.sector, supervisa }, typeof sp.sector === "string" ? sp.sector : undefined);
 
   if (!sector) {
-    if (u.rol === "admin") return <ElegirSector />;
+    if (supervisa) return <ElegirSector />;
     return (
       <p className="rounded-btn aviso-atencion p-4 text-lg">
         Este usuario no tiene un sector asignado. Pedile al administrador que lo configure en Usuarios.
@@ -100,7 +102,7 @@ async function Cola({ searchParams }: { searchParams: PageProps<"/produccion">["
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl">{ETIQUETA_SECTOR[sector]}</h1>
-        {u.rol === "admin" && (
+        {supervisa && !u.sector && (
           <nav className="flex gap-2">
             {SECTORES.filter((s) => s !== sector).map((s) => (
               <Link key={s} href={`/produccion?sector=${s}`} className="btn btn-secondary py-1 text-sm">
