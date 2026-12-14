@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { and, desc, eq, ilike, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { ESTADOS_PRESUPUESTO, clientes, presupuestoItems, presupuestos, usuarios } from "@/db/schema";
@@ -8,6 +8,7 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { facturadoPorPresupuesto } from "@/lib/comprobantes";
 import { resumenDesdeFacturado } from "@/lib/facturacion";
 import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
+import { BuscadorPresupuestos } from "./BuscadorPresupuestos";
 
 export default function PresupuestosPage({ searchParams }: PageProps<"/presupuestos">) {
   return (
@@ -54,7 +55,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .where(
       and(
         propios,
-        q ? ilike(clientes.razonSocial, patron) : undefined,
+        q ? or(ilike(clientes.razonSocial, patron), ilike(presupuestos.numero, patron)) : undefined,
         estado ? eq(presupuestos.estado, estado as (typeof ESTADOS_PRESUPUESTO)[number]) : undefined,
       ),
     )
@@ -65,16 +66,12 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
 
   return (
     <>
-      <form className="mb-4 flex flex-wrap items-center gap-3" action="/presupuestos">
-        <input type="search" name="q" defaultValue={q} placeholder="Buscar por cliente" className="input max-w-xs" autoComplete="off" aria-label="Buscar presupuestos" />
-        <select name="estado" defaultValue={estado} className="input max-w-[11rem]">
-          <option value="">Todos los estados</option>
-          {ESTADOS_PRESUPUESTO.map((s) => (
-            <option key={s} value={s}>{ETIQUETA[s]}</option>
-          ))}
-        </select>
-        <button type="submit" className="btn btn-secondary">Filtrar</button>
-      </form>
+      <BuscadorPresupuestos
+        key={estado}
+        q={q}
+        estado={estado}
+        estados={ESTADOS_PRESUPUESTO.map((s) => ({ valor: s, etiqueta: ETIQUETA[s] }))}
+      />
 
       {filas.length === 0 ? (
         <p className="rounded-btn border border-line p-6 text-sm">
