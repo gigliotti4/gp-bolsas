@@ -195,6 +195,9 @@ Pendientes (actualizadas el 2026-12-14):
 **Arranque del sistema**
 
 13. **Qué entra antes y en qué orden.** Cuáles de los faltantes 1 a 7 entran antes de arrancar (estados después de producción, material encargado, fecha de ejecución, más de un boceto, tercerizados, stock y racks, puente con Asana); el orden de reemplazo (propuesta: Excel, Asana, NV de iPN); quién prueba con nosotros y cuándo se prueba la tablet en planta.
+**Tiempo de confección**
+
+14. **Cómo se calcula el tiempo de confección.** En 114 de las 738 OT de 2026 no coincide con el sistema. El Excel usa bolsas ÷ unidades por minuto en la mayoría, metros ÷ 15 en 19 (01-004, 01-005) y en unas 74 valores fijos repetidos entre OT distintas (269 min en 02-049, 03-021, 03-047; 227 min en 02-032, 02-033, 05-016). ¿Cuál es la cuenta? ¿Cambia por máquina, confección o largo? ¿Se corrige a mano?
 
 ### Revisión de las OT de 2026 (2026-12-14)
 
