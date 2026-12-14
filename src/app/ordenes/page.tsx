@@ -78,7 +78,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
   return (
     <>
       <form className="mb-4 flex flex-wrap items-center gap-3" action="/ordenes">
-        <input name="q" defaultValue={q} placeholder="Buscar por cliente, número, trabajo o código" className="input max-w-xs" />
+        <input type="search" name="q" defaultValue={q} placeholder="Buscar por cliente, número, trabajo o código" className="input max-w-xs" autoComplete="off" aria-label="Buscar órdenes de trabajo" />
         <select name="estado" defaultValue={estado} className="input max-w-[11rem]">
           <option value="">Todos los estados</option>
           {ESTADOS_OT.map((s) => (

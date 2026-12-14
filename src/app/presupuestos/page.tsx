@@ -66,7 +66,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
   return (
     <>
       <form className="mb-4 flex flex-wrap items-center gap-3" action="/presupuestos">
-        <input name="q" defaultValue={q} placeholder="Buscar por cliente" className="input max-w-xs" />
+        <input type="search" name="q" defaultValue={q} placeholder="Buscar por cliente" className="input max-w-xs" autoComplete="off" aria-label="Buscar presupuestos" />
         <select name="estado" defaultValue={estado} className="input max-w-[11rem]">
           <option value="">Todos los estados</option>
           {ESTADOS_PRESUPUESTO.map((s) => (
