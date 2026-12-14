@@ -13,6 +13,7 @@ import { remitosPorOrden } from "@/lib/comprobantes";
 import { resumenRemitos } from "@/lib/facturacion";
 import { Printer, TriangleAlert } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
+import { BuscadorOrdenes } from "./BuscadorOrdenes";
 
 export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
   return (
@@ -77,26 +78,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
 
   return (
     <>
-      <form className="mb-4 flex flex-wrap items-center gap-3" action="/ordenes">
-        <input type="search" name="q" defaultValue={q} placeholder="Buscar por cliente, número, trabajo o código" className="input max-w-xs" autoComplete="off" aria-label="Buscar órdenes de trabajo" />
-        <select name="estado" defaultValue={estado} className="input max-w-[11rem]">
-          <option value="">Todos los estados</option>
-          {ESTADOS_OT.map((s) => (
-            <option key={s} value={s}>
-              {ETIQUETA_ESTADO_OT[s]}
-            </option>
-          ))}
-        </select>
-        <input type="month" name="mes" defaultValue={mes} className="input max-w-[11rem]" />
-        <button type="submit" className="btn btn-secondary">
-          Filtrar
-        </button>
-        {hayFiltros && (
-          <Link href="/ordenes" className="text-sm font-semibold text-brand hover:underline">
-            Limpiar
-          </Link>
-        )}
-      </form>
+      <BuscadorOrdenes key={`${estado}|${mes}`} q={q} estado={estado} mes={mes} />
 
       {filas.length === 0 ? (
         <p className="rounded-btn border border-line p-6 text-sm">
