@@ -455,7 +455,7 @@ export function EditorPresupuesto({
   const fuenteTxt = { bna: "Banco Nación", dolarapi: "respaldo", manual: "valor manual" }[f.fuente];
 
   return (
-    <form action={action} className="flex max-w-6xl flex-col gap-6">
+    <form action={action} className="flex w-full flex-col gap-6">
       <input type="hidden" name="payload" value={payloadJson} />
       {inicial?.presupuestoId !== undefined && (
         <input type="hidden" name="presupuestoId" value={inicial.presupuestoId} />

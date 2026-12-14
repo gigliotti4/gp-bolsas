@@ -429,7 +429,7 @@ export function EditorOrden({
   const r = f.rendimientos;
 
   return (
-    <form action={action} className="flex max-w-7xl flex-col gap-6 lg:flex-row lg:items-start">
+    <form action={action} className="flex w-full flex-col gap-6 lg:flex-row lg:items-start">
       <input type="hidden" name="payload" value={payloadJson} />
       {ordenId !== undefined && <input type="hidden" name="ordenId" value={ordenId} />}
 
