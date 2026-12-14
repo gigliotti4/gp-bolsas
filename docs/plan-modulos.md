@@ -160,21 +160,41 @@ Respondidas el 2026-12-14 (ítem del presupuesto):
 - Los metros por bobina, por ahora, se anotan ("15x500Mts/60mic").
 - Impresión: hasta 6 colores y 2 caras (presupuesto y OT).
 
-Pendientes:
+- Color "Color": se escribe el nombre del color (campo propio desde el 2026-12-14).
+- Los pedidos testigo no tienen cotización en el Excel; se cotizaron con el sistema (presupuestos 2026-0004 a 2026-0009 en `pruebas`).
 
-1. **Confecciones fuera de la lista.** El Excel también tiene Arranque, Ultrasonido, Perforación, Refilado y los pegamentos (común e inviolable). Hoy se ofrecen como "Otros adicionales": ¿alcanza?
-2. **Color "Color".** ¿Hay que escribir cuál (rojo, azul)? Hoy va en la aclaración.
-3. **Usuarios.** Apellido y email de Walter (extrusión); email de Ariel Longueira (confección); a quién pasan los clientes de Naty Godoy.
-4. **Comisiones.** Porcentaje por canal (propio, gpbolsas, instagram, web), primera compra y siguientes; si se liquidan por mes y sobre lo facturado o lo cobrado.
-5. **Excel de los pedidos testigo.** La planilla del cotizador con los precios de FALCO, VICKY, Ferva, niveladores, EXTENDER y OESTE VAPO, para comparar.
-6. **Cuenta A/B.** ¿RE, NC y ND internos van a la cuenta B y el resto a la A? (deducido del historial de iPN).
-7. **Tablet.** ¿Cada operario entra con su usuario o la tablet es compartida y eligen quién trabaja? (faltante 9).
-8. **Faltantes 1 a 7.** Cuáles entran antes de arrancar (estados después de producción, material encargado, fecha de ejecución, más de un boceto, tercerizados, stock y racks, puente con Asana).
-9. **Arranque.** Orden de reemplazo (Excel, Asana, NV de iPN), quién prueba con nosotros y cuándo se prueba la tablet en planta.
-10. **Confección con varias posturas.** De las 40 OT de 2026 con 2 o 3 posturas, 11 multiplican el tiempo de confección por las posturas (Seller 141, Extender 161, Tecnodyc, Lulu, Sanogas, Central Óptica) y 26 no (por ejemplo 02-060, 03-015, 09-011, 11-042). Hoy el sistema multiplica (falla 3). ¿Cuál es la regla?
-11. **Pista doble.** De 46 OT con pista doble, el Excel divide el tiempo por 2 en unas y no en otras (sobre todo las "abierto al medio": 07-045, 09-045, 12-003). ¿La pista doble siempre divide el tiempo?
-12. **Colores de film y fuelles.** En 2026 hubo film amarillo, rosa, rojo, celeste, azul, verde y pastel (pigmentos como "RosaF1761", "VerdeAma M29") y fuelles de 2, 4, 6, 8, 10, 18 y 20 cm. ¿Se agregan a las listas o se escriben a mano?
-13. **Confecciones y opciones nuevas.** Camiseta (3 OT y 5 con "Camiseta" en troquelado), Fondo Sin Soldar, abierto "Extrusora", máquina 3 y tratado "0 caras". ¿Entran en las listas?
+Pendientes (actualizadas el 2026-12-14):
+
+**Cálculo de la OT**
+
+1. **Tiempo de confección con varias bolsas por vuelta.** De las 40 OT de 2026 con 2 o 3 bolsas por vuelta, en 11 el Excel multiplica el tiempo por esa cantidad (Seller 141, Extender 161, Tecnodyc, Lulu, Sanogas, Central Óptica) y en 26 no (02-060, 03-015, 09-011, 11-042). Hoy el sistema siempre multiplica (falla 3). ¿Cuál es la regla?
+2. **Pista doble.** De 46 OT con pista doble, el Excel divide el tiempo por 2 en unas y no en otras, sobre todo en las abiertas al medio (07-045, 09-045, 12-003). ¿La pista doble siempre divide el tiempo?
+3. **Colores de film.** En 2026 hubo film amarillo, rosa, rojo, celeste, azul, verde y pastel. Hoy se elige "Color" y se escribe el nombre. ¿Alcanza o quieren una lista fija de colores o pigmentos ("RosaF1761")?
+4. **Tratado "0 caras".** ¿Significa sin tratado? Hoy queda sin definir.
+
+**Cotizador**
+
+5. **Condición y margen habituales.** Con margen 15 % y 30 días, lo facturado en iPN da el 94 % de lo cotizado (mediana), casi la diferencia entre "30 días" y "Contado". ¿Cotizan normalmente al contado, o con otro margen? Para dejar ese valor por defecto.
+6. **Arranque.** Es la única terminación del Excel que falta (perforación, pega, solapa, ultrasonido y refilado ya están). ¿Se usa? ¿Cuánto se cobra?
+
+**Clientes**
+
+7. **Códigos que no coinciden.** En 26 OT el COD. INT y el código entre paréntesis difieren ("Gassman (138)" es Sanitarios Gaona; el COD. INT dice 061-Gassmann). ¿Cuál vale?
+8. **Clientes que no están.** 70 OT son de clientes que no están en la base (Ferva con códigos E02-…, Tonietti 009, nuevos 620 a 636). ¿Están en iPN? Pedir el listado actualizado.
+
+**Usuarios y planta**
+
+9. **Usuarios.** Apellido y email de Walter (extrusión); email de Ariel Longueira (confección); a quién pasan los clientes de Naty Godoy.
+10. **Tablet.** ¿Cada operario entra con su usuario o la tablet es compartida y eligen quién trabaja? (faltante 9).
+
+**Administración**
+
+11. **Comisiones.** Porcentaje por canal (propio, gpbolsas, instagram, web), primera compra y siguientes; si se liquidan por mes y sobre lo facturado o lo cobrado.
+12. **Cuenta A/B.** ¿RE, NC y ND internos van a la cuenta B y el resto a la A? (deducido del historial de iPN).
+
+**Arranque del sistema**
+
+13. **Qué entra antes y en qué orden.** Cuáles de los faltantes 1 a 7 entran antes de arrancar (estados después de producción, material encargado, fecha de ejecución, más de un boceto, tercerizados, stock y racks, puente con Asana); el orden de reemplazo (propuesta: Excel, Asana, NV de iPN); quién prueba con nosotros y cuándo se prueba la tablet en planta.
 
 ### Revisión de las OT de 2026 (2026-12-14)
 
