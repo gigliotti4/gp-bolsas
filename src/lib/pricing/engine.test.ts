@@ -217,6 +217,20 @@ describe("reglas del motor", () => {
     expect(conLargo.unidPor1000m).toBe(2);
   });
 
+  it("los extras de confeccion suman su tarifa al adicional", () => {
+    const solo = calcularItem({ ...base, adicional: "Lateral" }, t, SIN_FACTURA);
+    const conExtras = calcularItem(
+      { ...base, adicional: "Lateral", perforacion: "Percha", pega: "Inviolable", ultrasonido: true, solapa: true, refilado: true },
+      t,
+      SIN_FACTURA,
+    );
+    const esperado = t.adicional["Lateral"] + t.adicional["Perforacion"] + t.adicional["P02 (Invio)"] + t.adicional["UltraSonido"] + t.adicional["Refilado"];
+    expect(conExtras.desglose.adicionales).toBeCloseTo(esperado, 6);
+    expect(conExtras.desglose.adicionales).toBeGreaterThan(solo.desglose.adicionales);
+    // El riñón no suma adicional: va por la tarifa de confeccion "Bs Riñon".
+    expect(calcularItem({ ...base, perforacion: "Riñon" }, t, SIN_FACTURA).desglose.adicionales).toBe(0);
+  });
+
   it("la bolsa exige largo", () => {
     expect(() => calcularItem({ ...base, categoria: "bolsa", largo: 0, unidadVenta: "Kg" }, t, SIN_FACTURA)).toThrow(/largo/);
   });

@@ -1,7 +1,7 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
-import { formatearMinutos } from "@/lib/ot/formato";
+import { formatearMinutos, tintasTexto } from "@/lib/ot/formato";
 import { EMPRESA } from "./condiciones";
 
 /** Datos que necesita el PDF de la OT; sin dependencias de la base ni de Next. */
@@ -242,6 +242,7 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
                 <Par k="Colores" v={String(i.colores)} />
                 <Par k="Caras" v={String(i.caras)} />
                 <Par k="Postura" v={o(i.postura)} />
+                {i.colores > 0 && <Par k="Colores" v={tintasTexto(i)} w="100%" />}
                 <Par k="Taco Reg" v={siNo(i.tacoReg)} w="16.6%" />
                 <Par k="Taco GP" v={siNo(i.tacoGp)} w="16.6%" />
                 <Par k="Info adic" v={siNo(i.infoAdic)} w="16.6%" />

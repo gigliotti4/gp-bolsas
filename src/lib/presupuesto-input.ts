@@ -2,6 +2,8 @@ import { z } from "zod";
 import { calcularItem, precioVenta } from "./pricing/engine";
 import {
   CONDICIONES,
+  PEGAS_ITEM,
+  PERFORACIONES_ITEM,
   PricingError,
   TIPOS,
   type Condicion,
@@ -36,6 +38,11 @@ const entradaSchema = z
     extra: z.number().min(0),
     margen: z.number().min(0).max(5),
     rinon: z.boolean().optional(),
+    perforacion: z.enum(PERFORACIONES_ITEM).optional(),
+    pega: z.enum(PEGAS_ITEM).optional(),
+    solapa: z.boolean().optional(),
+    ultrasonido: z.boolean().optional(),
+    refilado: z.boolean().optional(),
     aclaracion: z.string().trim().max(120, "La aclaración admite hasta 120 caracteres.").optional(),
   })
   .superRefine((e, ctx) => {

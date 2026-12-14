@@ -100,7 +100,7 @@ const slots=[
  {k:'--c4',t:'Material',s:'',o:['B/D','A/D','P/P','Rec (Tuti)']},
  {k:'--c5',t:'de Medida',s:'ancho x largo / mic',o:['25x50/60mic','15x500Mts/60mic (bobina)']},
  {k:'--c6',t:'Impresión',s:'colores / caras',o:['Sin Imp','1c/1c','2c/1c','4c/2c','6c/2c (máx. 6 colores, 2 caras)']},
- {k:'--c7',t:'Confección',s:'',o:['Sin Conf','Camiseta','Fondo','Lateral','Troquel','+ Riñón']}
+ {k:'--c7',t:'Confección',s:'',o:['Sin Conf','Camiseta','Fondo','Lateral','Troquel','+ Riñón / Percha / Círculo','+ Pega Común / Inviolable','+ Solapa, Ultrasonido, Refilado']}
 ];
 document.getElementById('chain').innerHTML=slots.map(x=>`<div class="slot" style="--k:var(${x.k})"><b>${x.t}</b><small>${x.s||'&nbsp;'}</small><ul>${x.o.map(o=>`<li>${o}</li>`).join('')}</ul></div>`).join('');
 const ej=[

@@ -122,6 +122,32 @@ describe("otDesdePresupuesto", () => {
     expect(ab.datos.extrusion.bobinaTipo).toBe("Ab 1/Lado");
   });
 
+  it("extras de confeccion del item pasan a la OT (Extender 12-032)", () => {
+    const ot = otDesdePresupuesto(
+      origen({
+        categoria: "bolsa",
+        tipo: "Ab 1 Lado",
+        confeccion: "Ab 1/Lado",
+        adicional: "Lateral",
+        perforacion: "Percha",
+        pega: "Inviolable",
+        ultrasonido: true,
+        refilado: true,
+        solapa: true,
+      }),
+      HOY,
+    );
+    expect(ot.datos.confeccion).toMatchObject({
+      tipo: "Lateral",
+      abierto: "1/Lado",
+      perforacion: "Percha",
+      adhesivo: "Inviolable",
+      ultrasonido: "Si",
+      refilado: "4 Cm",
+    });
+    expect(ot.datos.observaciones).toBe("Con solapa");
+  });
+
   it("adicionales de pegado, ultrasonido y perforacion", () => {
     const ot = otDesdePresupuesto(origen({ confeccion: "Bs Riñon", adicional: "UP-P02", colores: 6 }), HOY);
     expect(ot.datos.confeccion.perforacion).toBe("Riñon");
@@ -148,6 +174,13 @@ describe("ordenSchema", () => {
     const r = ordenSchema.safeParse(ot);
     expect(r.success).toBe(false);
     if (!r.success) expect(r.error.issues[0]?.path).toEqual(["datos", "impresion", "cilindro"]);
+  });
+
+  it("bolsa sin imprimir: sin cilindro, el largo va a confeccion y la OT es valida", () => {
+    const ot = otDesdePresupuesto(origen({ colores: 0, largo: 15, ancho: 10, micrones: 100, confeccion: "Bs Tubo", adicional: "Fondo" }), HOY);
+    expect(ot.datos.impresion.cilindro).toBeNull();
+    expect(ot.datos.confeccion.largo).toBe(15);
+    expect(ordenSchema.safeParse(ot).success).toBe(true);
   });
 
   it("sin confeccion el cilindro puede faltar", () => {

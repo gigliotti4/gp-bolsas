@@ -27,6 +27,14 @@ export type CategoriaItem = "bolsa" | "bobina";
 export const TIPOS = ["Tubo", "Lamina", "Fuelle", "Ab 1 Lado"] as const;
 export type TipoItem = (typeof TIPOS)[number];
 
+/** Perforacion de la bolsa (los mismos valores que la OT). El riñon usa la tarifa de confeccion "Bs Riñon". */
+export const PERFORACIONES_ITEM = ["Riñon", "Percha", "Circulo"] as const;
+export type PerforacionItem = (typeof PERFORACIONES_ITEM)[number];
+
+/** Pega (adhesivo) de la solapa. */
+export const PEGAS_ITEM = ["Comun", "Inviolable"] as const;
+export type PegaItem = (typeof PEGAS_ITEM)[number];
+
 export interface ItemEntrada {
   /** Bolsa o bobina. Opcional solo por los items guardados antes de que existiera. */
   categoria?: CategoriaItem;
@@ -61,10 +69,31 @@ export interface ItemEntrada {
   extra: number;
   /** Rentabilidad por item (0.15 = 15%). */
   margen: number;
-  /** Corte riñón (manija). Va con la confeccion: "Conf Fondo + Riñón"; en el cotizador es la tarifa "Bs Riñon". */
+  /** Corte riñón de los items guardados antes de `perforacion` (2026-12-14). Hoy es perforacion "Riñon". */
   rinon?: boolean;
+  /** Extras de confeccion, que se suman a la confeccion principal: "Conf Lateral + Percha + Pega Inviolable + Solapa". */
+  perforacion?: PerforacionItem;
+  pega?: PegaItem;
+  solapa?: boolean;
+  ultrasonido?: boolean;
+  refilado?: boolean;
   /** Texto libre que se agrega al final de la descripcion armada ("(OCTOGONOS IMPRESION) NARANJA"). No entra en el calculo. */
   aclaracion?: string;
+}
+
+/**
+ * Adicionales del cotizador que suman los extras de confeccion (cada uno con
+ * su tarifa). El riñon no esta: va por la tarifa de confeccion "Bs Riñon". La
+ * solapa no tiene tarifa propia.
+ */
+export function adicionalesExtra(e: Pick<ItemEntrada, "perforacion" | "pega" | "ultrasonido" | "refilado">): string[] {
+  const claves: string[] = [];
+  if (e.perforacion === "Percha" || e.perforacion === "Circulo") claves.push("Perforacion");
+  if (e.pega === "Comun") claves.push("P01 (Comun)");
+  if (e.pega === "Inviolable") claves.push("P02 (Invio)");
+  if (e.ultrasonido) claves.push("UltraSonido");
+  if (e.refilado) claves.push("Refilado");
+  return claves;
 }
 
 /** Categoria del item; los guardados antes de que existiera son bobina si su confeccion era "Bobina". */

@@ -1,4 +1,4 @@
-import { rinonDe, tipoDe } from "@/lib/descripcion-item";
+import { perforacionDe, tipoDe } from "@/lib/descripcion-item";
 import { categoriaDe, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
 import { fechaEntregaDefecto } from "./formato";
 import { datosVacios, type OrdenPayload } from "./input";
@@ -62,8 +62,8 @@ function bobinaTipo(e: ItemEntrada): BobinaTipo {
 /**
  * Precarga una OT con los datos tecnicos de un item de presupuesto. Supuestos:
  * el ancho del presupuesto ya incluye el fuelle (= medida del film); el largo
- * de la bolsa pasa a ser el cilindro con 1 postura (una bobina sin largo no
- * tiene cilindro); los metros salen de la cantidad pedida (por unidad:
+ * de la bolsa pasa a ser el cilindro con 1 postura si se imprime, o el largo
+ * de confeccion si no (una bobina sin largo no tiene ninguno); los metros salen de la cantidad pedida (por unidad:
  * cantidad x largo, o x metros por bobina; por kg: con los kg cada 1000 m del
  * cotizador). El usuario revisa todo en el editor antes de guardar.
  */
@@ -101,7 +101,8 @@ export function otDesdePresupuesto(o: OrigenPresupuesto, hoy: Date): OrdenPayloa
 
   d.impresion.colores = Math.min(e.colores, 6);
   d.impresion.caras = e.caras === 2 ? 2 : 1;
-  d.impresion.cilindro = e.largo > 0 ? e.largo : null;
+  d.impresion.cilindro = e.largo > 0 && e.colores > 0 ? e.largo : null;
+  d.confeccion.largo = e.largo > 0 && e.colores === 0 ? e.largo : null;
   d.impresion.posturas = 1;
   d.impresion.postura = e.colores === 0 ? "Sin Impresión" : null;
 
@@ -114,12 +115,16 @@ export function otDesdePresupuesto(o: OrigenPresupuesto, hoy: Date): OrdenPayloa
 
   if (tipo === "Ab 1 Lado") d.confeccion.abierto = "1/Lado";
   if (e.confeccion === "Ab/Medio") d.confeccion.abierto = "Medio";
-  if (e.confeccion === "Ab 1/L+Ref 4cm" || adic === "Refilado") d.confeccion.refilado = "4 Cm";
-  if (rinonDe(e)) d.confeccion.perforacion = "Riñon";
+  // Extras de confeccion del item; los adicionales combinados son de items viejos.
+  if (e.refilado || e.confeccion === "Ab 1/L+Ref 4cm" || adic === "Refilado") d.confeccion.refilado = "4 Cm";
+  const perforacion = perforacionDe(e);
+  if (perforacion) d.confeccion.perforacion = perforacion;
   else if (/Perf/i.test(adic) || adic.startsWith("UP-")) d.confeccion.perforacion = "Circulo";
-  if (adic === "P01 (Comun)" || adic === "UP-P01") d.confeccion.adhesivo = "Comun";
-  if (adic === "P02 (Invio)" || adic === "UP-P02") d.confeccion.adhesivo = "Inviolable";
-  if (/Ultra/i.test(adic) || adic.startsWith("UP-")) d.confeccion.ultrasonido = "Si";
+  if (e.pega === "Comun" || adic === "P01 (Comun)" || adic === "UP-P01") d.confeccion.adhesivo = "Comun";
+  if (e.pega === "Inviolable" || adic === "P02 (Invio)" || adic === "UP-P02") d.confeccion.adhesivo = "Inviolable";
+  if (e.ultrasonido || /Ultra/i.test(adic) || adic.startsWith("UP-")) d.confeccion.ultrasonido = "Si";
+  // La OT no tiene casillero de solapa: va en observaciones.
+  if (e.solapa) d.observaciones = "Con solapa";
   if (adic === "Troquelado" || adic === "Camiseta") d.confeccion.troquelado = "Si";
 
   d.embalaje.tipo = bobina ? "Bob" : "Bolsa";

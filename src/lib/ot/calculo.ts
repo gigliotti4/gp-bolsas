@@ -32,7 +32,7 @@ export interface OtCalculo {
   factorMedio: 1 | 2;
   /** I45: ancho de la bolsa en cm. */
   ancho: number;
-  /** K45: largo de la bolsa en cm; null si no hay confeccion o cilindro. */
+  /** K45: largo de la bolsa en cm (cilindro / posturas, o el cargado sin cilindro); null si no hay confeccion ni largo. */
   largo: number | null;
   /** L45. */
   bolsasAprox: number;
@@ -72,21 +72,23 @@ export function calcularOt(d: OtDatos): OtCalculo {
   const tiempoExtrusionMin = div(kgTotal, r.kgPorHoraExtrusion) * 60;
 
   const tiempoMontadoMin = i.colores * r.minPorColorMontaje;
-  const tiempoImpresionMin = (e.metros * (i.caras * r.minPorCaraCada1000m)) / 1000;
+  // Sin colores no hay impresion: el Excel da 00:00:00 (OT 12-030 Tidar).
+  const tiempoImpresionMin = i.colores === 0 ? 0 : (e.metros * (i.caras * r.minPorCaraCada1000m)) / 1000;
   const tiempoImpresionTotalMin = tiempoMontadoMin + tiempoImpresionMin;
 
   const posturasEfectivas = i.posturas ?? 1;
   const factorMedio: 1 | 2 = c.abierto === "Medio" ? 2 : 1;
   const ancho = e.medida / factorMedio;
   const hayConfeccion = c.tipo !== "Sin Confeccion";
-  const largo = hayConfeccion && i.cilindro ? i.cilindro / posturasEfectivas : null;
+  const largo = !hayConfeccion ? null : i.cilindro ? i.cilindro / posturasEfectivas : (c.largo ?? null);
 
-  // El Excel (L45 y O57) multiplica ademas por las posturas, pero el largo ya
-  // las contempla (cilindro / posturas): se usa la cuenta fisica, acordada con el dueno.
+  // Bolsas: la cuenta fisica (el largo ya es cilindro / posturas).
   const unidBase = largo ? (e.metros / largo) * 100 : 0;
   const bolsasAprox = unidBase * factorMedio;
   const pistas = c.pista === "Doble" ? 2 : 1;
-  const tiempoConfeccionMin = div(unidBase, r.unidPorMinutoConfeccion) / pistas;
+  // O57: el tiempo de confeccion si se multiplica por las posturas, como en el
+  // Excel (confirmado por la fabrica el 2026-12-14; OT 12-032 Extender: 8:00 h).
+  const tiempoConfeccionMin = (div(unidBase, r.unidPorMinutoConfeccion) * posturasEfectivas) / pistas;
 
   const kgPorBolsa = div(kgTotal, bolsasAprox);
   const kgPorPaqueteInd = kgPorBolsa * r.unidPaqueteInd;

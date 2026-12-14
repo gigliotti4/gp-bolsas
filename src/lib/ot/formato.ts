@@ -20,6 +20,13 @@ export function medidaTexto(d: OtDatos, c: OtCalculo): string {
   return `${num(c.ancho)} x ${num(c.largo)}`;
 }
 
+/** Colores de impresion con su nombre: "1 Azul · 2 Celeste". Sin nombres, "—". */
+export function tintasTexto(i: Pick<OtDatos["impresion"], "colores" | "tintas">): string {
+  const nombres = (i.tintas ?? []).slice(0, i.colores);
+  if (nombres.every((t) => t.trim() === "")) return "—";
+  return nombres.map((t, n) => `${n + 1} ${t.trim() || "?"}`).join(" · ");
+}
+
 /** Cartel Pallet L22: kg del pallet segun la cantidad de unidades que lleva. */
 export function pesoAproxPallet(d: OtDatos, c: OtCalculo, cantidad: number): number {
   if (d.embalaje.tipo === "Bob") return c.kgPorBobina * cantidad;

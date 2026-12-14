@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcularOt } from "./calculo";
-import { formatearMinutos, medidaTexto, pesoAproxPallet } from "./formato";
+import { formatearMinutos, medidaTexto, pesoAproxPallet, tintasTexto } from "./formato";
 import { datosVacios, type OtDatos } from "./input";
 
 /** Caso de referencia armado a mano con las formulas del Excel. */
@@ -49,14 +49,15 @@ describe("calcularOt", () => {
     expect(formatearMinutos(c.tiempoTotalMin)).toBe("10:41 h");
   });
 
-  it("con 2 posturas el largo se parte y las bolsas no se cuentan dos veces", () => {
+  it("con 2 posturas el largo se parte; las bolsas no se cuentan dos veces pero el tiempo de confeccion si", () => {
     const d = datosBase();
     d.impresion.posturas = 2;
     const c = calcularOt(d);
     expect(c.largo).toBe(25);
     // El Excel daria 40000 por multiplicar de nuevo por posturas; se acordo la cuenta fisica.
     expect(c.bolsasAprox).toBe(20_000);
-    expect(c.tiempoConfeccionMin).toBe(400);
+    // O57 multiplica por las posturas (confirmado por la fabrica).
+    expect(c.tiempoConfeccionMin).toBe(800);
   });
 
   it("'Continuo' (posturas null) cuenta como 1", () => {
@@ -154,5 +155,77 @@ describe("formato", () => {
     const c = calcularOt(d);
     expect(medidaTexto(d, c)).toBe("40 x 50");
     expect(pesoAproxPallet(d, c, 3000)).toBeCloseTo(38.64, 6);
+  });
+});
+
+/**
+ * OT reales del Excel (9/12/2026), pedidos testigo. Los valores esperados son
+ * los del PDF de cada OT; los tiempos, en minutos (2:26:40 = 146,67).
+ */
+describe("OT reales del Excel", () => {
+  function ot(cambios: (d: OtDatos) => void) {
+    const d = datosVacios();
+    cambios(d);
+    return calcularOt(d);
+  }
+
+  it("12-033 GlassHielo: tubo 25x50/60, 2 colores, fondo", () => {
+    const c = ot((d) => {
+      Object.assign(d.extrusion, { medida: 25, micronaje: 60, metros: 3100, mtsPorBobina: 1000, material: "B/D" });
+      Object.assign(d.impresion, { cilindro: 50, posturas: 1, colores: 2, caras: 1 });
+      d.confeccion.tipo = "Fondo";
+    });
+    expect(c.kgTotal).toBeCloseTo(85.56, 6);
+    expect(c.kgMaterial).toBeCloseTo(42.78, 6);
+    expect(c.kgPorBobina).toBeCloseTo(27.6, 6);
+    expect(c.tiempoImpresionTotalMin).toBeCloseTo(144, 6); // 2:24:00
+    expect(Math.round(c.bolsasAprox)).toBe(6200);
+    expect(c.tiempoExtrusionMin).toBeCloseTo(146 + 40 / 60, 1); // 2:26:40 (el Excel redondea al segundo)
+    expect(c.tiempoTotalMin).toBeCloseTo(414 + 40 / 60, 1); // 6:54:40
+    expect(c.kgPorPaqueteGde).toBeCloseTo(41.4, 6);
+  });
+
+  it("12-030 Tidar: sin impresion no suma tiempo de impresion", () => {
+    const c = ot((d) => {
+      Object.assign(d.extrusion, { medida: 10, micronaje: 100, metros: 1100, mtsPorBobina: 1100, material: "B/D" });
+      // Como en el Excel: cilindro 0 (no se imprime) y largo 15 en confeccion.
+      Object.assign(d.impresion, { cilindro: null, posturas: 1, colores: 0, caras: 1 });
+      Object.assign(d.confeccion, { tipo: "Fondo", largo: 15 });
+    });
+    expect(c.kgTotal).toBeCloseTo(20.24, 6);
+    expect(c.tiempoImpresionTotalMin).toBe(0);
+    expect(c.largo).toBe(15);
+    expect(Math.round(c.bolsasAprox)).toBe(7333);
+    expect(c.tiempoConfeccionMin).toBeCloseTo(146 + 40 / 60, 6); // 2:26:40
+    expect(c.tiempoTotalMin).toBeCloseTo(181 + 22 / 60, 1); // 3:01:22
+    expect(c.kgPorPaqueteInd).toBeCloseTo(0.276, 6);
+  });
+
+  it("12-032 Extender: P/P abierta 1 lado, 2 posturas, lateral", () => {
+    const c = ot((d) => {
+      Object.assign(d.extrusion, { medida: 25, micronaje: 40, metros: 1500, mtsPorBobina: 1500, material: "P/P", bobinaTipo: "Ab 1/Lado" });
+      Object.assign(d.impresion, { cilindro: 25, posturas: 2, colores: 3, caras: 1 });
+      d.confeccion.tipo = "Lateral";
+    });
+    expect(c.kgTotal).toBeCloseTo(29.4, 6);
+    expect(c.largo).toBe(12.5);
+    expect(c.tiempoImpresionTotalMin).toBeCloseTo(90, 6); // 1:30:00
+    expect(Math.round(c.bolsasAprox)).toBe(12000);
+    expect(c.tiempoExtrusionMin).toBeCloseTo(50.4, 6); // 0:50:24
+    expect(c.tiempoConfeccionMin).toBeCloseTo(480, 6); // 8:00:00: la confeccion se multiplica por las posturas
+    expect(c.tiempoTotalMin).toBeCloseTo(620.4, 6); // 10:20:24
+    expect(c.kgPorPaqueteGde).toBeCloseTo(7.35, 6);
+  });
+});
+
+describe("tintasTexto", () => {
+  it("numera los colores con su nombre y corta en la cantidad de colores", () => {
+    expect(tintasTexto({ colores: 3, tintas: ["Blanco", "Naranja", "Negro", "sobra"] })).toBe("1 Blanco · 2 Naranja · 3 Negro");
+    expect(tintasTexto({ colores: 2, tintas: ["azul", ""] })).toBe("1 azul · 2 ?");
+  });
+
+  it("sin nombres (o en una OT vieja) muestra un guion", () => {
+    expect(tintasTexto({ colores: 2, tintas: [] })).toBe("—");
+    expect(tintasTexto({ colores: 2 })).toBe("—");
   });
 });

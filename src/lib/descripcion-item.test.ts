@@ -5,7 +5,7 @@ import {
   leerDescripcion,
   medidaItem,
   otrosAdicionales,
-  rinonDe,
+  perforacionDe,
   tipoDe,
 } from "./descripcion-item";
 import type { ItemEntrada } from "./pricing/types";
@@ -46,6 +46,24 @@ const bobina: ItemEntrada = {
 describe("armarDescripcion", () => {
   it("bolsa: Bs, tipo, color, material, medida, impresion y confeccion", () => {
     expect(armarDescripcion(base)).toBe("Bs Tubo Cristal B/D de 25x50/60mic - Imp 2c/1c - Conf Fondo");
+  });
+
+  it("Extender (OT 12-032): confeccion con varios extras, en el orden de la OT", () => {
+    const e: ItemEntrada = {
+      ...base,
+      tipo: "Ab 1 Lado",
+      ancho: 25,
+      largo: 12.5,
+      micrones: 40,
+      material: "P/P",
+      colorMaster: "",
+      colores: 3,
+      adicional: "Lateral",
+      perforacion: "Percha",
+      pega: "Inviolable",
+      solapa: true,
+    };
+    expect(armarDescripcion(e)).toBe("Bs Ab 1 Lado P/P de 25x12,5/40mic - Imp 3c/1c - Conf Lateral + Percha + Pega Inviolable + Solapa");
   });
 
   it("confeccion con riñón", () => {
@@ -108,19 +126,20 @@ describe("confeccionCotizador", () => {
 });
 
 describe("datos de items viejos", () => {
-  it("tipoDe y rinonDe", () => {
+  it("tipoDe y perforacionDe (el riñón viejo sale de rinon o de Bs Riñon)", () => {
     expect(tipoDe({ confeccion: "Bs C/Fuelle", adicional: "" })).toBe("Fuelle");
     expect(tipoDe({ confeccion: "Bobina", adicional: "Lamina" })).toBe("Lamina");
     expect(tipoDe({ tipo: "Tubo", confeccion: "Ab 1/Lado", adicional: "" })).toBe("Tubo");
-    expect(rinonDe({ confeccion: "Bs Riñon" })).toBe(true);
-    expect(rinonDe({ rinon: false, confeccion: "Bs Riñon" })).toBe(false);
+    expect(perforacionDe({ confeccion: "Bs Riñon" })).toBe("Riñon");
+    expect(perforacionDe({ rinon: true, confeccion: "Bs Tubo" })).toBe("Riñon");
+    expect(perforacionDe({ rinon: false, confeccion: "Bs Riñon" })).toBeUndefined();
+    expect(perforacionDe({ perforacion: "Percha", confeccion: "Bs Riñon" })).toBe("Percha");
   });
 
   it("otrosAdicionales deja afuera la lista del cliente y los tipos", () => {
-    expect(otrosAdicionales(["Tubo", "Fondo", "Lamina", "Lateral", "UltraSonido", "Troquelado", "Perforacion"])).toEqual([
-      "UltraSonido",
-      "Perforacion",
-    ]);
+    expect(
+      otrosAdicionales(["Tubo", "Fondo", "Lamina", "Lateral", "UltraSonido", "Troquelado", "Perforacion", "Arranque", "UP-P02", "P01 (Comun)", "Thermocontraible"]),
+    ).toEqual(["Arranque", "Thermocontraible"]);
   });
 });
 
@@ -182,12 +201,29 @@ describe("leerDescripcion", () => {
       colores: 1,
       caras: 1,
       adicional: "Fondo",
-      rinon: true,
+      perforacion: "Riñon",
+    });
+  });
+
+  it("Extender (OT 12-032): lateral + percha + pega inviolable + solapa", () => {
+    expect(leerDescripcion("Bs Ab 1/Lado P/P de 25x12,5/40Mic - Imp 3c/1c - Conf Lateral + Percha + Pega Inviolable + Solapa")).toMatchObject({
+      categoria: "bolsa",
+      tipo: "Ab 1 Lado",
+      ancho: 25,
+      largo: 12.5,
+      micrones: 40,
+      material: "P/P",
+      colores: 3,
+      caras: 1,
+      adicional: "Lateral",
+      perforacion: "Percha",
+      pega: "Inviolable",
+      solapa: true,
     });
   });
 
   it("lee lo que arma armarDescripcion", () => {
-    const texto = armarDescripcion({ ...base, colores: 6, caras: 2, rinon: true });
+    const texto = armarDescripcion({ ...base, colores: 6, caras: 2, perforacion: "Percha", pega: "Comun", ultrasonido: true, refilado: true });
     expect(leerDescripcion(texto)).toMatchObject({
       categoria: "bolsa",
       tipo: "Tubo",
@@ -199,7 +235,10 @@ describe("leerDescripcion", () => {
       colores: 6,
       caras: 2,
       adicional: "Fondo",
-      rinon: true,
+      perforacion: "Percha",
+      pega: "Comun",
+      ultrasonido: true,
+      refilado: true,
     });
   });
 

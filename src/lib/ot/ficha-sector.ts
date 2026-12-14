@@ -1,5 +1,5 @@
 import type { OtCalculo } from "./calculo";
-import { formatearMinutos, medidaTexto } from "./formato";
+import { formatearMinutos, medidaTexto, tintasTexto } from "./formato";
 import type { OtDatos } from "./input";
 import type { Sector } from "./opciones";
 
@@ -34,6 +34,7 @@ export function fichaSector(d: OtDatos, c: OtCalculo, sector: Sector): [string, 
         ["Cilindro", d.impresion.cilindro ? `${n2.format(d.impresion.cilindro)} cm` : "—"],
         ["Bolsas por vuelta", d.impresion.posturas === null ? "Continuo" : String(d.impresion.posturas)],
         ["Colores / caras", `${d.impresion.colores} / ${d.impresion.caras}`],
+        ["Colores", tintasTexto(d.impresion)],
         ["Caras iguales", sd(d.impresion.carasIguales)],
         ["Postura", sd(d.impresion.postura)],
         [

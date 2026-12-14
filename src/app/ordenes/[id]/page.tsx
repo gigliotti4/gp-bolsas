@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot/etapas";
-import { fechaCorta, formatearMinutos, medidaTexto } from "@/lib/ot/formato";
+import { fechaCorta, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { etapasDeOrden } from "@/lib/produccion";
@@ -146,6 +146,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             ["Cilindro", d.impresion.cilindro ? `${n2.format(d.impresion.cilindro)} cm` : "—"],
             ["Bolsas por vuelta", d.impresion.posturas === null ? "Continuo" : String(d.impresion.posturas)],
             ["Colores / caras", `${d.impresion.colores} / ${d.impresion.caras}`],
+            ["Colores", tintasTexto(d.impresion)],
             ["Caras iguales", sd(d.impresion.carasIguales)],
             ["Postura", sd(d.impresion.postura)],
             [

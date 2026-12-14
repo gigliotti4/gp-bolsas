@@ -1,10 +1,10 @@
-import { categoriaDe, type CategoriaItem, type ItemEntrada, type TipoItem } from "./pricing/types";
+import { categoriaDe, type CategoriaItem, type ItemEntrada, type PegaItem, type PerforacionItem, type TipoItem } from "./pricing/types";
 
 /**
  * Descripcion de un item de presupuesto armada con sus datos, con el esquema
  * que dio el cliente (2026-12-11):
  *
- *   [Bs | Bob] [Tipo] [Color] [Material] de [ancho x largo / mic] - [Sin Imp | Imp Nc/Mc] - [Sin Conf | Conf X (+ Riñón)]
+ *   [Bs | Bob] [Tipo] [Color] [Material] de [ancho x largo / mic] - [Sin Imp | Imp Nc/Mc] - [Sin Conf | Conf X + extras]
  *   Bs Tubo Cristal B/D de 25x50/60mic - Imp 2c/1c - Conf Fondo + Riñón
  *   Bob Lámina Natural A/D de 30x500Mts/25mic - Sin Imp - Sin Conf
  *
@@ -34,13 +34,19 @@ export const CONFECCIONES_ITEM: readonly { valor: string; etiqueta: string }[] =
 /** Colores del film en el orden del cliente (son los colores de master del cotizador). */
 export const COLORES_ITEM = ["Cristal", "Natural", "Bco", "Negro", "Color"] as const;
 
+export const PERFORACIONES_ETIQUETA: Record<PerforacionItem, string> = { Riñon: "Riñón", Percha: "Percha", Circulo: "Perf. Círculo" };
+export const PEGAS_ETIQUETA: Record<PegaItem, string> = { Comun: "Pega Común", Inviolable: "Pega Inviolable" };
+
 /** Adicionales del cotizador que ya no se ofrecen: el tipo (Tubo, Lamina) ahora es un campo propio. */
 const ADICIONALES_DE_TIPO = new Set(["Tubo", "Lamina"]);
+
+/** Adicionales que ahora son extras de confeccion (o combinaciones de ellos): no van en "Otros". */
+const ADICIONALES_DE_EXTRAS = new Set(["Perforacion", "UltraSonido", "Ultra + Perf", "P01 (Comun)", "P02 (Invio)", "UP-P01", "UP-P02", "Refilado"]);
 
 /** Otros adicionales del cotizador (ultrasonido, perforacion...), fuera de la lista del cliente. */
 export function otrosAdicionales(adicionales: readonly string[]): string[] {
   const deLista = new Set(CONFECCIONES_ITEM.map((c) => c.valor));
-  return adicionales.filter((a) => !deLista.has(a) && !ADICIONALES_DE_TIPO.has(a));
+  return adicionales.filter((a) => !deLista.has(a) && !ADICIONALES_DE_TIPO.has(a) && !ADICIONALES_DE_EXTRAS.has(a));
 }
 
 /** Confeccion del cotizador (la tarifa del Excel) que corresponde a la categoria y el tipo. */
@@ -72,9 +78,11 @@ export function tipoDe(e: Pick<ItemEntrada, "tipo" | "confeccion" | "adicional">
   return undefined;
 }
 
-/** Riñón de un item; en los guardados antes del campo, deducido de la confeccion "Bs Riñon". */
-export function rinonDe(e: Pick<ItemEntrada, "rinon" | "confeccion">): boolean {
-  return e.rinon ?? e.confeccion === "Bs Riñon";
+/** Perforacion del item; en los guardados antes del campo, el riñon sale de `rinon` o de la confeccion "Bs Riñon". */
+export function perforacionDe(e: Pick<ItemEntrada, "perforacion" | "rinon" | "confeccion">): PerforacionItem | undefined {
+  if (e.perforacion) return e.perforacion;
+  if (e.rinon === false) return undefined;
+  return e.rinon || e.confeccion === "Bs Riñon" ? "Riñon" : undefined;
 }
 
 const ETIQUETA_COLOR: Record<string, string> = { Bco: "Blanco" };
@@ -112,9 +120,14 @@ export function armarDescripcion(e: ItemEntrada): string {
   const cabeza = [categoriaDe(e) === "bobina" ? "Bob" : "Bs", tipoTxt, color, e.material].filter(Boolean).join(" ");
 
   const impresion = e.colores > 0 ? `Imp ${e.colores}c/${e.caras}c` : "Sin Imp";
+  const perforacion = perforacionDe(e);
   const partes = [
     e.adicional && !ADICIONALES_DE_TIPO.has(e.adicional) ? etiquetaConfeccion(e.adicional) : null,
-    rinonDe(e) ? "Riñón" : null,
+    perforacion ? PERFORACIONES_ETIQUETA[perforacion] : null,
+    e.pega ? PEGAS_ETIQUETA[e.pega] : null,
+    e.solapa ? "Solapa" : null,
+    e.ultrasonido ? "Ultrasonido" : null,
+    e.refilado ? "Refilado" : null,
   ].filter(Boolean);
   const confeccion = partes.length > 0 ? `Conf ${partes.join(" + ")}` : "Sin Conf";
   const aclaracion = e.aclaracion?.trim() || null;
@@ -126,7 +139,22 @@ export function armarDescripcion(e: ItemEntrada): string {
 export type DatosLeidos = Partial<
   Pick<
     ItemEntrada,
-    "tipo" | "ancho" | "largo" | "metrosBobina" | "fuelle" | "micrones" | "material" | "colorMaster" | "colores" | "caras" | "adicional" | "rinon"
+    | "tipo"
+    | "ancho"
+    | "largo"
+    | "metrosBobina"
+    | "fuelle"
+    | "micrones"
+    | "material"
+    | "colorMaster"
+    | "colores"
+    | "caras"
+    | "adicional"
+    | "perforacion"
+    | "pega"
+    | "solapa"
+    | "ultrasonido"
+    | "refilado"
   >
 > & { categoria: CategoriaItem };
 
@@ -181,7 +209,14 @@ export function leerDescripcion(texto: string): DatosLeidos {
     d.caras = Math.min(Math.max(Number(imp[2]), 1), 2);
   }
 
-  if (/ri(n|ñ)on/.test(t)) d.rinon = true;
+  if (/ri(n|ñ)on/.test(t)) d.perforacion = "Riñon";
+  else if (/percha/.test(t)) d.perforacion = "Percha";
+  else if (/circulo|\bperf\b|perforad/.test(t)) d.perforacion = "Circulo";
+  if (/(pega|adhesivo)\s*invio/.test(t)) d.pega = "Inviolable";
+  else if (/(pega|adhesivo)/.test(t)) d.pega = "Comun";
+  if (/solapa/.test(t)) d.solapa = true;
+  if (/ultra\s*sonido|ultrasonido/.test(t)) d.ultrasonido = true;
+  if (/refilad/.test(t)) d.refilado = true;
 
   if (/camiseta/.test(t)) d.adicional = "Camiseta";
   else if (/troquel/.test(t)) d.adicional = "Troquelado";

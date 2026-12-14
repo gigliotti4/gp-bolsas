@@ -77,6 +77,8 @@ export const otDatosSchema = z
       carasIguales: z.enum(SI_NO).nullable(), // O15
       posturas: z.number().int().min(1).max(4).nullable(), // O17 (null = Continuo)
       colores: z.number().int().min(0).max(6, "Como máximo 6 colores."), // K19
+      /** Nombre de cada color, en orden ("Azul", "Celeste"). Las OT viejas no lo traen. */
+      tintas: z.array(z.string().trim().max(40, "El nombre del color admite hasta 40 caracteres.")).max(6).optional(),
       caras: z.union([z.literal(1), z.literal(2)]), // N19
       postura: z.enum(POSTURAS_IMPRESION).nullable(), // J27
       tacoReg: z.boolean(), // K31
@@ -88,6 +90,8 @@ export const otDatosSchema = z
     }),
     confeccion: z.object({
       tipo: z.enum(CONFECCIONES_OT), // K43
+      /** Largo de la bolsa cuando no hay cilindro (bolsa sin imprimir: OT 12-030 Tidar). Con cilindro manda el cilindro. */
+      largo: z.number().positive("El largo debe ser mayor a 0.").max(1000, "El largo máximo es 1000 cm.").nullable().optional(), // K45
       refilado: z.enum(REFILADOS).nullable(), // I47
       abierto: z.enum(ABIERTOS).nullable(), // K47
       perforacion: z.enum(PERFORACIONES).nullable(), // L47
@@ -112,11 +116,11 @@ export const otDatosSchema = z
     transporte: transporteSchema.optional(),
   })
   .superRefine((d, ctx) => {
-    if (d.confeccion.tipo !== "Sin Confeccion" && d.impresion.cilindro === null) {
+    if (d.confeccion.tipo !== "Sin Confeccion" && d.impresion.cilindro === null && !d.confeccion.largo) {
       ctx.addIssue({
         code: "custom",
         path: ["impresion", "cilindro"],
-        message: "Ingresá el cilindro: de ahí sale el largo de la bolsa.",
+        message: "Ingresá el cilindro o, si la bolsa no se imprime, el largo en Confección.",
       });
     }
   });
@@ -159,6 +163,7 @@ export function datosVacios(): OtDatos {
       carasIguales: null,
       posturas: 1,
       colores: 0,
+      tintas: [],
       caras: 1,
       postura: null,
       tacoReg: false,
@@ -177,6 +182,7 @@ export function datosVacios(): OtDatos {
       ultrasonido: null,
       troquelado: null,
       troquelManual: null,
+      largo: null,
       pista: "Simple",
     },
     embalaje: {

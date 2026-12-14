@@ -1,5 +1,6 @@
 import {
   CONDICIONES,
+  adicionalesExtra,
   categoriaDe,
   PricingError,
   type Condicion,
@@ -100,9 +101,10 @@ export function calcularItem(
   // El Excel solo cobraba pegado cuando la confeccion tenia costo.
   const pegado = confeccion === 0 ? 0 : (bolsas * t.pegadoPor1000u) / 1000;
 
-  const adicionales = item.adicional
-    ? buscar(t.adicional, item.adicional, "Adicional")
-    : 0;
+  // La confeccion principal (adicional) mas los extras: perforacion, pega, ultrasonido, refilado.
+  const adicionales =
+    (item.adicional ? buscar(t.adicional, item.adicional, "Adicional") : 0) +
+    adicionalesExtra(item).reduce((acc, clave) => acc + buscar(t.adicional, clave, "Adicional"), 0);
 
   const desglose = {
     material,

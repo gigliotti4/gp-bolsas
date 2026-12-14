@@ -12,7 +12,11 @@ import {
   CONDICIONES,
   PricingError,
   categoriaDe,
+  PEGAS_ITEM,
+  PERFORACIONES_ITEM,
   type CategoriaItem,
+  type PegaItem,
+  type PerforacionItem,
   type Condicion,
   type ItemEntrada,
   type ResultadoItem,
@@ -26,7 +30,9 @@ import {
   confeccionCotizador,
   leerDescripcion,
   otrosAdicionales,
-  rinonDe,
+  PEGAS_ETIQUETA,
+  PERFORACIONES_ETIQUETA,
+  perforacionDe,
   tipoDe,
 } from "@/lib/descripcion-item";
 import type { ContextoPublico } from "@/lib/parametros";
@@ -66,7 +72,12 @@ type ItemForm = {
   caras: string;
   confeccion: string;
   adicional: string;
-  rinon: boolean;
+  /** Extras de confeccion. "" = no. */
+  perforacion: PerforacionItem | "";
+  pega: PegaItem | "";
+  solapa: boolean;
+  ultrasonido: boolean;
+  refilado: boolean;
   aclaracion: string;
   extra: string;
   margen: string; // en %
@@ -93,7 +104,11 @@ const nuevoItem = (key: number): ItemForm => ({
   caras: "1",
   confeccion: "",
   adicional: "",
-  rinon: false,
+  perforacion: "",
+  pega: "",
+  solapa: false,
+  ultrasonido: false,
+  refilado: false,
   aclaracion: "",
   extra: "0",
   margen: "15",
@@ -128,7 +143,12 @@ function entradaDe(f: ItemForm) {
     caras: Number.isNaN(num(f.caras)) ? 1 : num(f.caras),
     confeccion: f.confeccion,
     adicional: f.adicional,
-    rinon: bobina ? undefined : f.rinon,
+    // El riñon es solo de bolsa; los demas extras valen para las dos (bobina troquelada, etc.).
+    perforacion: f.perforacion === "" || (bobina && f.perforacion === "Riñon") ? undefined : f.perforacion,
+    pega: f.pega === "" ? undefined : f.pega,
+    solapa: f.solapa || undefined,
+    ultrasonido: f.ultrasonido || undefined,
+    refilado: f.refilado || undefined,
     aclaracion: f.aclaracion.trim() || undefined,
     extra: Number.isNaN(num(f.extra)) ? 0 : num(f.extra),
     margen: (Number.isNaN(num(f.margen)) ? 0 : num(f.margen)) / 100,
@@ -244,7 +264,11 @@ function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
     caras: String(e.caras),
     confeccion: e.confeccion,
     adicional: e.adicional,
-    rinon: rinonDe(e),
+    perforacion: perforacionDe(e) ?? "",
+    pega: e.pega ?? "",
+    solapa: e.solapa ?? false,
+    ultrasonido: e.ultrasonido ?? false,
+    refilado: e.refilado ?? false,
     aclaracion: e.aclaracion ?? "",
     extra: aTexto(e.extra),
     margen: pctTexto(e.margen),
@@ -391,7 +415,7 @@ export function EditorPresupuesto({
   /** Cambia categoria, tipo o riñón y vuelve a elegir la tarifa de confeccion que les corresponde. */
   const cambiarTipo = (it: ItemForm, patch: Partial<ItemForm>) => {
     const n = { ...it, ...patch };
-    cambiar(it.key, { ...patch, confeccion: confeccionCotizador(n.categoria, n.tipo || undefined, n.rinon, confecciones) });
+    cambiar(it.key, { ...patch, confeccion: confeccionCotizador(n.categoria, n.tipo || undefined, n.perforacion === "Riñon", confecciones) });
   };
   /** Al elegir un articulo de iPN: su descripcion y codigo, y los datos que se pueden leer de la descripcion. */
   const desdeArticulo = (it: ItemForm, descripcion: string, codigo: string): Partial<ItemForm> => {
@@ -413,13 +437,17 @@ export function EditorPresupuesto({
       ...(d.colores !== undefined && { colores: txt(d.colores) }),
       ...(d.caras !== undefined && { caras: txt(d.caras) }),
       ...(d.adicional !== undefined && { adicional: d.adicional }),
-      rinon: d.rinon ?? false,
+      perforacion: d.perforacion ?? "",
+      pega: d.pega ?? "",
+      solapa: d.solapa ?? false,
+      ultrasonido: d.ultrasonido ?? false,
+      refilado: d.refilado ?? false,
       ...(d.categoria === "bobina" && it.categoria !== "bobina" && { unidadVenta: "Kg" as const }),
     };
     const n = { ...it, ...patch };
     // Una bobina sin largo leido no conserva el largo de antes.
     if (d.categoria === "bobina" && d.largo === undefined) patch.largo = "";
-    return { ...patch, confeccion: confeccionCotizador(n.categoria, n.tipo || undefined, n.rinon, confecciones) };
+    return { ...patch, confeccion: confeccionCotizador(n.categoria, n.tipo || undefined, n.perforacion === "Riñon", confecciones) };
   };
   const quitar = (key: number) => setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.key !== key) : prev));
 
@@ -595,7 +623,7 @@ export function EditorPresupuesto({
                   onChange={(e) => {
                     const categoria = e.target.value as CategoriaItem;
                     // La bobina arranca vendiéndose por kilo; el riñón es solo de bolsa.
-                    cambiarTipo(it, { categoria, ...(categoria === "bobina" ? { unidadVenta: "Kg" as const, rinon: false } : {}) });
+                    cambiarTipo(it, { categoria, ...(categoria === "bobina" ? { unidadVenta: "Kg" as const, ...(it.perforacion === "Riñon" ? { perforacion: "" as const } : {}) } : {}) });
                   }}
                   className="input"
                 >
@@ -704,12 +732,44 @@ export function EditorPresupuesto({
                   )}
                 </select>
               </Campo>
-              {it.categoria === "bolsa" && (
-                <label className="flex items-center gap-2 self-end pb-2 text-sm font-semibold text-strong">
-                  <input type="checkbox" checked={it.rinon} onChange={(e) => cambiarTipo(it, { rinon: e.target.checked })} />
-                  Riñón
-                </label>
-              )}
+              <Campo etiqueta="Perforación">
+                <select
+                  value={it.perforacion}
+                  onChange={(e) => cambiarTipo(it, { perforacion: e.target.value as PerforacionItem | "" })}
+                  className="input"
+                >
+                  <option value="">No</option>
+                  {PERFORACIONES_ITEM.filter((p) => p !== "Riñon" || it.categoria === "bolsa").map((p) => (
+                    <option key={p} value={p}>
+                      {PERFORACIONES_ETIQUETA[p]}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+              <Campo etiqueta="Pega">
+                <select value={it.pega} onChange={(e) => cambiar(it.key, { pega: e.target.value as PegaItem | "" })} className="input">
+                  <option value="">No</option>
+                  {PEGAS_ITEM.map((p) => (
+                    <option key={p} value={p}>
+                      {PEGAS_ETIQUETA[p].replace("Pega ", "")}
+                    </option>
+                  ))}
+                </select>
+              </Campo>
+              <div className="col-span-2 flex flex-wrap items-end gap-x-5 gap-y-2 pb-2 text-sm font-semibold text-strong">
+                {(
+                  [
+                    ["solapa", "Solapa"],
+                    ["ultrasonido", "Ultrasonido"],
+                    ["refilado", "Refilado"],
+                  ] as const
+                ).map(([campo, etiqueta]) => (
+                  <label key={campo} className="flex items-center gap-2">
+                    <input type="checkbox" checked={it[campo]} onChange={(e) => cambiar(it.key, { [campo]: e.target.checked })} />
+                    {etiqueta}
+                  </label>
+                ))}
+              </div>
               <Campo etiqueta="Tarifa de confección">
                 <select value={it.confeccion} onChange={(e) => cambiar(it.key, { confeccion: e.target.value })} className="input">
                   <option value="">Sin tarifa</option>

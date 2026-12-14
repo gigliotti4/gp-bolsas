@@ -68,6 +68,8 @@ type Form = {
     /** "" = Continuo. */
     posturas: string;
     colores: string;
+    /** Nombre de cada color; se guardan los primeros `colores`. */
+    tintas: string[];
     caras: string;
     postura: string;
     tacoReg: boolean;
@@ -86,6 +88,8 @@ type Form = {
     ultrasonido: string;
     troquelado: string;
     troquelManual: string;
+    /** Solo sin cilindro. */
+    largo: string;
     pista: string;
   };
   embalaje: { tipo: string; funda: string; fundaMedida: string; pallet: string; envioTransporte: boolean };
@@ -133,6 +137,7 @@ function aForm(p: OrdenPayload): Form {
       carasIguales: txt(d.impresion.carasIguales),
       posturas: txt(d.impresion.posturas),
       colores: txt(d.impresion.colores),
+      tintas: d.impresion.tintas ?? [],
       caras: txt(d.impresion.caras),
       postura: txt(d.impresion.postura),
       tacoReg: d.impresion.tacoReg,
@@ -151,6 +156,7 @@ function aForm(p: OrdenPayload): Form {
       ultrasonido: txt(d.confeccion.ultrasonido),
       troquelado: txt(d.confeccion.troquelado),
       troquelManual: txt(d.confeccion.troquelManual),
+      largo: txt(d.confeccion.largo),
       pista: d.confeccion.pista,
     },
     embalaje: {
@@ -205,6 +211,10 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         carasIguales: oNull(f.impresion.carasIguales),
         posturas: numONull(f.impresion.posturas),
         colores: numO(f.impresion.colores, 0),
+        tintas: (() => {
+          const t = Array.from({ length: numO(f.impresion.colores, 0) }, (_, n) => (f.impresion.tintas[n] ?? "").trim());
+          return t.every((x) => x === "") ? [] : t;
+        })(),
         caras: numO(f.impresion.caras, 1),
         postura: oNull(f.impresion.postura),
         tacoReg: f.impresion.tacoReg,
@@ -223,6 +233,8 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         ultrasonido: oNull(f.confeccion.ultrasonido),
         troquelado: oNull(f.confeccion.troquelado),
         troquelManual: oNull(f.confeccion.troquelManual),
+        // Con cilindro el largo sale de el; el cargado a mano se descarta.
+        largo: f.impresion.cilindro.trim() === "" ? numONull(f.confeccion.largo) : null,
         pista: f.confeccion.pista,
       },
       embalaje: {
@@ -511,6 +523,21 @@ export function EditorOrden({
           <Campo etiqueta="Caras">
             <Sel valor={i.caras} onChange={(v) => setI("caras", v)} opciones={CARAS} />
           </Campo>
+          {Array.from({ length: Number(i.colores) || 0 }, (_, n) => (
+            <Campo key={n} etiqueta={`Color ${n + 1}`}>
+              <input
+                value={i.tintas[n] ?? ""}
+                onChange={(ev) => {
+                  const tintas = [...i.tintas];
+                  tintas[n] = ev.target.value;
+                  setI("tintas", tintas);
+                }}
+                maxLength={40}
+                placeholder="Ej.: azul"
+                className="input"
+              />
+            </Campo>
+          ))}
           <Campo etiqueta="Caras iguales">
             <Sel valor={i.carasIguales} onChange={(v) => setI("carasIguales", v)} opciones={SI_NO} vacio="Sin definir" />
           </Campo>
@@ -530,6 +557,13 @@ export function EditorOrden({
         <Seccion titulo="Confección">
           <Campo etiqueta="Confección">
             <Sel valor={c.tipo} onChange={(v) => setC("tipo", v)} opciones={CONFECCIONES_OT} />
+          </Campo>
+          <Campo etiqueta={i.cilindro.trim() === "" ? "Largo de la bolsa (cm)" : "Largo (sale del cilindro)"}>
+            {i.cilindro.trim() === "" ? (
+              <Num valor={c.largo} onChange={(v) => setC("largo", v)} />
+            ) : (
+              <input value={calculo ? (calculo.largo === null ? "—" : n2.format(calculo.largo)) : ""} disabled className="input disabled:opacity-60" />
+            )}
           </Campo>
           <Campo etiqueta="Abierto">
             <Sel valor={c.abierto} onChange={(v) => setC("abierto", v)} opciones={ABIERTOS} vacio="No" />
