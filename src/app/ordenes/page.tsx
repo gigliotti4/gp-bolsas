@@ -11,7 +11,8 @@ import { ESTADOS_OT, ETIQUETA_ESTADO_OT, type EstadoOt } from "@/lib/ot/opciones
 import { etapasDeOrdenes } from "@/lib/produccion";
 import { remitosPorOrden } from "@/lib/comprobantes";
 import { resumenRemitos } from "@/lib/facturacion";
-import { TriangleAlert } from "lucide-react";
+import { Printer, TriangleAlert } from "lucide-react";
+import { BotonIcono } from "@/components/BotonIcono";
 
 export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
   return (
@@ -116,6 +117,9 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3">Producción</th>
                 <th className="px-4 py-3">Entregado</th>
+                <th className="px-4 py-3">
+                  <span className="sr-only">Acciones</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -143,6 +147,9 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
                     {etapas.length > 0 ? resumenAvance(etapas) : "—"}
                   </td>
                   <td className="px-4 py-3 text-xs">{resumenRemitos(remitosPor.get(f.id) ?? [])}</td>
+                  <td className="px-2 py-1 text-right">
+                    <BotonIcono href={`/ordenes/${f.id}/pdf`} target="_blank" icono={Printer} titulo={`Imprimir OT ${f.numero} (PDF)`} tono="brand" />
+                  </td>
                 </tr>
                 );
               })}

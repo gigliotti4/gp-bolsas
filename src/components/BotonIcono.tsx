@@ -35,6 +35,15 @@ export function BotonIcono(props: ComoEnlace | ComoBoton) {
   const contenido = <Icono size={18} aria-hidden="true" />;
   if (props.href !== undefined) {
     const { href, target, rel } = props;
+    // En pestaña nueva va un <a> comun: Link prefetchea el destino, y si es un
+    // route handler (un PDF) lo generaria por cada fila visible.
+    if (target === "_blank") {
+      return (
+        <a href={href} target={target} rel={rel ?? "noopener"} title={titulo} aria-label={titulo} className={clase}>
+          {contenido}
+        </a>
+      );
+    }
     return (
       <Link href={href} target={target} rel={rel} title={titulo} aria-label={titulo} className={clase}>
         {contenido}
