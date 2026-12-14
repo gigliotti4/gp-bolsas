@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { medidaLegible, unidadCorta } from "@/lib/descripcion-item";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -156,7 +157,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
           <tbody>
             {items.map((it) => {
               const e = it.entrada;
-              const por = e.unidadVenta === "Unid" ? "u." : "kg";
+              const por = unidadCorta(e);
               return (
                 <tr key={it.id} className="border-t border-line align-top">
                   <td className="px-4 py-3">{it.orden}</td>
@@ -179,7 +180,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
                     })()}
                   </td>
                   <td className="px-4 py-3">
-                    {e.ancho} × {e.largo} cm{e.fuelle ? ` (fuelle ${e.fuelle})` : ""}, {e.micrones} mic
+                    {medidaLegible(e)}, {e.micrones} mic
                   </td>
                   <td className="px-4 py-3">
                     {e.material}

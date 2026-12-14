@@ -150,8 +150,30 @@ Surgieron de comparar con Asana. No bloquean las pruebas, pero hay que decidir s
    | Ariel Longueira, Stéfano Venturini | Confección | **Crear** | Operario, sector confección |
 4. **Cómo se reemplaza cada herramienta.** Propuesta: primero el Excel (cotizador y OT), después Asana para producción, por último iPN para la NV. La factura electrónica queda en iPN hasta la etapa 2.
 
+## Preguntas para el cliente
+
+Respondidas el 2026-12-14 (ítem del presupuesto):
+
+- La medida se escribe ancho × largo / micrones ("25x50/60mic").
+- El riñón va con la confección: "Conf Fondo + Riñón".
+- La bobina se vende por kilo o por unidad (la unidad es la bobina, según sus metros).
+- Los metros por bobina, por ahora, se anotan ("15x500Mts/60mic").
+- Impresión: hasta 6 colores y 2 caras (presupuesto y OT).
+
+Pendientes:
+
+1. **Confecciones fuera de la lista.** El Excel también tiene Arranque, Ultrasonido, Perforación, Refilado y los pegamentos (común e inviolable). Hoy se ofrecen como "Otros adicionales": ¿alcanza?
+2. **Color "Color".** ¿Hay que escribir cuál (rojo, azul)? Hoy va en la aclaración.
+3. **Usuarios.** Apellido y email de Walter (extrusión); email de Ariel Longueira (confección); a quién pasan los clientes de Naty Godoy.
+4. **Comisiones.** Porcentaje por canal (propio, gpbolsas, instagram, web), primera compra y siguientes; si se liquidan por mes y sobre lo facturado o lo cobrado.
+5. **Excel de los pedidos testigo.** La planilla del cotizador con los precios de FALCO, VICKY, Ferva, niveladores, EXTENDER y OESTE VAPO, para comparar.
+6. **Cuenta A/B.** ¿RE, NC y ND internos van a la cuenta B y el resto a la A? (deducido del historial de iPN).
+7. **Tablet.** ¿Cada operario entra con su usuario o la tablet es compartida y eligen quién trabaja? (faltante 9).
+8. **Faltantes 1 a 7.** Cuáles entran antes de arrancar (estados después de producción, material encargado, fecha de ejecución, más de un boceto, tercerizados, stock y racks, puente con Asana).
+9. **Arranque.** Orden de reemplazo (Excel, Asana, NV de iPN), quién prueba con nosotros y cuándo se prueba la tablet en planta.
+
 ## Registro de fallas
 
 | # | Fecha | Módulo | Pedido / paso | Qué pasó | Qué se esperaba | Estado |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 1 | 2026-12-11 | 5 · Presupuestos | Cargar un ítem | El ítem no distingue bolsa de bobina y el largo es obligatorio siempre | Elegir primero la categoría (bolsa o bobina); cada una pide sus campos y la bobina no obliga a poner el largo | Resuelto en `pruebas` (2026-12-14): categoría, tipo, color, riñón, metros por bobina y descripción armada (`src/lib/descripcion-item.ts`) |

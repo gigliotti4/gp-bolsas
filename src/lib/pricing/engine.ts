@@ -1,5 +1,6 @@
 import {
   CONDICIONES,
+  categoriaDe,
   PricingError,
   type Condicion,
   type ItemEntrada,
@@ -51,15 +52,25 @@ export function calcularItem(
   t: Tarifas,
   opciones: OpcionesCalculo,
 ): ResultadoItem {
+  // La bolsa lleva largo. La bobina puede no tenerlo (tubo, lamina) y se vende
+  // por kilo o por unidad; por unidad, la unidad es la bobina (sus metros).
+  const bobina = categoriaDe(item) === "bobina";
   positivo(item.ancho, "El ancho");
-  positivo(item.largo, "El largo");
+  if (!bobina || item.largo !== 0) positivo(item.largo, "El largo");
   positivo(item.micrones, "Los micrones");
+  if (item.metrosBobina !== undefined && item.metrosBobina < 0) throw new PricingError("Los metros por bobina no pueden ser negativos.");
   if (item.margen < 0) throw new PricingError("El margen no puede ser negativo.");
 
-  // Kg y unidades por cada 1000 m de film.
+  // Kg y unidades por cada 1000 m de film. La confeccion se cobra por bolsa;
+  // la unidad de venta es la bolsa o, en una bobina con sus metros, la bobina.
   const coef = buscar(t.coefMaterial, item.material, "Coeficiente del material");
   const kg = item.ancho * item.micrones * coef;
-  const unid = 100000 / item.largo;
+  const bolsas = item.largo > 0 ? 100000 / item.largo : 0;
+  const bobinas = bobina && item.metrosBobina ? 1000 / item.metrosBobina : 0;
+  const unid = bobinas > 0 ? bobinas : bolsas;
+  if (item.unidadVenta === "Unid" && unid === 0) {
+    throw new PricingError("Para vender la bobina por unidad cargá los metros por bobina.");
+  }
 
   // Material. Sin factura se suma el IVA de compra al costo.
   const precioKg = buscar(t.precioMaterialKg, item.material, "Material");
@@ -83,11 +94,11 @@ export function calcularItem(
   const master = precioMaster === 0 ? 0 : kg * item.masterPct * precioMaster;
 
   const confeccion = item.confeccion
-    ? (buscar(t.confeccionPor1000u, item.confeccion, "Confeccion") * unid) / 1000
+    ? (buscar(t.confeccionPor1000u, item.confeccion, "Confeccion") * bolsas) / 1000
     : 0;
 
   // El Excel solo cobraba pegado cuando la confeccion tenia costo.
-  const pegado = confeccion === 0 ? 0 : (unid * t.pegadoPor1000u) / 1000;
+  const pegado = confeccion === 0 ? 0 : (bolsas * t.pegadoPor1000u) / 1000;
 
   const adicionales = item.adicional
     ? buscar(t.adicional, item.adicional, "Adicional")
@@ -110,7 +121,7 @@ export function calcularItem(
   const total = costoConMargen * (1 + t.costoFijo);
 
   // Por unidad: total / unidades. Por kg: costo con margen (sin costo fijo) / kg.
-  const costoUnidad = total / unid;
+  const costoUnidad = unid === 0 ? 0 : total / unid;
   const costoKg = costoConMargen / kg;
 
   return {

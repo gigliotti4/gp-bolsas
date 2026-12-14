@@ -20,12 +20,25 @@ export type Condicion = (typeof CONDICIONES)[number];
 /** Se vende por unidad (bolsa) o por kilo de film. */
 export type UnidadVenta = "Unid" | "Kg";
 
+/** Lo primero que se elige en el item. Los presupuestos viejos no la traen: ver `categoriaDe`. */
+export type CategoriaItem = "bolsa" | "bobina";
+
+/** Tipo de bolsa o bobina, de la lista del cliente. Arma la descripcion; la tarifa de confeccion sale de aca. */
+export const TIPOS = ["Tubo", "Lamina", "Fuelle", "Ab 1 Lado"] as const;
+export type TipoItem = (typeof TIPOS)[number];
+
 export interface ItemEntrada {
+  /** Bolsa o bobina. Opcional solo por los items guardados antes de que existiera. */
+  categoria?: CategoriaItem;
+  /** Tubo, Lamina, Fuelle o Ab 1 Lado. Opcional por los items viejos (ver `tipoDe` en descripcion-item). */
+  tipo?: TipoItem;
   unidadVenta: UnidadVenta;
   /** Ancho en cm. Ya incluye el fuelle (confirmado por el cliente). */
   ancho: number;
-  /** Largo en cm. */
+  /** Largo en cm. En una bobina es opcional (0 = sin largo). */
   largo: number;
+  /** Metros de film por bobina. Se anotan; si la bobina se vende por unidad, la unidad es la bobina. */
+  metrosBobina?: number;
   /** Fuelle en cm. Es informativo: NO entra en el calculo de kg. */
   fuelle?: number;
   /** Espesor en micrones. */
@@ -48,6 +61,15 @@ export interface ItemEntrada {
   extra: number;
   /** Rentabilidad por item (0.15 = 15%). */
   margen: number;
+  /** Corte riñón (manija). Va con la confeccion: "Conf Fondo + Riñón"; en el cotizador es la tarifa "Bs Riñon". */
+  rinon?: boolean;
+  /** Texto libre que se agrega al final de la descripcion armada ("(OCTOGONOS IMPRESION) NARANJA"). No entra en el calculo. */
+  aclaracion?: string;
+}
+
+/** Categoria del item; los guardados antes de que existiera son bobina si su confeccion era "Bobina". */
+export function categoriaDe(e: Pick<ItemEntrada, "categoria" | "confeccion">): CategoriaItem {
+  return e.categoria ?? (e.confeccion === "Bobina" ? "bobina" : "bolsa");
 }
 
 /** Tarifas ya convertidas a pesos. Las arma tarifas.ts a partir de dolares. */
@@ -96,6 +118,7 @@ export interface Desglose {
 
 export interface ResultadoItem {
   kgPor1000m: number;
+  /** Unidades de venta: bolsas o, en una bobina con metros, bobinas. 0 si no hay (bobina por kg sin largo ni metros). */
   unidPor1000m: number;
   desglose: Desglose;
   /** Suma del desglose (AE:AK del Excel). */

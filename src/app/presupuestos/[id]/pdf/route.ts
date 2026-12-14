@@ -1,4 +1,6 @@
 import { usuarioConPermiso } from "@/lib/pdf/respuesta";
+import { medidaLegible } from "@/lib/descripcion-item";
+import { categoriaDe } from "@/lib/pricing/types";
 import { tienePermiso } from "@/lib/auth";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -46,7 +48,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/presupuestos/[id]/p
         orden: it.orden,
         descripcion: it.descripcion,
         codigoInterno: it.codigoInterno,
-        medida: `${e.ancho} x ${e.largo} cm${e.fuelle ? ` (fuelle ${e.fuelle})` : ""}`,
+        medida: medidaLegible(e),
         micrones: e.micrones,
         material: e.material,
         colorMaster: e.colorMaster,
@@ -57,6 +59,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/presupuestos/[id]/p
         tipo: [e.confeccion, e.adicional].filter(Boolean).join(" / "),
         cantidad: it.cantidad,
         unidadVenta: e.unidadVenta,
+        bobina: categoriaDe(e) === "bobina",
         precio: it.precio,
       };
     }),

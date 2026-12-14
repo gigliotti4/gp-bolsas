@@ -197,6 +197,30 @@ describe("reglas del motor", () => {
     expect(() => calcularItem({ ...base, ancho: -1 }, t, SIN_FACTURA)).toThrow(PricingError);
   });
 
+  it("bobina sin largo: se vende por kilo, no tiene unidades ni confeccion por bolsa", () => {
+    const bob = { ...base, categoria: "bobina" as const, largo: 0, unidadVenta: "Kg" as const, confeccion: "Bobina" };
+    const r = calcularItem(bob, t, SIN_FACTURA);
+    expect(r.unidPor1000m).toBe(0);
+    expect(r.desglose.confeccion).toBe(0);
+    expect(r.precioUnidad["Costo"]).toBe(0);
+    expect(r.kgPor1000m).toBe(calcularItem(base, t, SIN_FACTURA).kgPor1000m);
+    expect(() => calcularItem({ ...bob, unidadVenta: "Unid" }, t, SIN_FACTURA)).toThrow(/metros por bobina/);
+  });
+
+  it("bobina por unidad: la unidad es la bobina, segun sus metros", () => {
+    const bob = { ...base, categoria: "bobina" as const, largo: 0, metrosBobina: 500 };
+    const r = calcularItem(bob, t, SIN_FACTURA);
+    expect(r.unidPor1000m).toBe(2);
+    expect(r.precioUnidad["Costo"]).toBeCloseTo(r.total / 2, 6);
+    // Con largo (bolsas en bobina), la confeccion se sigue cobrando por bolsa.
+    const conLargo = calcularItem({ ...bob, largo: 40, confeccion: "Bs Tubo" }, t, SIN_FACTURA);
+    expect(conLargo.unidPor1000m).toBe(2);
+  });
+
+  it("la bolsa exige largo", () => {
+    expect(() => calcularItem({ ...base, categoria: "bolsa", largo: 0, unidadVenta: "Kg" }, t, SIN_FACTURA)).toThrow(/largo/);
+  });
+
   it("falla si falta la tarifa en lugar de devolver 0", () => {
     expect(() => calcularItem({ ...base, material: "XX" }, t, SIN_FACTURA)).toThrow(/XX/);
     expect(() => calcularItem({ ...base, confeccion: "Inexistente" }, t, SIN_FACTURA)).toThrow(

@@ -9,6 +9,7 @@ const itemFarmacia = {
   codigoInterno: "FAR-001",
   cantidad: 10000,
   entrada: {
+    categoria: "bolsa" as const,
     unidadVenta: "Unid" as const,
     ancho: 15,
     largo: 25,
@@ -72,6 +73,43 @@ describe("presupuestoSchema", () => {
     const sinAncho = { ...itemFarmacia, entrada: { ...itemFarmacia.entrada, ancho: 0 } };
     expect(presupuestoSchema.safeParse({ ...base, items: [sinAncho] }).success).toBe(false);
     expect(presupuestoSchema.safeParse({ ...base, condicion: "gratis" }).success).toBe(false);
+  });
+});
+
+describe("bolsa y bobina", () => {
+  const conEntrada = (cambios: object) => ({ ...base, items: [{ ...itemFarmacia, entrada: { ...itemFarmacia.entrada, ...cambios } }] });
+  const mensajes = (cambios: object) => {
+    const r = presupuestoSchema.safeParse(conEntrada(cambios));
+    return r.success ? [] : r.error.issues.map((i) => i.message);
+  };
+
+  it("sin categoria es bolsa (items viejos)", () => {
+    const vieja: Record<string, unknown> = { ...itemFarmacia.entrada };
+    delete vieja.categoria;
+    const r = presupuestoSchema.safeParse({ ...base, items: [{ ...itemFarmacia, entrada: vieja }] });
+    expect(r.success && r.data.items[0].entrada.categoria).toBe("bolsa");
+  });
+
+  it("la bolsa exige largo", () => {
+    expect(mensajes({ categoria: "bolsa", largo: 0 })).toContain("Ingresá el largo.");
+  });
+
+  it("la bobina no exige largo; por unidad pide los metros", () => {
+    expect(mensajes({ categoria: "bobina", tipo: "Lamina", largo: 0, unidadVenta: "Kg", confeccion: "Bobina", adicional: "" })).toEqual([]);
+    expect(mensajes({ categoria: "bobina", largo: 0, unidadVenta: "Unid" })).toContain(
+      "Para vender la bobina por unidad cargá los metros por bobina.",
+    );
+    expect(mensajes({ categoria: "bobina", largo: 0, unidadVenta: "Unid", metrosBobina: 500 })).toEqual([]);
+  });
+
+  it("calcula una bobina por kilo y por bobina", () => {
+    const kg = calcularPresupuesto(presupuestoSchema.parse(conEntrada({ categoria: "bobina", largo: 0, unidadVenta: "Kg", confeccion: "Bobina" })), tarifas);
+    expect(kg.ok && kg.items[0].precio).toBeGreaterThan(0);
+    const porBobina = calcularPresupuesto(
+      presupuestoSchema.parse(conEntrada({ categoria: "bobina", largo: 0, unidadVenta: "Unid", metrosBobina: 1000, confeccion: "Bobina" })),
+      tarifas,
+    );
+    expect(porBobina.ok && porBobina.items[0].resultado.unidPor1000m).toBe(1);
   });
 });
 

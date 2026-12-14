@@ -37,6 +37,8 @@ export type PresupuestoPdfData = {
     tipo: string;
     cantidad: number | null;
     unidadVenta: "Unid" | "Kg";
+    /** Por unidad, una bobina se vende por bobina. */
+    bobina?: boolean;
     precio: number;
   }[];
   total: number;
@@ -157,7 +159,7 @@ export function PresupuestoPdf({ d }: { d: PresupuestoPdfData }) {
             <Text style={[s.th, { width: COL.ars, textAlign: "right" }]}>$ x unid</Text>
           </View>
           {d.items.map((it) => {
-            const por = it.unidadVenta === "Unid" ? "unid" : "kg";
+            const por = it.unidadVenta === "Kg" ? "kg" : it.bobina ? "bob." : "unid";
             return (
               <View key={it.orden} style={s.fila} wrap={false}>
                 <Text style={[s.td, { width: COL.n }]}>{it.orden}</Text>

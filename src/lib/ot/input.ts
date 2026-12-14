@@ -76,7 +76,7 @@ export const otDatosSchema = z
       cilindro: z.number().positive("El cilindro debe ser mayor a 0.").max(200).nullable(), // K15
       carasIguales: z.enum(SI_NO).nullable(), // O15
       posturas: z.number().int().min(1).max(4).nullable(), // O17 (null = Continuo)
-      colores: z.number().int().min(0).max(4, "Como máximo 4 colores."), // K19
+      colores: z.number().int().min(0).max(6, "Como máximo 6 colores."), // K19
       caras: z.union([z.literal(1), z.literal(2)]), // N19
       postura: z.enum(POSTURAS_IMPRESION).nullable(), // J27
       tacoReg: z.boolean(), // K31

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { armarDescripcion } from "./descripcion-item";
 import type { ItemEntrada } from "./pricing/types";
 
 /**
@@ -69,12 +70,15 @@ export function domicilioCliente(c: DatosDomicilio): string | null {
 const redondear2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Descripcion del renglon, al estilo de las de iPN:
+ * Descripcion del renglon. Un item con categoria (desde 2026-12) ya trae la
+ * descripcion armada con sus datos ("Bs Tubo Cristal B/D de 25x50/60mic - ..."):
+ * va tal cual. Los items anteriores la arman al estilo de iPN:
  * "Bs:P/separadores - A/D Natural de 24x15/20 mic - SIN IMPRESIÓN - Bs Tubo / Lateral".
  */
 export function descripcionSugerida(entrada: ItemEntrada, descripcion: string | null): string {
   const e = entrada;
-  const medida = `${e.ancho}x${e.largo}${e.fuelle ? `+${e.fuelle}` : ""}/${e.micrones} mic`;
+  if (e.categoria !== undefined) return descripcion?.trim() || armarDescripcion(e);
+  const medida = `${e.largo > 0 ? `${e.ancho}x${e.largo}` : e.ancho}${e.fuelle ? `+${e.fuelle}` : ""}/${e.micrones} mic`;
   const material = [e.material, e.colorMaster].filter(Boolean).join(" ");
   const impresion =
     e.colores === 0 ? "SIN IMPRESIÓN" : `${e.colores} color${e.colores === 1 ? "" : "es"} ${e.caras} cara${e.caras === 1 ? "" : "s"}`;

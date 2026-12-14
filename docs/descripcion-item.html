@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Descripción de cada ítem</title>
+<meta name="claude:search" content="Diagrama de cómo se arma la descripción de un ítem de presupuesto de bolsas y bobinas plásticas a partir de sus datos: categoría, tipo, color, material, medida, impresión y confección. Muestra las opciones de cada parte, ejemplos armados y qué cambia entre bolsa y bobina. Parecido a un esquema de nomenclatura de productos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1712);--ink:light-dark(#14201a,#e6efe8);--soft:light-dark(#53615a,#a7b6ad);
+--line:light-dark(#d6e0da,#2c3a31);--band:light-dark(#1d7a35,#1d5c2c);--onband:#ffffff;--acc:light-dark(#e2660f,#ff9a4a);
+--c1:light-dark(#1d7a35,#6fd389);--c2:light-dark(#0f6aa8,#6ab8ee);--c3:light-dark(#7a4bb0,#c09cf0);
+--c4:light-dark(#a1560b,#f0b067);--c5:light-dark(#b0234a,#f2849f);--c6:light-dark(#3d5560,#a9c3cf);--c7:light-dark(#6b6b10,#d9d870)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,"Segoe UI",Arial,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,5vw,46px)}h2{font-size:24px;margin-bottom:14px}
+.band{background:var(--band);color:var(--onband)}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 20px}
+header p{max-width:66ch;margin:10px 0 0;opacity:.92}
+.chain{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;margin-top:22px}
+.slot{background:var(--bg);color:var(--ink);border-radius:10px;padding:12px 12px 14px;border-top:6px solid var(--k)}
+.slot b{display:block;font-family:Outfit,sans-serif;font-size:18px;color:var(--k)}
+.slot small{display:block;color:var(--soft);font-size:13px;margin-bottom:8px}
+.slot ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.slot li{border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:14px;font-weight:600}
+.de{align-self:center;text-align:center;font-family:Outfit,sans-serif;font-size:20px;color:var(--onband);opacity:.85;display:none}
+.ej{display:grid;gap:12px}
+.fila{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.fila p{margin:0 0 6px;color:var(--soft);font-size:14px}
+.txt{font-size:clamp(16px,2.2vw,21px);font-weight:600;display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline}
+.txt span{border-bottom:4px solid var(--k);padding-bottom:1px}
+.txt i{font-style:normal;color:var(--soft)}
+.dos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h3{font-family:Outfit,sans-serif;margin:0 0 8px;font-size:20px}
+.card ul{margin:0;padding-left:20px}.card li{margin:4px 0}
+.si{color:var(--c1);font-weight:600}.no{color:var(--acc);font-weight:600}
+.pasos{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;padding:0;list-style:none}
+.pasos li{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-weight:600}
+.pasos li:first-child{border-color:var(--acc);color:var(--acc)}
+.preg li{margin:8px 0}.preg{padding-left:22px;margin:0}
+section{border-top:1px solid var(--line)}
+@media(max-width:980px){.chain{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.dos{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="wrap">
+  <h1>La descripción del ítem se arma sola, con estas siete partes</h1>
+  <p>Se elige cada parte en el presupuesto y el sistema escribe la descripción en este orden. Es el esquema de la hoja de la fábrica; lo que va en cada caja son las opciones.</p>
+  <div class="chain" id="chain"></div>
+ </div>
+</header>
+
+<section><div class="wrap">
+ <h2>Así quedan armadas</h2>
+ <div class="ej" id="ej"></div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>Primero se elige bolsa o bobina, y eso cambia lo que se pide</h2>
+ <ol class="pasos"><li>Bs o Bob</li><li>Tipo</li><li>Color y material</li><li>Medidas</li><li>Impresión</li><li>Confección</li><li>Precio</li></ol>
+ <div class="dos">
+  <div class="card"><h3>Bolsa (Bs)</h3><ul>
+   <li>Largo: <span class="si">obligatorio</span></li>
+   <li>Se vende por unidad o por kilo</li>
+   <li>Precio por bolsa y por kilo</li>
+   <li>Confección: camiseta, fondo, lateral, troquel o sin conf</li>
+  </ul></div>
+  <div class="card"><h3>Bobina (Bob)</h3><ul>
+   <li>Largo: <span class="no">opcional</span> (solo si es troquelada)</li>
+   <li>Metros por bobina: se anotan</li>
+   <li>Se vende por kilo o por unidad (la bobina, según sus metros)</li>
+   <li>Confección: sin conf, o troquel si es troquelada</li>
+  </ul></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>Confirmado con la fábrica (14/12)</h2>
+ <ol class="preg">
+  <li><b>Orden de la medida:</b> ancho × largo / micrones ("25x50/60mic").</li>
+  <li><b>Riñón:</b> va con la confección: "Conf Fondo + Riñón".</li>
+  <li><b>Bobina:</b> se vende por kilo o por unidad.</li>
+  <li><b>Metros por bobina:</b> por ahora se anotan ("15x500Mts/60mic").</li>
+ </ol>
+</div></section>
+
+<script>
+{
+const slots=[
+ {k:'--c1',t:'Bs o Bob',s:'categoría',o:['Bs','Bob']},
+ {k:'--c2',t:'Tipo',s:'',o:['Tubo','Lámina','Fuelle','Ab 1 Lado']},
+ {k:'--c3',t:'Color',s:'',o:['Cristal','Natural','Bco','Negro','Color']},
+ {k:'--c4',t:'Material',s:'',o:['B/D','A/D','P/P','Rec (Tuti)']},
+ {k:'--c5',t:'de Medida',s:'ancho x largo / mic',o:['25x50/60mic','15x500Mts/60mic (bobina)']},
+ {k:'--c6',t:'Impresión',s:'colores / caras',o:['Sin Imp','1c/1c','2c/1c','4c/2c','6c/2c (máx. 6 colores, 2 caras)']},
+ {k:'--c7',t:'Confección',s:'',o:['Sin Conf','Camiseta','Fondo','Lateral','Troquel','+ Riñón']}
+];
+document.getElementById('chain').innerHTML=slots.map(x=>`<div class="slot" style="--k:var(${x.k})"><b>${x.t}</b><small>${x.s||'&nbsp;'}</small><ul>${x.o.map(o=>`<li>${o}</li>`).join('')}</ul></div>`).join('');
+const ej=[
+ {p:'Bolsa tubo con impresión y fondo',v:['Bs','Tubo','Cristal','B/D','de 25x50/60mic','Imp 2c/1c','Conf Fondo']},
+ {p:'Bolsa con fuelle de 8 cm: el tipo se escribe con la medida del fuelle',v:['Bs','F8','Natural','A/D','de 40x50/60mic','Imp 1c/1c','Conf Lateral']},
+ {p:'Bobina tubo: sin largo, se vende por kilo',v:['Bob','Tubo','Cristal','B/D','de 5/50mic','Sin Imp','Sin Conf']},
+ {p:'Bobina troquelada: lleva largo porque son bolsas precortadas',v:['Bob','F4','Cristal','B/D','de 20x30/30mic','Sin Imp','Conf Troquel']}
+];
+document.getElementById('ej').innerHTML=ej.map(e=>`<div class="fila"><p>${e.p}</p><div class="txt">${e.v.map((v,i)=>(i===5||i===6?'<i>-</i>':'')+`<span style="--k:var(${slots[i].k})">${v}</span>`).join('')}</div></div>`).join('');
+}
+</script>
+</body>
+</html>

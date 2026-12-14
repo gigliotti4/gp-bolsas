@@ -11,17 +11,21 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 /**
  * Buscador del catalogo de iPN: filtra mientras se escribe por codigo o
  * palabras de la descripcion (sin importar orden, mayusculas ni tildes) y
- * muestra primero los articulos del cliente elegido. Sin texto, lista los del
+ * muestra primero los articulos del cliente elegido. Tambien busca por el
+ * nombre del cliente del articulo ("falco 20x30"). Sin texto, lista los del
  * cliente. Teclado: flechas, Enter, Escape.
  */
 export function BuscadorArticulo({
   articulos,
   clienteId,
+  nombreCliente,
   onElegir,
 }: {
   articulos: ArticuloEditor[];
   /** Cliente elegido en el presupuesto ("" si ninguno). */
   clienteId: string;
+  /** Nombre del cliente de un articulo (razon social y fantasia), para buscar y mostrarlo. */
+  nombreCliente?: (clienteId: number) => string | undefined;
   onElegir: (a: ArticuloEditor) => void;
 }) {
   const [texto, setTexto] = useState("");
@@ -30,15 +34,16 @@ export function BuscadorArticulo({
   const idLista = useId();
 
   const delCliente = (a: ArticuloEditor) => clienteId !== "" && String(a.clienteId) === clienteId;
+  const clienteDe = (a: ArticuloEditor) => (a.clienteId !== null ? nombreCliente?.(a.clienteId) : undefined);
 
   const { resultados, hayMas } = useMemo(() => {
     const q = texto.trim();
-    const base = q === "" ? articulos.filter(delCliente) : articulos.filter((a) => coincide([a.codigo, a.descripcion], q));
+    const base = q === "" ? articulos.filter(delCliente) : articulos.filter((a) => coincide([a.codigo, a.descripcion, clienteDe(a)], q));
     // Los del cliente primero; dentro de cada grupo, por codigo (ya vienen ordenados).
     const ordenados = [...base.filter(delCliente), ...base.filter((a) => !delCliente(a))];
     return { resultados: ordenados.slice(0, MAX_RESULTADOS), hayMas: ordenados.length > MAX_RESULTADOS };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- delCliente depende solo de clienteId
-  }, [articulos, texto, clienteId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- delCliente y clienteDe dependen de clienteId y nombreCliente
+  }, [articulos, texto, clienteId, nombreCliente]);
 
   function elegir(a: ArticuloEditor) {
     onElegir(a);
@@ -77,7 +82,7 @@ export function BuscadorArticulo({
         onFocus={() => setAbierto(true)}
         onBlur={() => setAbierto(false)}
         onKeyDown={onKeyDown}
-        placeholder={clienteId !== "" ? "Escribí código o palabras de la descripción (ej.: 20x30 cristal)…" : "Elegí el cliente o escribí código o descripción…"}
+        placeholder={clienteId !== "" ? "Escribí código o palabras de la descripción (ej.: 20x30 cristal)…" : "Escribí cliente, código o descripción (ej.: falco 20x30)…"}
         className="input"
         autoComplete="off"
         role="combobox"
@@ -111,6 +116,11 @@ export function BuscadorArticulo({
                 </div>
                 <div className="text-xs text-foreground/70">
                   <Resaltar texto={a.descripcion} q={texto} />
+                  {!delCliente(a) && clienteDe(a) && (
+                    <span className="block">
+                      Cliente: <Resaltar texto={clienteDe(a)!} q={texto} />
+                    </span>
+                  )}
                 </div>
               </li>
             ))

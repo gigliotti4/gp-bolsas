@@ -3,6 +3,7 @@ import { calcularItem, precioVenta } from "./pricing/engine";
 import {
   CONDICIONES,
   PricingError,
+  TIPOS,
   type Condicion,
   type ItemEntrada,
   type ResultadoItem,
@@ -14,22 +15,37 @@ import {
  * guardar (siempre recalcula) y el editor en el navegador para el precio en vivo.
  */
 
-const entradaSchema = z.object({
-  unidadVenta: z.enum(["Unid", "Kg"]),
-  ancho: z.number({ error: "Ingresá el ancho." }).positive("El ancho debe ser mayor a 0.").max(300, "El ancho máximo es 300 cm."),
-  largo: z.number({ error: "Ingresá el largo." }).positive("El largo debe ser mayor a 0.").max(1000, "El largo máximo es 1000 cm."),
-  fuelle: z.number().min(0).max(100).optional(),
-  micrones: z.number({ error: "Ingresá los micrones." }).positive("Los micrones deben ser mayores a 0.").max(500, "Los micrones máximos son 500."),
-  material: z.string().min(1, "Elegí el material."),
-  masterPct: z.number().min(0).max(0.5),
-  colorMaster: z.string(),
-  colores: z.number().int().min(0).max(6),
-  caras: z.number().int().min(1).max(2),
-  confeccion: z.string(),
-  adicional: z.string(),
-  extra: z.number().min(0),
-  margen: z.number().min(0).max(5),
-});
+const entradaSchema = z
+  .object({
+    categoria: z.enum(["bolsa", "bobina"]).default("bolsa"),
+    tipo: z.enum(TIPOS).optional(),
+    unidadVenta: z.enum(["Unid", "Kg"]),
+    ancho: z.number({ error: "Ingresá el ancho." }).positive("El ancho debe ser mayor a 0.").max(300, "El ancho máximo es 300 cm."),
+    // 0 = sin largo, solo en bobina (ver el refine).
+    largo: z.number({ error: "Ingresá el largo." }).min(0, "El largo no puede ser negativo.").max(1000, "El largo máximo es 1000 cm."),
+    metrosBobina: z.number().positive("Los metros por bobina deben ser mayores a 0.").max(100000).optional(),
+    fuelle: z.number().min(0).max(100).optional(),
+    micrones: z.number({ error: "Ingresá los micrones." }).positive("Los micrones deben ser mayores a 0.").max(500, "Los micrones máximos son 500."),
+    material: z.string().min(1, "Elegí el material."),
+    masterPct: z.number().min(0).max(0.5),
+    colorMaster: z.string(),
+    colores: z.number().int().min(0).max(6),
+    caras: z.number().int().min(1).max(2),
+    confeccion: z.string(),
+    adicional: z.string(),
+    extra: z.number().min(0),
+    margen: z.number().min(0).max(5),
+    rinon: z.boolean().optional(),
+    aclaracion: z.string().trim().max(120, "La aclaración admite hasta 120 caracteres.").optional(),
+  })
+  .superRefine((e, ctx) => {
+    if (e.categoria === "bolsa" && e.largo === 0) {
+      ctx.addIssue({ code: "custom", path: ["largo"], message: "Ingresá el largo." });
+    }
+    if (e.categoria === "bobina" && e.unidadVenta === "Unid" && !e.metrosBobina && e.largo === 0) {
+      ctx.addIssue({ code: "custom", path: ["metrosBobina"], message: "Para vender la bobina por unidad cargá los metros por bobina." });
+    }
+  });
 
 export const itemSchema = z.object({
   descripcion: z.string().trim().max(200),

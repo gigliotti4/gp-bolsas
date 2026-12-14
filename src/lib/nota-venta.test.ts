@@ -51,6 +51,14 @@ describe("borrador desde el presupuesto", () => {
       "A/D Natural de 24x15+6/20 mic - 2 colores 2 caras",
     );
   });
+  it("un item con categoria usa su descripcion armada; sin descripcion, la arma", () => {
+    const nuevo = { ...entrada, categoria: "bobina" as const, tipo: "Lamina" as const, largo: 0, metrosBobina: 500, confeccion: "Bobina", adicional: "" };
+    expect(descripcionSugerida(nuevo, "Bob Lámina Natural A/D de 24x500Mts/20mic - Sin Imp - Sin Conf")).toBe(
+      "Bob Lámina Natural A/D de 24x500Mts/20mic - Sin Imp - Sin Conf",
+    );
+    expect(descripcionSugerida(nuevo, null)).toBe("Bob Lámina Natural A/D de 24x500Mts/20mic - Sin Imp - Sin Conf");
+  });
+
   it("precarga codigo, cantidad, unidad y precio a centavos", () => {
     const r = renglonDesdeItem({ id: 7, codigoInterno: "634-Javier-03", descripcion: null, cantidad: 14667, precio: 15.051740028956466, entrada });
     expect(r).toMatchObject({ presupuestoItemId: 7, codigo: "634-Javier-03", cantidad: 14667, unidad: "Unid", precio: 15.05 });

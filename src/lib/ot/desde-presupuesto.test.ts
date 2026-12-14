@@ -90,12 +90,44 @@ describe("otDesdePresupuesto", () => {
     expect(ot.datos.embalaje.tipo).toBe("Bob");
   });
 
+  it("bobina lamina sin largo, por bobina: sin cilindro, metros por bobina y sin confeccion", () => {
+    const ot = otDesdePresupuesto(
+      origen(
+        { categoria: "bobina", tipo: "Lamina", largo: 0, metrosBobina: 500, unidadVenta: "Unid", colores: 0, confeccion: "Bobina", adicional: "" },
+        { cantidad: 20 },
+      ),
+      HOY,
+    );
+    expect(ot.datos.extrusion.bobinaTipo).toBe("Lamina");
+    expect(ot.datos.extrusion.mtsPorBobina).toBe(500);
+    expect(ot.datos.extrusion.metros).toBe(10_000);
+    expect(ot.datos.impresion.cilindro).toBeNull();
+    expect(ot.datos.confeccion.tipo).toBe("Sin Confeccion");
+    expect(ot.datos.embalaje.tipo).toBe("Bob");
+    expect(ordenSchema.safeParse(ot).success).toBe(true);
+  });
+
+  it("bobina vieja con Tubo de adicional ya no pasa como Fondo", () => {
+    const ot = otDesdePresupuesto(origen({ confeccion: "Bobina", adicional: "Tubo", unidadVenta: "Kg", fuelle: undefined }), HOY);
+    expect(ot.datos.confeccion.tipo).toBe("Sin Confeccion");
+    expect(ot.datos.extrusion.bobinaTipo).toBe("Tubo");
+  });
+
+  it("bolsa con fondo y riñón, abierta 1 lado por el tipo", () => {
+    const ot = otDesdePresupuesto(origen({ categoria: "bolsa", tipo: "Tubo", confeccion: "Bs Riñon", adicional: "Fondo", rinon: true }), HOY);
+    expect(ot.datos.confeccion.tipo).toBe("Fondo");
+    expect(ot.datos.confeccion.perforacion).toBe("Riñon");
+    const ab = otDesdePresupuesto(origen({ categoria: "bolsa", tipo: "Ab 1 Lado", confeccion: "Ab 1/Lado", adicional: "Lateral" }), HOY);
+    expect(ab.datos.confeccion.abierto).toBe("1/Lado");
+    expect(ab.datos.extrusion.bobinaTipo).toBe("Ab 1/Lado");
+  });
+
   it("adicionales de pegado, ultrasonido y perforacion", () => {
     const ot = otDesdePresupuesto(origen({ confeccion: "Bs Riñon", adicional: "UP-P02", colores: 6 }), HOY);
     expect(ot.datos.confeccion.perforacion).toBe("Riñon");
     expect(ot.datos.confeccion.adhesivo).toBe("Inviolable");
     expect(ot.datos.confeccion.ultrasonido).toBe("Si");
-    expect(ot.datos.impresion.colores).toBe(4);
+    expect(ot.datos.impresion.colores).toBe(6);
   });
 
   it("descripcion vacia arma una por medida", () => {

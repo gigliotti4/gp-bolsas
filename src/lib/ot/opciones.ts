@@ -74,7 +74,7 @@ export const CILINDROS_SUGERIDOS = [25, 30, 35, 40, 45, 50, 60, 70];
 export const POSTURAS = [1, 2, 3, 4] as const;
 
 /** K19. */
-export const COLORES_IMPRESION = [0, 1, 2, 3, 4] as const;
+export const COLORES_IMPRESION = [0, 1, 2, 3, 4, 5, 6] as const;
 
 /** N19. */
 export const CARAS = [1, 2] as const;

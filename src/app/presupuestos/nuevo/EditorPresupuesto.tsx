@@ -8,10 +8,30 @@ import { ModalNuevoCliente } from "@/components/ModalNuevoCliente";
 import type { ClienteCreado } from "@/app/clientes/actions";
 import { calcularItem, precioVenta } from "@/lib/pricing/engine";
 import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
-import { CONDICIONES, PricingError, type Condicion, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
+import {
+  CONDICIONES,
+  PricingError,
+  categoriaDe,
+  type CategoriaItem,
+  type Condicion,
+  type ItemEntrada,
+  type ResultadoItem,
+  type TipoItem,
+} from "@/lib/pricing/types";
+import {
+  COLORES_ITEM,
+  CONFECCIONES_ITEM,
+  TIPOS_ITEM,
+  armarDescripcion,
+  confeccionCotizador,
+  leerDescripcion,
+  otrosAdicionales,
+  rinonDe,
+  tipoDe,
+} from "@/lib/descripcion-item";
 import type { ContextoPublico } from "@/lib/parametros";
 import { guardarPresupuesto, type GuardarState } from "../actions";
-import { Copy, Plus, Trash } from "lucide-react";
+import { Copy, Plus, RotateCcw, Trash } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 import { BuscadorArticulo } from "@/components/BuscadorArticulo";
 
@@ -26,12 +46,17 @@ type ClienteOpcion = {
 
 type ItemForm = {
   key: number;
+  /** true = la descripcion se arma sola con los datos; false = la escribio el usuario o vino de iPN. */
+  descripcionAuto: boolean;
   descripcion: string;
   codigoInterno: string;
   cantidad: string;
   unidadVenta: "Unid" | "Kg";
+  categoria: CategoriaItem;
+  tipo: TipoItem | "";
   ancho: string;
   largo: string;
+  metrosBobina: string;
   fuelle: string;
   micrones: string;
   material: string;
@@ -41,27 +66,35 @@ type ItemForm = {
   caras: string;
   confeccion: string;
   adicional: string;
+  rinon: boolean;
+  aclaracion: string;
   extra: string;
   margen: string; // en %
 };
 
 const nuevoItem = (key: number): ItemForm => ({
   key,
+  descripcionAuto: true,
   descripcion: "",
   codigoInterno: "",
   cantidad: "",
   unidadVenta: "Unid",
+  categoria: "bolsa",
+  tipo: "",
   ancho: "",
   largo: "",
+  metrosBobina: "",
   fuelle: "",
   micrones: "",
   material: "B/D",
   masterPct: "0",
-  colorMaster: "",
+  colorMaster: "Cristal",
   colores: "0",
   caras: "1",
   confeccion: "",
   adicional: "",
+  rinon: false,
+  aclaracion: "",
   extra: "0",
   margen: "15",
 });
@@ -72,28 +105,49 @@ function num(t: string): number {
   return s === "" ? NaN : Number(s);
 }
 
-function aPayload(f: ItemForm): unknown {
-  const fuelle = num(f.fuelle);
+/** Numero opcional: vacio -> undefined. */
+const opcional = (t: string) => (Number.isNaN(num(t)) ? undefined : num(t));
+
+function entradaDe(f: ItemForm) {
+  const bobina = f.categoria === "bobina";
+  // En la bobina el largo es opcional: vacio = sin largo (0).
+  const largo = bobina && f.largo.trim() === "" ? 0 : num(f.largo);
   return {
-    descripcion: f.descripcion,
+    categoria: f.categoria,
+    tipo: f.tipo === "" ? undefined : f.tipo,
+    unidadVenta: f.unidadVenta,
+    ancho: num(f.ancho),
+    largo,
+    metrosBobina: bobina ? opcional(f.metrosBobina) : undefined,
+    fuelle: opcional(f.fuelle),
+    micrones: num(f.micrones),
+    material: f.material,
+    masterPct: (Number.isNaN(num(f.masterPct)) ? 0 : num(f.masterPct)) / 100,
+    colorMaster: f.colorMaster,
+    colores: Number.isNaN(num(f.colores)) ? 0 : num(f.colores),
+    caras: Number.isNaN(num(f.caras)) ? 1 : num(f.caras),
+    confeccion: f.confeccion,
+    adicional: f.adicional,
+    rinon: bobina ? undefined : f.rinon,
+    aclaracion: f.aclaracion.trim() || undefined,
+    extra: Number.isNaN(num(f.extra)) ? 0 : num(f.extra),
+    margen: (Number.isNaN(num(f.margen)) ? 0 : num(f.margen)) / 100,
+  };
+}
+
+/** Descripcion armada con los datos; vacia mientras falten las medidas. */
+function descripcionArmada(f: ItemForm): string {
+  const e = entradaDe(f) as ItemEntrada;
+  if (!(e.ancho > 0) || !(e.micrones > 0) || Number.isNaN(e.largo)) return "";
+  return armarDescripcion(e);
+}
+
+function aPayload(f: ItemForm): unknown {
+  return {
+    descripcion: f.descripcionAuto ? descripcionArmada(f) : f.descripcion,
     codigoInterno: f.codigoInterno,
     cantidad: Number.isNaN(num(f.cantidad)) ? null : num(f.cantidad),
-    entrada: {
-      unidadVenta: f.unidadVenta,
-      ancho: num(f.ancho),
-      largo: num(f.largo),
-      fuelle: Number.isNaN(fuelle) ? undefined : fuelle,
-      micrones: num(f.micrones),
-      material: f.material,
-      masterPct: (Number.isNaN(num(f.masterPct)) ? 0 : num(f.masterPct)) / 100,
-      colorMaster: f.colorMaster,
-      colores: Number.isNaN(num(f.colores)) ? 0 : num(f.colores),
-      caras: Number.isNaN(num(f.caras)) ? 1 : num(f.caras),
-      confeccion: f.confeccion,
-      adicional: f.adicional,
-      extra: Number.isNaN(num(f.extra)) ? 0 : num(f.extra),
-      margen: (Number.isNaN(num(f.margen)) ? 0 : num(f.margen)) / 100,
-    },
+    entrada: entradaDe(f),
   };
 }
 
@@ -170,12 +224,17 @@ function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
   const e = it.entrada;
   return {
     key,
+    // Si la descripcion guardada es la que se arma sola, sigue automatica.
+    descripcionAuto: it.descripcion.trim() === "" || it.descripcion === armarDescripcion(e),
     descripcion: it.descripcion,
     codigoInterno: it.codigoInterno,
     cantidad: aTexto(it.cantidad ?? undefined),
     unidadVenta: e.unidadVenta,
+    categoria: categoriaDe(e),
+    tipo: tipoDe(e) ?? "",
     ancho: aTexto(e.ancho),
-    largo: aTexto(e.largo),
+    largo: categoriaDe(e) === "bobina" && e.largo === 0 ? "" : aTexto(e.largo),
+    metrosBobina: aTexto(e.metrosBobina),
     fuelle: aTexto(e.fuelle),
     micrones: aTexto(e.micrones),
     material: e.material,
@@ -185,6 +244,8 @@ function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
     caras: String(e.caras),
     confeccion: e.confeccion,
     adicional: e.adicional,
+    rinon: rinonDe(e),
+    aclaracion: e.aclaracion ?? "",
     extra: aTexto(e.extra),
     margen: pctTexto(e.margen),
   };
@@ -235,6 +296,18 @@ export function EditorPresupuesto({
   );
   const [siguienteKey, setSiguienteKey] = useState((inicial?.items.length ?? 1) + 1);
   const articuloPorCodigo = (codigo: string) => articulos.find((a) => a.codigo === codigo.trim());
+  const nombreCliente = useCallback(
+    (id: number) => {
+      const c = listaClientes.find((x) => x.id === id);
+      return c ? [c.razonSocial, c.nombreFantasia].filter(Boolean).join(" · ") : undefined;
+    },
+    [listaClientes],
+  );
+  /** Pone el cliente del presupuesto (remonta el buscador para que muestre el nombre). */
+  const usarCliente = (id: number) => {
+    setClienteId(String(id));
+    setVersionSelector((v) => v + 1);
+  };
 
   // Codigo sugerido para un diseno nuevo: "NNN-Apodo-NN" con el numero de iPN del cliente.
   const clienteElegido = listaClientes.find((c) => String(c.id) === clienteId);
@@ -252,7 +325,12 @@ export function EditorPresupuesto({
   const masters = Object.keys(tarifas.masterKg);
   const colores = Object.keys(tarifas.impresionPor1000m).map(Number).sort((a, b) => a - b);
   const confecciones = Object.keys(tarifas.confeccionPor1000u);
-  const adicionales = Object.keys(tarifas.adicional);
+  const otros = otrosAdicionales(Object.keys(tarifas.adicional));
+  // Colores del film en el orden del cliente, y despues los demas masters cargados (Bio...).
+  const coloresFilm = [
+    ...COLORES_ITEM.filter((c) => c in tarifas.masterKg),
+    ...masters.filter((m) => !(COLORES_ITEM as readonly string[]).includes(m)),
+  ];
 
   const calculados: Calculado[] = useMemo(
     () =>
@@ -309,6 +387,39 @@ export function EditorPresupuesto({
       return i === -1 ? [...prev, nuevo] : [...prev.slice(0, i + 1), nuevo, ...prev.slice(i + 1)];
     });
     setSiguienteKey((k) => k + 1);
+  };
+  /** Cambia categoria, tipo o riñón y vuelve a elegir la tarifa de confeccion que les corresponde. */
+  const cambiarTipo = (it: ItemForm, patch: Partial<ItemForm>) => {
+    const n = { ...it, ...patch };
+    cambiar(it.key, { ...patch, confeccion: confeccionCotizador(n.categoria, n.tipo || undefined, n.rinon, confecciones) });
+  };
+  /** Al elegir un articulo de iPN: su descripcion y codigo, y los datos que se pueden leer de la descripcion. */
+  const desdeArticulo = (it: ItemForm, descripcion: string, codigo: string): Partial<ItemForm> => {
+    const d = leerDescripcion(descripcion);
+    const txt = (v: number | undefined) => (v === undefined ? undefined : String(v));
+    const patch: Partial<ItemForm> = {
+      descripcion,
+      descripcionAuto: false,
+      codigoInterno: codigo,
+      categoria: d.categoria,
+      ...(d.tipo && { tipo: d.tipo }),
+      ...(d.ancho !== undefined && { ancho: txt(d.ancho) }),
+      ...(d.largo !== undefined && { largo: txt(d.largo) }),
+      ...(d.metrosBobina !== undefined && { metrosBobina: txt(d.metrosBobina) }),
+      ...(d.fuelle !== undefined && { fuelle: txt(d.fuelle) }),
+      ...(d.micrones !== undefined && { micrones: txt(d.micrones) }),
+      ...(d.material && materiales.includes(d.material) && { material: d.material }),
+      ...(d.colorMaster && { colorMaster: d.colorMaster }),
+      ...(d.colores !== undefined && { colores: txt(d.colores) }),
+      ...(d.caras !== undefined && { caras: txt(d.caras) }),
+      ...(d.adicional !== undefined && { adicional: d.adicional }),
+      rinon: d.rinon ?? false,
+      ...(d.categoria === "bobina" && it.categoria !== "bobina" && { unidadVenta: "Kg" as const }),
+    };
+    const n = { ...it, ...patch };
+    // Una bobina sin largo leido no conserva el largo de antes.
+    if (d.categoria === "bobina" && d.largo === undefined) patch.largo = "";
+    return { ...patch, confeccion: confeccionCotizador(n.categoria, n.tipo || undefined, n.rinon, confecciones) };
   };
   const quitar = (key: number) => setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.key !== key) : prev));
 
@@ -397,8 +508,23 @@ export function EditorPresupuesto({
             </div>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-              <Campo etiqueta="Descripción" ancho="col-span-2 sm:col-span-3 lg:col-span-4">
-                <input value={it.descripcion} onChange={(e) => cambiar(it.key, { descripcion: e.target.value })} className="input" />
+              <Campo etiqueta={it.descripcionAuto ? "Descripción (se arma con los datos de abajo)" : "Descripción"} ancho="col-span-2 sm:col-span-3 lg:col-span-4">
+                <div className="flex items-center gap-1">
+                  <input
+                    value={it.descripcionAuto ? descripcionArmada(it) : it.descripcion}
+                    placeholder={it.descripcionAuto ? "Completá las medidas" : undefined}
+                    onChange={(e) => cambiar(it.key, { descripcion: e.target.value, descripcionAuto: false })}
+                    className="input w-full"
+                  />
+                  {!it.descripcionAuto && (
+                    <BotonIcono
+                      onClick={() => cambiar(it.key, { descripcionAuto: true })}
+                      icono={RotateCcw}
+                      titulo="Volver a armar la descripción con los datos"
+                      tono="brand"
+                    />
+                  )}
+                </div>
               </Campo>
               <Campo etiqueta="Cód. interno" ancho="col-span-2">
                 <input value={it.codigoInterno} onChange={(e) => cambiar(it.key, { codigoInterno: e.target.value })} className="input" />
@@ -424,12 +550,17 @@ export function EditorPresupuesto({
               {articulos.length > 0 && (
                 // div y no label: dentro hay una lista con opciones clickeables.
                 <div className="etiqueta col-span-2 sm:col-span-4 lg:col-span-6">
-                  Artículo de iPN (precarga descripción y código)
+                  Artículo de iPN (precarga descripción, código y los datos que reconoce)
                   <div className="flex flex-wrap items-center gap-2">
                     <BuscadorArticulo
                       articulos={articulos}
                       clienteId={clienteId}
-                      onElegir={(a) => cambiar(it.key, { descripcion: a.descripcion, codigoInterno: a.codigo })}
+                      nombreCliente={nombreCliente}
+                      onElegir={(a) => {
+                        cambiar(it.key, desdeArticulo(it, a.descripcion, a.codigo));
+                        // Sin cliente elegido, el del articulo pasa a ser el del presupuesto.
+                        if (clienteId === "" && a.clienteId !== null && nombreCliente(a.clienteId)) usarCliente(a.clienteId);
+                      }}
                     />
                     {(() => {
                       const a = articuloPorCodigo(it.codigoInterno);
@@ -437,21 +568,67 @@ export function EditorPresupuesto({
                         <span className="text-xs text-foreground/70">Precio de lista en iPN: {peso.format(a.precioLista)}</span>
                       ) : null;
                     })()}
+                    {(() => {
+                      // El articulo es de otro cliente que el elegido: avisar y ofrecer el cambio.
+                      const a = articuloPorCodigo(it.codigoInterno);
+                      if (!a || a.clienteId === null || clienteId === "" || String(a.clienteId) === clienteId) return null;
+                      const nombre = nombreCliente(a.clienteId);
+                      if (!nombre) return null;
+                      const id = a.clienteId;
+                      return (
+                        <span className="rounded-btn aviso-atencion px-2 py-0.5 text-xs">
+                          Este artículo es de {nombre}.{" "}
+                          <button type="button" onClick={() => usarCliente(id)} className="font-semibold hover:underline">
+                            Usar ese cliente
+                          </button>
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
 
-              <Campo etiqueta="Ancho (cm) *">
-                <input value={it.ancho} onChange={(e) => cambiar(it.key, { ancho: e.target.value })} inputMode="decimal" className="input" />
+              {/* 1. Que es: bolsa o bobina, tipo, color y material. */}
+              <Campo etiqueta="Categoría *">
+                <select
+                  value={it.categoria}
+                  onChange={(e) => {
+                    const categoria = e.target.value as CategoriaItem;
+                    // La bobina arranca vendiéndose por kilo; el riñón es solo de bolsa.
+                    cambiarTipo(it, { categoria, ...(categoria === "bobina" ? { unidadVenta: "Kg" as const, rinon: false } : {}) });
+                  }}
+                  className="input"
+                >
+                  <option value="bolsa">Bolsa</option>
+                  <option value="bobina">Bobina</option>
+                </select>
               </Campo>
-              <Campo etiqueta="Largo (cm) *">
-                <input value={it.largo} onChange={(e) => cambiar(it.key, { largo: e.target.value })} inputMode="decimal" className="input" />
+              <Campo etiqueta="Tipo">
+                <select
+                  value={it.tipo}
+                  onChange={(e) => {
+                    const tipo = e.target.value as TipoItem | "";
+                    cambiarTipo(it, { tipo, ...(tipo !== "Fuelle" ? { fuelle: "" } : {}) });
+                  }}
+                  className="input"
+                >
+                  <option value="">—</option>
+                  {TIPOS_ITEM.map((t) => (
+                    <option key={t.valor} value={t.valor}>
+                      {t.etiqueta}
+                    </option>
+                  ))}
+                </select>
               </Campo>
-              <Campo etiqueta="Fuelle (cm)">
-                <input value={it.fuelle} onChange={(e) => cambiar(it.key, { fuelle: e.target.value })} inputMode="decimal" className="input" />
-              </Campo>
-              <Campo etiqueta="Micrones *">
-                <input value={it.micrones} onChange={(e) => cambiar(it.key, { micrones: e.target.value })} inputMode="decimal" className="input" />
+              <Campo etiqueta="Color">
+                <select value={it.colorMaster} onChange={(e) => cambiar(it.key, { colorMaster: e.target.value })} className="input">
+                  <option value="">Sin color</option>
+                  {coloresFilm.map((m) => (
+                    <option key={m} value={m}>
+                      {m === "Bco" ? "Blanco" : m}
+                    </option>
+                  ))}
+                </select>
               </Campo>
               <Campo etiqueta="Material">
                 <select value={it.material} onChange={(e) => cambiar(it.key, { material: e.target.value })} className="input">
@@ -460,18 +637,35 @@ export function EditorPresupuesto({
                   ))}
                 </select>
               </Campo>
-              <Campo etiqueta="Master">
-                <select value={it.colorMaster} onChange={(e) => cambiar(it.key, { colorMaster: e.target.value })} className="input">
-                  <option value="">Sin master</option>
-                  {masters.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </Campo>
-
               <Campo etiqueta="% de master">
                 <input value={it.masterPct} onChange={(e) => cambiar(it.key, { masterPct: e.target.value })} inputMode="decimal" className="input" />
               </Campo>
+              <Campo etiqueta="Margen (%)">
+                <input value={it.margen} onChange={(e) => cambiar(it.key, { margen: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+
+              {/* 2. Medidas: ancho x largo / micrones. */}
+              <Campo etiqueta="Ancho (cm) *">
+                <input value={it.ancho} onChange={(e) => cambiar(it.key, { ancho: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta={it.categoria === "bobina" ? "Largo (cm, opcional)" : "Largo (cm) *"}>
+                <input value={it.largo} onChange={(e) => cambiar(it.key, { largo: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta="Micrones *">
+                <input value={it.micrones} onChange={(e) => cambiar(it.key, { micrones: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              {it.tipo === "Fuelle" && (
+                <Campo etiqueta="Fuelle (cm)">
+                  <input value={it.fuelle} onChange={(e) => cambiar(it.key, { fuelle: e.target.value })} inputMode="decimal" className="input" />
+                </Campo>
+              )}
+              {it.categoria === "bobina" && (
+                <Campo etiqueta={it.unidadVenta === "Unid" ? "Metros por bobina *" : "Metros por bobina"}>
+                  <input value={it.metrosBobina} onChange={(e) => cambiar(it.key, { metrosBobina: e.target.value })} inputMode="decimal" className="input" />
+                </Campo>
+              )}
+
+              {/* 3. Impresión: hasta 6 colores, 1 o 2 caras. */}
               <Campo etiqueta="Colores de impresión">
                 <select value={it.colores} onChange={(e) => cambiar(it.key, { colores: e.target.value })} className="input">
                   {colores.map((n) => (
@@ -482,38 +676,60 @@ export function EditorPresupuesto({
                 </select>
               </Campo>
               <Campo etiqueta="Caras impresas">
-                <select value={it.caras} onChange={(e) => cambiar(it.key, { caras: e.target.value })} className="input">
+                <select value={it.caras} onChange={(e) => cambiar(it.key, { caras: e.target.value })} disabled={it.colores === "0"} className="input disabled:opacity-50">
                   <option value="1">1</option>
                   <option value="2">2</option>
                 </select>
               </Campo>
+
+              {/* 4. Confección. */}
               <Campo etiqueta="Confección">
-                <select value={it.confeccion} onChange={(e) => cambiar(it.key, { confeccion: e.target.value })} className="input">
+                <select value={it.adicional} onChange={(e) => cambiar(it.key, { adicional: e.target.value })} className="input">
                   <option value="">Sin confección</option>
+                  {CONFECCIONES_ITEM.filter((c) => c.valor in tarifas.adicional).map((c) => (
+                    <option key={c.valor} value={c.valor}>
+                      {c.etiqueta}
+                    </option>
+                  ))}
+                  {otros.length > 0 && (
+                    <optgroup label="Otros adicionales">
+                      {otros.map((m) => (
+                        <option key={m}>{m}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {/* Un item viejo puede traer Tubo o Lamina como adicional: se muestra para no perderlo. */}
+                  {it.adicional !== "" && !otros.includes(it.adicional) && !CONFECCIONES_ITEM.some((c) => c.valor === it.adicional) && (
+                    <option value={it.adicional}>{it.adicional}</option>
+                  )}
+                </select>
+              </Campo>
+              {it.categoria === "bolsa" && (
+                <label className="flex items-center gap-2 self-end pb-2 text-sm font-semibold text-strong">
+                  <input type="checkbox" checked={it.rinon} onChange={(e) => cambiarTipo(it, { rinon: e.target.checked })} />
+                  Riñón
+                </label>
+              )}
+              <Campo etiqueta="Tarifa de confección">
+                <select value={it.confeccion} onChange={(e) => cambiar(it.key, { confeccion: e.target.value })} className="input">
+                  <option value="">Sin tarifa</option>
                   {confecciones.map((m) => (
                     <option key={m}>{m}</option>
                   ))}
                 </select>
               </Campo>
-              <Campo etiqueta="Adicional">
-                <select value={it.adicional} onChange={(e) => cambiar(it.key, { adicional: e.target.value })} className="input">
-                  <option value="">Ninguno</option>
-                  {adicionales.map((m) => (
-                    <option key={m}>{m}</option>
-                  ))}
-                </select>
-              </Campo>
-              <Campo etiqueta="Margen (%)">
-                <input value={it.margen} onChange={(e) => cambiar(it.key, { margen: e.target.value })} inputMode="decimal" className="input" />
+              <Campo etiqueta="Aclaración (va al final de la descripción)" ancho="col-span-2 sm:col-span-3">
+                <input value={it.aclaracion} onChange={(e) => cambiar(it.key, { aclaracion: e.target.value })} maxLength={120} className="input" />
               </Campo>
 
+              {/* 5. Venta. */}
               <Campo etiqueta="Vender por">
                 <select value={it.unidadVenta} onChange={(e) => cambiar(it.key, { unidadVenta: e.target.value as "Unid" | "Kg" })} className="input">
-                  <option value="Unid">Unidad</option>
+                  <option value="Unid">{it.categoria === "bobina" ? "Bobina" : "Unidad"}</option>
                   <option value="Kg">Kilo</option>
                 </select>
               </Campo>
-              <Campo etiqueta={`Cantidad (${it.unidadVenta === "Unid" ? "unidades" : "kg"})`}>
+              <Campo etiqueta={`Cantidad (${it.unidadVenta === "Kg" ? "kg" : it.categoria === "bobina" ? "bobinas" : "unidades"})`}>
                 <input value={it.cantidad} onChange={(e) => cambiar(it.key, { cantidad: e.target.value })} inputMode="decimal" className="input" />
               </Campo>
               <Campo etiqueta="Extra ($)">
@@ -534,9 +750,17 @@ export function EditorPresupuesto({
                       </>
                     )}
                   </p>
-                  <p className="mt-1 text-xs">
-                    ≈ {dos.format((c.resultado.kgPor1000m / c.resultado.unidPor1000m) * 1000)} g por bolsa
-                  </p>
+                  {(() => {
+                    const r = c.resultado;
+                    const metros = c.payload.entrada.metrosBobina;
+                    if (it.categoria === "bobina" && metros) {
+                      return <p className="mt-1 text-xs">≈ {dos.format((r.kgPor1000m * metros) / 1000)} kg por bobina</p>;
+                    }
+                    if (it.categoria === "bolsa" && r.unidPor1000m > 0) {
+                      return <p className="mt-1 text-xs">≈ {dos.format((r.kgPor1000m / r.unidPor1000m) * 1000)} g por bolsa</p>;
+                    }
+                    return null;
+                  })()}
                   <Desglose r={c.resultado} unidadVenta={it.unidadVenta} />
                 </>
               ) : (
