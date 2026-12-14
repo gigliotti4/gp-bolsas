@@ -20,6 +20,12 @@ export function medidaTexto(d: OtDatos, c: OtCalculo): string {
   return `${num(c.ancho)} x ${num(c.largo)}`;
 }
 
+/** Color del film: el de la lista o, si es "Color", su nombre ("Amarillo"). Null si no se definio. */
+export function colorFilmTexto(e: Pick<OtDatos["extrusion"], "color" | "colorDetalle">): string | null {
+  if (e.color === "Color") return e.colorDetalle?.trim() || "Color";
+  return e.color;
+}
+
 /** Colores de impresion con su nombre: "1 Azul · 2 Celeste". Sin nombres, "—". */
 export function tintasTexto(i: Pick<OtDatos["impresion"], "colores" | "tintas">): string {
   const nombres = (i.tintas ?? []).slice(0, i.colores);

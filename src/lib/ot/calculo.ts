@@ -32,7 +32,7 @@ export interface OtCalculo {
   factorMedio: 1 | 2;
   /** I45: ancho de la bolsa en cm. */
   ancho: number;
-  /** K45: largo de la bolsa en cm (cilindro / posturas, o el cargado sin cilindro); null si no hay confeccion ni largo. */
+  /** K45: largo de la bolsa en cm (el cargado a mano o, si no hay, cilindro / posturas); null si no hay confeccion ni largo. */
   largo: number | null;
   /** L45. */
   bolsasAprox: number;
@@ -80,9 +80,11 @@ export function calcularOt(d: OtDatos): OtCalculo {
   const factorMedio: 1 | 2 = c.abierto === "Medio" ? 2 : 1;
   const ancho = e.medida / factorMedio;
   const hayConfeccion = c.tipo !== "Sin Confeccion";
-  const largo = !hayConfeccion ? null : i.cilindro ? i.cilindro / posturasEfectivas : (c.largo ?? null);
+  // El largo cargado manda; si no hay, sale del cilindro. En 109 de las 738 OT
+  // de 2026 el largo se piso a mano con el de la bolsa (01-004: cilindro 30, largo 25).
+  const largo = !hayConfeccion ? null : c.largo ? c.largo : i.cilindro ? i.cilindro / posturasEfectivas : null;
 
-  // Bolsas: la cuenta fisica (el largo ya es cilindro / posturas).
+  // Bolsas: la cuenta fisica (el largo ya es por bolsa).
   const unidBase = largo ? (e.metros / largo) * 100 : 0;
   const bolsasAprox = unidBase * factorMedio;
   const pistas = c.pista === "Doble" ? 2 : 1;

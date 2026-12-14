@@ -78,6 +78,7 @@ type ItemForm = {
   solapa: boolean;
   ultrasonido: boolean;
   refilado: boolean;
+  abiertoMedio: boolean;
   aclaracion: string;
   extra: string;
   margen: string; // en %
@@ -109,6 +110,7 @@ const nuevoItem = (key: number): ItemForm => ({
   solapa: false,
   ultrasonido: false,
   refilado: false,
+  abiertoMedio: false,
   aclaracion: "",
   extra: "0",
   margen: "15",
@@ -149,6 +151,7 @@ function entradaDe(f: ItemForm) {
     solapa: f.solapa || undefined,
     ultrasonido: f.ultrasonido || undefined,
     refilado: f.refilado || undefined,
+    abiertoMedio: (f.categoria === "bolsa" && f.abiertoMedio) || undefined,
     aclaracion: f.aclaracion.trim() || undefined,
     extra: Number.isNaN(num(f.extra)) ? 0 : num(f.extra),
     margen: (Number.isNaN(num(f.margen)) ? 0 : num(f.margen)) / 100,
@@ -269,6 +272,7 @@ function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
     solapa: e.solapa ?? false,
     ultrasonido: e.ultrasonido ?? false,
     refilado: e.refilado ?? false,
+    abiertoMedio: e.abiertoMedio ?? false,
     aclaracion: e.aclaracion ?? "",
     extra: aTexto(e.extra),
     margen: pctTexto(e.margen),
@@ -442,6 +446,7 @@ export function EditorPresupuesto({
       solapa: d.solapa ?? false,
       ultrasonido: d.ultrasonido ?? false,
       refilado: d.refilado ?? false,
+      abiertoMedio: d.abiertoMedio ?? false,
       ...(d.categoria === "bobina" && it.categoria !== "bobina" && { unidadVenta: "Kg" as const }),
     };
     const n = { ...it, ...patch };
@@ -673,7 +678,7 @@ export function EditorPresupuesto({
               </Campo>
 
               {/* 2. Medidas: ancho x largo / micrones. */}
-              <Campo etiqueta="Ancho (cm) *">
+              <Campo etiqueta={it.tipo === "Lamina" ? "Ancho de la lámina (cm) *" : it.abiertoMedio ? "Ancho del film (cm) *" : "Ancho (cm) *"}>
                 <input value={it.ancho} onChange={(e) => cambiar(it.key, { ancho: e.target.value })} inputMode="decimal" className="input" />
               </Campo>
               <Campo etiqueta={it.categoria === "bobina" ? "Largo (cm, opcional)" : "Largo (cm) *"}>
@@ -762,6 +767,7 @@ export function EditorPresupuesto({
                     ["solapa", "Solapa"],
                     ["ultrasonido", "Ultrasonido"],
                     ["refilado", "Refilado"],
+                    ["abiertoMedio", "Abierta al medio (2 por ancho)"],
                   ] as const
                 ).map(([campo, etiqueta]) => (
                   <label key={campo} className="flex items-center gap-2">

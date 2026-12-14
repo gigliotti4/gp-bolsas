@@ -1,7 +1,7 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
-import { formatearMinutos, tintasTexto } from "@/lib/ot/formato";
+import { colorFilmTexto, formatearMinutos, tintasTexto } from "@/lib/ot/formato";
 import { EMPRESA } from "./condiciones";
 
 /** Datos que necesita el PDF de la OT; sin dependencias de la base ni de Next. */
@@ -207,7 +207,7 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
                 <Par k="Mts x bob" v={o(e.mtsPorBobina)} />
                 <Par k="Total bob" v={c.totalBobinas > 0 ? n1.format(c.totalBobinas) : PUNTOS} />
                 <Par k="Material" v={o(e.material)} />
-                <Par k="Color" v={o(e.color)} />
+                <Par k="Color" v={o(colorFilmTexto(e))} />
                 <Par k="Bob. tipo" v={o(e.bobinaTipo)} />
                 <Par k="Tratado" v={o(e.tratado)} />
                 <Par k="% Lineal" v={`${n1.format(e.pctLineal)} %`} />

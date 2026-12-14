@@ -28,6 +28,7 @@ export const MAQUINAS_EXTRUSION = [
   "Gonza-Plast",
   "Oxi-Plast",
   "Terceros",
+  "3",
 ] as const;
 export type MaquinaExtrusion = (typeof MAQUINAS_EXTRUSION)[number];
 
@@ -46,12 +47,12 @@ export const COEF_MATERIAL_OT: Record<MaterialOt, number> = {
   "B/D Rec": 0.0184,
 };
 
-/** D23. */
-export const COLORES_FILM = ["Cristal", "Natural", "Blanco", "Negro"] as const;
+/** D23. "Color" lleva el nombre aparte (amarillo, rosa, "RosaF1761"): se uso en 2026. */
+export const COLORES_FILM = ["Cristal", "Natural", "Blanco", "Negro", "Color"] as const;
 export type ColorFilm = (typeof COLORES_FILM)[number];
 
-/** D25: tipo de bobina; los numeros son fuelle en cm. */
-export const BOBINA_TIPOS = ["Tubo", "Ab 1/Lado", "Lamina", "F/Americ", "3", "5", "7", "9", "12", "15"] as const;
+/** D25: tipo de bobina; los numeros son fuelle en cm (los que se usaron en las OT de 2026). */
+export const BOBINA_TIPOS = ["Tubo", "Ab 1/Lado", "Lamina", "F/Americ", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "15", "18", "20"] as const;
 export type BobinaTipo = (typeof BOBINA_TIPOS)[number];
 
 /** D27: caras tratadas. */
@@ -85,12 +86,13 @@ export type PosturaImpresion = (typeof POSTURAS_IMPRESION)[number];
 
 // --- Confeccion --------------------------------------------------------------
 
-/** K43. */
-export const CONFECCIONES_OT = ["Fondo", "Lateral", "Troquelado", "Sin Confeccion"] as const;
+/** K43. Camiseta y Fondo Sin Soldar se usaron en las OT de 2026 aunque no estaban en la lista del Excel. */
+export const CONFECCIONES_OT = ["Fondo", "Lateral", "Troquelado", "Camiseta", "Fondo Sin Soldar", "Sin Confeccion"] as const;
 export type ConfeccionOt = (typeof CONFECCIONES_OT)[number];
 
 export const REFILADOS = ["4 Cm"] as const;
-export const ABIERTOS = ["1/Lado", "Medio"] as const;
+/** "Extrusora": el film ya sale abierto de la extrusora (OT de 2026). */
+export const ABIERTOS = ["1/Lado", "Medio", "Extrusora"] as const;
 export type Abierto = (typeof ABIERTOS)[number];
 export const PERFORACIONES = ["Riñon", "Circulo", "Percha"] as const;
 export const ADHESIVOS = ["Comun", "Inviolable"] as const;

@@ -64,9 +64,11 @@ export function calcularItem(
 
   // Kg y unidades por cada 1000 m de film. La confeccion se cobra por bolsa;
   // la unidad de venta es la bolsa o, en una bobina con sus metros, la bobina.
+  // El coeficiente es el de un tubo (dos capas); la lamina es una sola capa,
+  // como en la OT. Abierto al medio salen dos bolsas por ancho de film.
   const coef = buscar(t.coefMaterial, item.material, "Coeficiente del material");
-  const kg = item.ancho * item.micrones * coef;
-  const bolsas = item.largo > 0 ? 100000 / item.largo : 0;
+  const kg = item.ancho * item.micrones * coef * (item.tipo === "Lamina" ? 0.5 : 1);
+  const bolsas = item.largo > 0 ? (100000 / item.largo) * (item.abiertoMedio ? 2 : 1) : 0;
   const bobinas = bobina && item.metrosBobina ? 1000 / item.metrosBobina : 0;
   const unid = bobinas > 0 ? bobinas : bolsas;
   if (item.unidadVenta === "Unid" && unid === 0) {

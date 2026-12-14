@@ -41,7 +41,11 @@ export interface ItemEntrada {
   /** Tubo, Lamina, Fuelle o Ab 1 Lado. Opcional por los items viejos (ver `tipoDe` en descripcion-item). */
   tipo?: TipoItem;
   unidadVenta: UnidadVenta;
-  /** Ancho en cm. Ya incluye el fuelle (confirmado por el cliente). */
+  /**
+   * Ancho del film en cm, como la medida de la OT. Ya incluye el fuelle
+   * (confirmado por el cliente). En una lamina es el ancho de la lamina (una
+   * sola capa: pesa la mitad que un tubo del mismo ancho).
+   */
   ancho: number;
   /** Largo en cm. En una bobina es opcional (0 = sin largo). */
   largo: number;
@@ -77,6 +81,8 @@ export interface ItemEntrada {
   solapa?: boolean;
   ultrasonido?: boolean;
   refilado?: boolean;
+  /** Abierto al medio: salen dos bolsas por ancho de film (OT 07-045, 09-045, 12-003). No cambia el kg por metro. */
+  abiertoMedio?: boolean;
   /** Texto libre que se agrega al final de la descripcion armada ("(OCTOGONOS IMPRESION) NARANJA"). No entra en el calculo. */
   aclaracion?: string;
 }

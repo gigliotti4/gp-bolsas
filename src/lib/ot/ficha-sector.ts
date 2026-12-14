@@ -1,5 +1,5 @@
 import type { OtCalculo } from "./calculo";
-import { formatearMinutos, medidaTexto, tintasTexto } from "./formato";
+import { colorFilmTexto, formatearMinutos, medidaTexto, tintasTexto } from "./formato";
 import type { OtDatos } from "./input";
 import type { Sector } from "./opciones";
 
@@ -21,7 +21,7 @@ export function fichaSector(d: OtDatos, c: OtCalculo, sector: Sector): [string, 
         ["Máquina", sd(d.extrusion.maquina)],
         ["Medida × micronaje", `${n2.format(d.extrusion.medida)} cm × ${n0.format(d.extrusion.micronaje)} mic`],
         ["Metros", `${n0.format(d.extrusion.metros)} m${d.extrusion.mtsPorBobina ? ` · ${n0.format(d.extrusion.mtsPorBobina)} m/bob` : ""}`],
-        ["Material", `${sd(d.extrusion.material)} · ${sd(d.extrusion.color)} · ${sd(d.extrusion.bobinaTipo)}`],
+        ["Material", `${sd(d.extrusion.material)} · ${sd(colorFilmTexto(d.extrusion))} · ${sd(d.extrusion.bobinaTipo)}`],
         ["Tratado", sd(d.extrusion.tratado)],
         ["Kg totales", kg(c.kgTotal)],
         ["Material / lineal / master", `${n1.format(c.kgMaterial)} / ${n1.format(c.kgLineal)} / ${n2.format(c.kgMaster)} kg`],

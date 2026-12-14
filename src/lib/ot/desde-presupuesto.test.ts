@@ -58,7 +58,7 @@ describe("otDesdePresupuesto", () => {
     expect(d.impresion.cilindro).toBe(25);
     expect(d.impresion.posturas).toBe(1);
     expect(d.impresion.postura).toBeNull();
-    expect(d.confeccion.tipo).toBe("Lateral");
+    expect(d.confeccion.tipo).toBe("Camiseta");
     expect(d.confeccion.troquelado).toBe("Si");
     expect(d.embalaje.tipo).toBe("Bolsa");
     // Lo que sale pasa la validacion y se puede calcular.
@@ -78,7 +78,7 @@ describe("otDesdePresupuesto", () => {
   it("reciclados van a B/D Rec y abierto al medio se respeta", () => {
     const ot = otDesdePresupuesto(origen({ material: "Rec. Color", confeccion: "Ab/Medio", adicional: "", colorMaster: "Color" }), HOY);
     expect(ot.datos.extrusion.material).toBe("B/D Rec");
-    expect(ot.datos.extrusion.color).toBeNull();
+    expect(ot.datos.extrusion.color).toBe("Color");
     expect(ot.datos.confeccion.abierto).toBe("Medio");
     expect(ot.datos.confeccion.tipo).toBe("Fondo");
   });
@@ -188,5 +188,32 @@ describe("ordenSchema", () => {
     ot.datos.impresion.cilindro = null;
     ot.datos.confeccion.tipo = "Sin Confeccion";
     expect(ordenSchema.safeParse(ot).success).toBe(true);
+  });
+
+  it("sin master el film es cristal, o natural si es A/D", () => {
+    expect(otDesdePresupuesto(origen({ colorMaster: "", material: "B/D" }), HOY).datos.extrusion.color).toBe("Cristal");
+    expect(otDesdePresupuesto(origen({ colorMaster: "", material: "A/D" }), HOY).datos.extrusion.color).toBe("Natural");
+    expect(otDesdePresupuesto(origen({ colorMaster: "", material: "Rec Tuti" }), HOY).datos.extrusion.color).toBe("Cristal");
+  });
+
+  it("los metros salen enteros cuando se vende por kg (VICKY: 35 kg)", () => {
+    const ot = otDesdePresupuesto(origen({ unidadVenta: "Kg" }, { cantidad: 35, resultado: { kgPor1000m: 32.2, unidPor1000m: 0 } }), HOY);
+    expect(ot.datos.extrusion.metros).toBe(1087);
+  });
+
+  it("fondo sin soldar pasa como su propia confeccion", () => {
+    expect(otDesdePresupuesto(origen({ adicional: "Fondo S/Soldar" }), HOY).datos.confeccion.tipo).toBe("Fondo Sin Soldar");
+  });
+
+  it("abierta al medio: la mitad de metros, abierto Medio y las bolsas pedidas en la OT", () => {
+    const ot = otDesdePresupuesto(
+      origen({ abiertoMedio: true, ancho: 22, largo: 12, colores: 0, fuelle: undefined, confeccion: "Bs Tubo", adicional: "Lateral" }, { cantidad: 10_000 }),
+      HOY,
+    );
+    expect(ot.datos.confeccion.abierto).toBe("Medio");
+    expect(ot.datos.extrusion.medida).toBe(22);
+    expect(ot.datos.extrusion.metros).toBe(600); // 10000 bolsas x 12 cm / 2 por ancho
+    expect(ordenSchema.safeParse(ot).success).toBe(true);
+    expect(calcularOt(ot.datos).bolsasAprox).toBe(10_000);
   });
 });

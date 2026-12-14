@@ -43,6 +43,7 @@ const entradaSchema = z
     solapa: z.boolean().optional(),
     ultrasonido: z.boolean().optional(),
     refilado: z.boolean().optional(),
+    abiertoMedio: z.boolean().optional(),
     aclaracion: z.string().trim().max(120, "La aclaración admite hasta 120 caracteres.").optional(),
   })
   .superRefine((e, ctx) => {

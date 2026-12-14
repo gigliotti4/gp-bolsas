@@ -65,6 +65,8 @@ export const otDatosSchema = z
       metros: z.number({ error: "Ingresá los metros." }).min(0, "Los metros no pueden ser negativos.").max(1_000_000), // D19
       mtsPorBobina: z.number().positive("Los metros por bobina deben ser mayores a 0.").nullable(), // D21
       color: z.enum(COLORES_FILM).nullable(), // D23
+      /** Nombre del color cuando el film es "Color" (amarillo, "RosaF1761"). */
+      colorDetalle: texto(40).optional(),
       bobinaTipo: z.enum(BOBINA_TIPOS).nullable(), // D25
       tratado: z.enum(TRATADOS).nullable(), // D27
       material: z.enum(MATERIALES_OT).nullable(), // G15
@@ -90,7 +92,7 @@ export const otDatosSchema = z
     }),
     confeccion: z.object({
       tipo: z.enum(CONFECCIONES_OT), // K43
-      /** Largo de la bolsa cuando no hay cilindro (bolsa sin imprimir: OT 12-030 Tidar). Con cilindro manda el cilindro. */
+      /** Largo de la bolsa. Sin cilindro es obligatorio (OT 12-030 Tidar); con cilindro es opcional y, si se carga, manda sobre cilindro / posturas. */
       largo: z.number().positive("El largo debe ser mayor a 0.").max(1000, "El largo máximo es 1000 cm.").nullable().optional(), // K45
       refilado: z.enum(REFILADOS).nullable(), // I47
       abierto: z.enum(ABIERTOS).nullable(), // K47

@@ -242,6 +242,14 @@ describe("leerDescripcion", () => {
     });
   });
 
+  it("abierta al medio se escribe en la confeccion y se vuelve a leer", () => {
+    const texto = armarDescripcion({ ...base, colores: 0, abiertoMedio: true, adicional: "Lateral" });
+    expect(texto).toBe("Bs Tubo Cristal B/D de 25x50/60mic - Sin Imp - Conf Lateral + Abierta al medio");
+    expect(leerDescripcion(texto).abiertoMedio).toBe(true);
+    expect(leerDescripcion("Bs Tubo B/D Cristal de 22x12/60mic - Ab/Medio").abiertoMedio).toBe(true);
+    expect(leerDescripcion("Bs Tubo B/D Cristal de 22x12/60mic").abiertoMedio).toBeUndefined();
+  });
+
   it("variantes de escritura: Ab/1L, Bco, rec tuti, 12,5", () => {
     expect(leerDescripcion("Bs Ab/1L -Bco A/D de 12,5x15/40mic - Imp 1C/2C - Conf Lateral")).toMatchObject({
       tipo: "Ab 1 Lado",

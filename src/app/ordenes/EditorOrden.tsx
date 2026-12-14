@@ -55,6 +55,7 @@ type Form = {
     metros: string;
     mtsPorBobina: string;
     color: string;
+    colorDetalle: string;
     bobinaTipo: string;
     tratado: string;
     material: string;
@@ -125,6 +126,7 @@ function aForm(p: OrdenPayload): Form {
       metros: txt(d.extrusion.metros),
       mtsPorBobina: txt(d.extrusion.mtsPorBobina),
       color: txt(d.extrusion.color),
+      colorDetalle: d.extrusion.colorDetalle ?? "",
       bobinaTipo: txt(d.extrusion.bobinaTipo),
       tratado: txt(d.extrusion.tratado),
       material: txt(d.extrusion.material),
@@ -199,6 +201,7 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         metros: numO(f.extrusion.metros, 0),
         mtsPorBobina: numONull(f.extrusion.mtsPorBobina),
         color: oNull(f.extrusion.color),
+        ...(f.extrusion.color === "Color" && f.extrusion.colorDetalle.trim() !== "" ? { colorDetalle: f.extrusion.colorDetalle.trim() } : {}),
         bobinaTipo: oNull(f.extrusion.bobinaTipo),
         tratado: oNull(f.extrusion.tratado),
         material: oNull(f.extrusion.material),
@@ -233,8 +236,8 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         ultrasonido: oNull(f.confeccion.ultrasonido),
         troquelado: oNull(f.confeccion.troquelado),
         troquelManual: oNull(f.confeccion.troquelManual),
-        // Con cilindro el largo sale de el; el cargado a mano se descarta.
-        largo: f.impresion.cilindro.trim() === "" ? numONull(f.confeccion.largo) : null,
+        // Con cilindro el largo es opcional: vacio, sale del cilindro / posturas.
+        largo: numONull(f.confeccion.largo),
         pista: f.confeccion.pista,
       },
       embalaje: {
@@ -299,11 +302,13 @@ function Num({
   onChange,
   lista,
   id,
+  placeholder,
 }: {
   valor: string;
   onChange: (v: string) => void;
   lista?: readonly number[];
   id?: string;
+  placeholder?: string;
 }) {
   return (
     <>
@@ -311,6 +316,7 @@ function Num({
         value={valor}
         onChange={(e) => onChange(e.target.value)}
         inputMode="decimal"
+        placeholder={placeholder}
         className="input"
         list={lista ? id : undefined}
       />
@@ -493,6 +499,17 @@ export function EditorOrden({
           <Campo etiqueta="Color">
             <Sel valor={e.color} onChange={(v) => setE("color", v)} opciones={COLORES_FILM} vacio="Sin definir" />
           </Campo>
+          {e.color === "Color" && (
+            <Campo etiqueta="Nombre del color">
+              <input
+                value={e.colorDetalle}
+                onChange={(ev) => setE("colorDetalle", ev.target.value)}
+                maxLength={40}
+                placeholder="Ej.: amarillo, RosaF1761"
+                className="input"
+              />
+            </Campo>
+          )}
           <Campo etiqueta="Bobina / fuelle">
             <Sel valor={e.bobinaTipo} onChange={(v) => setE("bobinaTipo", v)} opciones={BOBINA_TIPOS} vacio="Sin definir" />
           </Campo>
@@ -558,12 +575,14 @@ export function EditorOrden({
           <Campo etiqueta="Confección">
             <Sel valor={c.tipo} onChange={(v) => setC("tipo", v)} opciones={CONFECCIONES_OT} />
           </Campo>
-          <Campo etiqueta={i.cilindro.trim() === "" ? "Largo de la bolsa (cm)" : "Largo (sale del cilindro)"}>
-            {i.cilindro.trim() === "" ? (
-              <Num valor={c.largo} onChange={(v) => setC("largo", v)} />
-            ) : (
-              <input value={calculo ? (calculo.largo === null ? "—" : n2.format(calculo.largo)) : ""} disabled className="input disabled:opacity-60" />
-            )}
+          <Campo etiqueta={i.cilindro.trim() === "" ? "Largo de la bolsa (cm)" : "Largo (vacío: cilindro ÷ bolsas por vuelta)"}>
+            <Num
+              valor={c.largo}
+              onChange={(v) => setC("largo", v)}
+              placeholder={
+                i.cilindro.trim() !== "" && num(i.cilindro) > 0 ? n2.format(num(i.cilindro) / (num(i.posturas) || 1)) : undefined
+              }
+            />
           </Campo>
           <Campo etiqueta="Abierto">
             <Sel valor={c.abierto} onChange={(v) => setC("abierto", v)} opciones={ABIERTOS} vacio="No" />

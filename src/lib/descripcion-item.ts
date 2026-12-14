@@ -128,6 +128,7 @@ export function armarDescripcion(e: ItemEntrada): string {
     e.solapa ? "Solapa" : null,
     e.ultrasonido ? "Ultrasonido" : null,
     e.refilado ? "Refilado" : null,
+    e.abiertoMedio ? "Abierta al medio" : null,
   ].filter(Boolean);
   const confeccion = partes.length > 0 ? `Conf ${partes.join(" + ")}` : "Sin Conf";
   const aclaracion = e.aclaracion?.trim() || null;
@@ -155,6 +156,7 @@ export type DatosLeidos = Partial<
     | "solapa"
     | "ultrasonido"
     | "refilado"
+    | "abiertoMedio"
   >
 > & { categoria: CategoriaItem };
 
@@ -217,6 +219,7 @@ export function leerDescripcion(texto: string): DatosLeidos {
   if (/solapa/.test(t)) d.solapa = true;
   if (/ultra\s*sonido|ultrasonido/.test(t)) d.ultrasonido = true;
   if (/refilad/.test(t)) d.refilado = true;
+  if (/(abiert[oa]|ab\.?)\s*(al\s*)?\/?\s*medio/.test(t)) d.abiertoMedio = true;
 
   if (/camiseta/.test(t)) d.adicional = "Camiseta";
   else if (/troquel/.test(t)) d.adicional = "Troquelado";

@@ -235,6 +235,24 @@ describe("reglas del motor", () => {
     expect(() => calcularItem({ ...base, categoria: "bolsa", largo: 0, unidadVenta: "Kg" }, t, SIN_FACTURA)).toThrow(/largo/);
   });
 
+  it("la lamina es una sola capa: pesa la mitad que un tubo del mismo ancho", () => {
+    // Bob Lamina 54/70 de Sigas: el ancho que se carga es el de la lamina, como en la OT.
+    const tubo = calcularItem({ ...base, tipo: "Tubo" }, t, SIN_FACTURA);
+    const lamina = calcularItem({ ...base, tipo: "Lamina" }, t, SIN_FACTURA);
+    expect(lamina.kgPor1000m).toBeCloseTo(tubo.kgPor1000m / 2, 10);
+    // Por kg el precio es el mismo; por unidad, la mitad de material.
+    expect(lamina.desglose.material).toBeCloseTo(tubo.desglose.material / 2, 6);
+  });
+
+  it("abierta al medio salen dos bolsas por ancho: mismo kg por metro, el doble de bolsas", () => {
+    // OT 09-045: Bs Tubo 22x12, abierta al medio.
+    const entera = calcularItem(base, t, SIN_FACTURA);
+    const medio = calcularItem({ ...base, abiertoMedio: true }, t, SIN_FACTURA);
+    expect(medio.kgPor1000m).toBe(entera.kgPor1000m);
+    expect(medio.unidPor1000m).toBe(entera.unidPor1000m * 2);
+    expect(precioVenta(medio, "Unid", "30 dias")).toBeCloseTo(precioVenta(entera, "Unid", "30 dias") / 2, 6);
+  });
+
   it("falla si falta la tarifa en lugar de devolver 0", () => {
     expect(() => calcularItem({ ...base, material: "XX" }, t, SIN_FACTURA)).toThrow(/XX/);
     expect(() => calcularItem({ ...base, confeccion: "Inexistente" }, t, SIN_FACTURA)).toThrow(

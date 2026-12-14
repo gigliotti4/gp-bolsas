@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Datos y scripts locales, fuera de git (PGlite, respaldos, relevamientos).
+    ".data/**",
   ]),
 ]);
 

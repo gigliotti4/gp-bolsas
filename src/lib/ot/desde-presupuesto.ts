@@ -36,14 +36,18 @@ function materialOt(material: string): MaterialOt | null {
   return null;
 }
 
-function colorFilm(colorMaster: string): ColorFilm | null {
+/** Color del film. Sin master el film sale del color del material: el A/D es natural y el resto cristal. */
+function colorFilm(colorMaster: string, material: string): ColorFilm | null {
   switch (colorMaster) {
     case "Bco":
       return "Blanco";
     case "Cristal":
     case "Natural":
     case "Negro":
+    case "Color":
       return colorMaster;
+    case "":
+      return material === "A/D" ? "Natural" : "Cristal";
     default:
       return null;
   }
@@ -85,18 +89,21 @@ export function otDesdePresupuesto(o: OrigenPresupuesto, hoy: Date): OrdenPayloa
   d.extrusion.micronaje = e.micrones;
   d.extrusion.material = materialOt(e.material);
   d.extrusion.pctMaster = Math.round(e.masterPct * 10000) / 100;
-  d.extrusion.color = colorFilm(e.colorMaster);
+  d.extrusion.color = colorFilm(e.colorMaster, e.material);
   d.extrusion.bobinaTipo = bobinaTipo(e);
   if (bobina && e.metrosBobina) d.extrusion.mtsPorBobina = e.metrosBobina;
+  const porAncho = !bobina && e.abiertoMedio ? 2 : 1;
   if (o.cantidad !== null && o.cantidad > 0) {
-    d.extrusion.metros =
+    const metros =
       e.unidadVenta === "Unid"
         ? bobina && e.metrosBobina
           ? o.cantidad * e.metrosBobina
-          : (o.cantidad * e.largo) / 100
+          : (o.cantidad * e.largo) / 100 / porAncho
         : o.resultado.kgPor1000m > 0
           ? (o.cantidad / o.resultado.kgPor1000m) * 1000
           : 0;
+    // Metros enteros: por kg la cuenta da decimales (1086,96 m).
+    d.extrusion.metros = Math.round(metros);
   }
 
   d.impresion.colores = Math.min(e.colores, 6);
@@ -107,14 +114,16 @@ export function otDesdePresupuesto(o: OrigenPresupuesto, hoy: Date): OrdenPayloa
   d.impresion.postura = e.colores === 0 ? "Sin Impresión" : null;
 
   // Tubo y Lamina como adicional son de items viejos: describen el tipo, no una confeccion.
-  if (adic === "Lateral" || adic === "Camiseta") d.confeccion.tipo = "Lateral";
+  if (adic === "Lateral") d.confeccion.tipo = "Lateral";
+  else if (adic === "Camiseta") d.confeccion.tipo = "Camiseta";
   else if (adic === "Troquelado") d.confeccion.tipo = "Troquelado";
-  else if (adic === "Fondo" || adic === "Fondo S/Soldar") d.confeccion.tipo = "Fondo";
+  else if (adic === "Fondo S/Soldar") d.confeccion.tipo = "Fondo Sin Soldar";
+  else if (adic === "Fondo") d.confeccion.tipo = "Fondo";
   else if (bobina || (e.confeccion === "" && (adic === "" || adic === "Tubo" || adic === "Lamina"))) d.confeccion.tipo = "Sin Confeccion";
   else d.confeccion.tipo = "Fondo";
 
   if (tipo === "Ab 1 Lado") d.confeccion.abierto = "1/Lado";
-  if (e.confeccion === "Ab/Medio") d.confeccion.abierto = "Medio";
+  if (e.confeccion === "Ab/Medio" || porAncho === 2) d.confeccion.abierto = "Medio";
   // Extras de confeccion del item; los adicionales combinados son de items viejos.
   if (e.refilado || e.confeccion === "Ab 1/L+Ref 4cm" || adic === "Refilado") d.confeccion.refilado = "4 Cm";
   const perforacion = perforacionDe(e);

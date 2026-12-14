@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot/etapas";
-import { fechaCorta, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
+import { colorFilmTexto, fechaCorta, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { etapasDeOrden } from "@/lib/produccion";
@@ -132,7 +132,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             ["Máquina", sd(d.extrusion.maquina)],
             ["Medida × micronaje", `${n2.format(d.extrusion.medida)} cm × ${n0.format(d.extrusion.micronaje)} mic`],
             ["Metros", `${n0.format(d.extrusion.metros)} m${d.extrusion.mtsPorBobina ? ` · ${n0.format(d.extrusion.mtsPorBobina)} m/bob` : ""}`],
-            ["Material", `${sd(d.extrusion.material)} · ${sd(d.extrusion.color)} · ${sd(d.extrusion.bobinaTipo)}`],
+            ["Material", `${sd(d.extrusion.material)} · ${sd(colorFilmTexto(d.extrusion))} · ${sd(d.extrusion.bobinaTipo)}`],
             ["Kg totales", kgTxt(c.kgTotal)],
             ["Material / lineal / master", `${n1.format(c.kgMaterial)} / ${n1.format(c.kgLineal)} / ${n2.format(c.kgMaster)} kg`],
             ["Bobinas", c.totalBobinas > 0 ? `${n1.format(c.totalBobinas)} · ${kgTxt(c.kgPorBobina)} c/u` : "—"],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calcularOt } from "./calculo";
-import { formatearMinutos, medidaTexto, pesoAproxPallet, tintasTexto } from "./formato";
+import { colorFilmTexto, formatearMinutos, medidaTexto, pesoAproxPallet, tintasTexto } from "./formato";
 import { datosVacios, type OtDatos } from "./input";
 
 /** Caso de referencia armado a mano con las formulas del Excel. */
@@ -58,6 +58,18 @@ describe("calcularOt", () => {
     expect(c.bolsasAprox).toBe(20_000);
     // O57 multiplica por las posturas (confirmado por la fabrica).
     expect(c.tiempoConfeccionMin).toBe(800);
+  });
+
+  it("el largo cargado manda sobre cilindro / posturas (OT 01-004: cilindro 30, largo 25)", () => {
+    const d = datosBase();
+    d.impresion.cilindro = 30;
+    d.extrusion.metros = 4000;
+    d.confeccion.largo = 25;
+    const c = calcularOt(d);
+    expect(c.largo).toBe(25);
+    expect(c.bolsasAprox).toBe(16_000); // lo que dice el PDF
+    d.confeccion.largo = null;
+    expect(calcularOt(d).largo).toBe(30);
   });
 
   it("'Continuo' (posturas null) cuenta como 1", () => {
@@ -227,5 +239,14 @@ describe("tintasTexto", () => {
   it("sin nombres (o en una OT vieja) muestra un guion", () => {
     expect(tintasTexto({ colores: 2, tintas: [] })).toBe("—");
     expect(tintasTexto({ colores: 2 })).toBe("—");
+  });
+});
+
+describe("colorFilmTexto", () => {
+  it("muestra el nombre cuando el film es de color", () => {
+    expect(colorFilmTexto({ color: "Color", colorDetalle: "Amarillo" })).toBe("Amarillo");
+    expect(colorFilmTexto({ color: "Color" })).toBe("Color");
+    expect(colorFilmTexto({ color: "Cristal", colorDetalle: "ignorado" })).toBe("Cristal");
+    expect(colorFilmTexto({ color: null })).toBeNull();
   });
 });
