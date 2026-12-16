@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { FileCheck, Plus, X } from "lucide-react";
+import { ArrowDownToLine, FileCheck, Plus, Save, X } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 import {
   CONDICIONES_ENTREGA_NV,
@@ -14,7 +14,7 @@ import {
 } from "@/lib/nota-venta";
 import { CONDICIONES_IVA } from "@/lib/facturacion";
 import { TIPOS_DOCUMENTO } from "@/lib/cuit";
-import { crearNotaVenta, type NotaVentaState } from "@/app/notas-venta/actions";
+import { crearNotaVenta, editarNotaVenta, type NotaVentaState } from "@/app/notas-venta/actions";
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
 const numeroAr = (n: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 4 }).format(n);
@@ -33,10 +33,21 @@ type Renglon = {
   articuloNuevo: boolean;
 };
 
+/** Datos para modificar una nota ya emitida (mismo numero). */
+export type EdicionNota = {
+  notaId: number;
+  condicionEntrega: string;
+  observaciones: string;
+  /** Cantidad segun la OT de cada item (remitido o producido), por presupuestoItemId. */
+  sugerencias: Record<number, { cantidad: number; texto: string }>;
+};
+
 /**
  * Formulario de la nota de venta, precargado desde el presupuesto: se puede
  * ajustar cantidad y precio (p. ej. redondear 7,63 a 8), sacar renglones o
  * agregar uno suelto. El servidor vuelve a validar y calcula los importes.
+ * Con `edicion` modifica una nota emitida: sin datos del cliente y con el
+ * codigo de articulo de los items fijo.
  */
 export function EditorNotaVenta({
   presupuestoId,
@@ -45,7 +56,8 @@ export function EditorNotaVenta({
   hoy,
   conFactura,
   cliente: clienteInicial,
-  numeroClienteNuevo,
+  numeroClienteNuevo = null,
+  edicion,
 }: {
   presupuestoId: number;
   renglones: RenglonBorrador[];
@@ -56,13 +68,15 @@ export function EditorNotaVenta({
   /** Datos actuales de la ficha del cliente; al emitir se guardan los que se completen. */
   cliente: Record<CampoClienteNv, string>;
   /** Numero que se le asigna al cliente al emitir si no tenia ("637"), o null. */
-  numeroClienteNuevo: string | null;
+  numeroClienteNuevo?: string | null;
+  edicion?: EdicionNota;
 }) {
-  const [state, action, pendiente] = useActionState<NotaVentaState, FormData>(crearNotaVenta, undefined);
+  const [state, action, pendiente] = useActionState<NotaVentaState, FormData>(edicion ? editarNotaVenta : crearNotaVenta, undefined);
+  // Al modificar, `hoy` es la fecha de la nota.
   const [fecha, setFecha] = useState(hoy);
   const [condVenta, setCondVenta] = useState(condicionVenta);
-  const [condEntrega, setCondEntrega] = useState<string>(CONDICIONES_ENTREGA_NV[0]);
-  const [observaciones, setObservaciones] = useState("Cantidades mas/menos");
+  const [condEntrega, setCondEntrega] = useState<string>(edicion?.condicionEntrega ?? CONDICIONES_ENTREGA_NV[0]);
+  const [observaciones, setObservaciones] = useState(edicion?.observaciones ?? "Cantidades mas/menos");
   const [cliente, setCliente] = useState(clienteInicial);
   const campo = (k: CampoClienteNv, v: string) => setCliente((prev) => ({ ...prev, [k]: v }));
   // Avisos en vivo con el mismo schema que usa el servidor; los vacios los marca el navegador (required).
@@ -104,6 +118,11 @@ export function EditorNotaVenta({
   const quitar = (key: number) => setFilas((prev) => prev.filter((f) => f.key !== key));
 
   const incluidas = filas.filter((f) => f.incluir);
+  /** Lo remitido o producido en la OT del item, si difiere de lo escrito. */
+  const sugerencia = (f: Renglon) => {
+    const s = f.presupuestoItemId !== null ? edicion?.sugerencias[f.presupuestoItemId] : undefined;
+    return s && numeroDeTextoNv(f.cantidad) !== s.cantidad ? s : null;
+  };
   const subtotal = (f: Renglon) => {
     const c = numeroDeTextoNv(f.cantidad);
     const p = numeroDeTextoNv(f.precio);
@@ -111,8 +130,7 @@ export function EditorNotaVenta({
   };
   const total = incluidas.reduce((acc, f) => acc + (subtotal(f) ?? 0), 0);
 
-  const payloadJson = JSON.stringify({
-    presupuestoId,
+  const comun = {
     fecha,
     condicionVenta: condVenta,
     condicionEntrega: condEntrega,
@@ -125,8 +143,8 @@ export function EditorNotaVenta({
       unidad: f.unidad,
       precio: f.precio,
     })),
-    cliente,
-  });
+  };
+  const payloadJson = JSON.stringify(edicion ? { notaId: edicion.notaId, ...comun } : { presupuestoId, ...comun, cliente });
 
   return (
     <form action={action} className="flex flex-col gap-5">
@@ -161,6 +179,7 @@ export function EditorNotaVenta({
         </label>
       </div>
 
+      {!edicion && (
       <section className="flex flex-col gap-3 rounded-btn border border-line p-4">
         <div>
           <h3 className="text-lg">Datos del cliente</h3>
@@ -215,6 +234,7 @@ export function EditorNotaVenta({
           )}
         </div>
       </section>
+      )}
 
       <div className="overflow-x-auto rounded-btn border border-line">
         <table className="w-full text-left text-sm">
@@ -244,8 +264,14 @@ export function EditorNotaVenta({
                     />
                   </td>
                   <td className="px-3 py-2">
-                    <input value={f.codigo} onChange={(e) => cambiar(f.key, { codigo: e.target.value })} aria-label="Código" className="input w-48" />
-                    {f.presupuestoItemId !== null && (
+                    <input
+                      value={f.codigo}
+                      onChange={(e) => cambiar(f.key, { codigo: e.target.value })}
+                      readOnly={edicion !== undefined && f.presupuestoItemId !== null}
+                      aria-label="Código"
+                      className="input w-48"
+                    />
+                    {f.presupuestoItemId !== null && !edicion && (
                       <p className="mt-1 text-xs text-foreground/70">
                         {f.codigo.trim() !== f.codigoOriginal
                           ? "Se revisa al emitir"
@@ -278,6 +304,17 @@ export function EditorNotaVenta({
                         <option value="Kg">kg</option>
                       </select>
                     </div>
+                    {sugerencia(f) && (
+                      <div className="mt-1 flex items-center justify-end gap-1 text-xs text-foreground/70">
+                        <span>{sugerencia(f)!.texto}</span>
+                        <BotonIcono
+                          icono={ArrowDownToLine}
+                          titulo="Usar esta cantidad"
+                          tono="brand"
+                          onClick={() => cambiar(f.key, { cantidad: numeroAr(sugerencia(f)!.cantidad) })}
+                        />
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <input
@@ -313,7 +350,15 @@ export function EditorNotaVenta({
           <Plus size={18} aria-hidden="true" /> Agregar renglón
         </button>
         <button type="submit" disabled={pendiente || incluidas.length === 0} className="btn btn-primary disabled:opacity-60">
-          <FileCheck size={18} aria-hidden="true" /> {pendiente ? "Emitiendo…" : "Emitir nota de venta"}
+          {edicion ? (
+            <>
+              <Save size={18} aria-hidden="true" /> {pendiente ? "Guardando…" : "Guardar cambios"}
+            </>
+          ) : (
+            <>
+              <FileCheck size={18} aria-hidden="true" /> {pendiente ? "Emitiendo…" : "Emitir nota de venta"}
+            </>
+          )}
         </button>
         {state?.error && (
           <p role="alert" className="rounded-btn aviso-error px-3 py-2 text-sm">

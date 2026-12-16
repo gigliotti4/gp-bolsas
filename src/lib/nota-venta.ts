@@ -3,6 +3,7 @@ import { armarDescripcion } from "./descripcion-item";
 import { normalizarCuit, TIPOS_DOCUMENTO, validarCuit } from "./cuit";
 import { CONDICIONES_IVA } from "./facturacion";
 import type { ItemEntrada } from "./pricing/types";
+import type { CambioHistorial } from "./historial";
 
 /**
  * Nota de venta: el pedido confirmado que hasta ahora se hacia en iPN
@@ -234,6 +235,97 @@ export const notaVentaSchema = z.object({
 });
 export type NotaVentaPayload = z.input<typeof notaVentaSchema>;
 export type NotaVentaDatos = z.output<typeof notaVentaSchema>;
+
+// --- Modificacion de una nota emitida (ajuste por lo producido) --------------
+
+/** Lo que se puede cambiar de una nota emitida: todo menos el presupuesto y el cliente. */
+export const edicionNotaVentaSchema = notaVentaSchema.omit({ presupuestoId: true, cliente: true }).extend({
+  notaId: z.number().int().positive(),
+});
+export type EdicionNotaVentaPayload = z.input<typeof edicionNotaVentaSchema>;
+export type EdicionNotaVentaDatos = z.output<typeof edicionNotaVentaSchema>;
+
+export type SugerenciaCantidad = { cantidad: number; origen: "remitido" | "producido" };
+
+/**
+ * Cantidad a cobrar segun la OT del renglon ("se cobra la cantidad entregada"):
+ * lo remitido (cantidad, o kg si el renglon es en kg) o, sin remitos, lo
+ * producido en la ultima etapa terminada si esta en la misma unidad.
+ */
+export function cantidadSugeridaNv(
+  unidad: (typeof UNIDADES_NOTA_VENTA)[number],
+  remitos: readonly { cantidad: number | null; kg: number | null }[],
+  etapas: readonly { orden: number; estado: string; producido: number | null; unidadProducido: string | null }[],
+): SugerenciaCantidad | null {
+  const remitido = remitos.reduce((acc, r) => acc + ((unidad === "Kg" ? r.kg : r.cantidad) ?? 0), 0);
+  if (remitido > 0) return { cantidad: Math.round(remitido * 1000) / 1000, origen: "remitido" };
+  const ultima = [...etapas].filter((e) => e.estado === "terminada").sort((a, b) => b.orden - a.orden)[0];
+  const unidadEtapa = unidad === "Kg" ? "kg" : "unidades";
+  if (ultima && ultima.unidadProducido === unidadEtapa && ultima.producido !== null && ultima.producido > 0) {
+    return { cantidad: ultima.producido, origen: "producido" };
+  }
+  return null;
+}
+
+/** Con nota de venta emitida se factura lo que dice la nota (puede estar ajustada); si no, el presupuesto. */
+export function totalAFacturar(totalPresupuesto: number, notas: readonly { estado: string; total: number }[]): number {
+  const emitidas = notas.filter((n) => n.estado === "emitida");
+  return emitidas.length === 0 ? totalPresupuesto : redondear2(emitidas.reduce((acc, n) => acc + n.total, 0));
+}
+
+export type NotaVentaParaHistorial = {
+  fecha: string;
+  condicionVenta: string;
+  condicionEntrega: string;
+  observaciones: string | null;
+  total: number;
+  renglones: { presupuestoItemId: number | null; descripcion: string; cantidad: number; unidad: string; precio: number }[];
+};
+
+const fmtImporte = (n: number) => `$ ${n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmtCantidad = (n: number, unidad: string) => `${n.toLocaleString("es-AR", { maximumFractionDigits: 3 })} ${unidad === "Kg" ? "kg" : "u."}`;
+const fmtFecha = (iso: string) => iso.split("-").reverse().join("/");
+
+/**
+ * Diferencias entre la nota antes y despues de modificarla, ya como texto. Los
+ * renglones se emparejan por el item del presupuesto y, los sueltos, por la
+ * descripcion.
+ */
+export function cambiosNotaVenta(antes: NotaVentaParaHistorial, despues: NotaVentaParaHistorial): CambioHistorial[] {
+  const cambios: CambioHistorial[] = [];
+  const campo = (nombre: string, a: string, d: string) => {
+    if (a !== d) cambios.push({ campo: nombre, antes: a, despues: d });
+  };
+  campo("Fecha", fmtFecha(antes.fecha), fmtFecha(despues.fecha));
+  campo("Condición de venta", antes.condicionVenta, despues.condicionVenta);
+  campo("Condición de entrega", antes.condicionEntrega, despues.condicionEntrega);
+  campo("Observaciones", antes.observaciones ?? "—", despues.observaciones ?? "—");
+
+  type R = NotaVentaParaHistorial["renglones"][number];
+  const clave = (r: R) => (r.presupuestoItemId !== null ? `i${r.presupuestoItemId}` : `d${r.descripcion.trim().toLowerCase()}`);
+  const previos = new Map(antes.renglones.map((r) => [clave(r), r]));
+  const vistos = new Set<string>();
+  for (const r of despues.renglones) {
+    const k = clave(r);
+    const a = previos.get(k);
+    vistos.add(k);
+    if (!a) {
+      cambios.push({ campo: `Renglón agregado: ${r.descripcion}`, antes: "—", despues: `${fmtCantidad(r.cantidad, r.unidad)} x ${fmtImporte(r.precio)}` });
+      continue;
+    }
+    const nombre = r.descripcion.length > 60 ? `${r.descripcion.slice(0, 57)}…` : r.descripcion;
+    campo(`${nombre}: descripción`, a.descripcion, r.descripcion);
+    campo(`${nombre}: cantidad`, fmtCantidad(a.cantidad, a.unidad), fmtCantidad(r.cantidad, r.unidad));
+    campo(`${nombre}: precio`, fmtImporte(a.precio), fmtImporte(r.precio));
+  }
+  for (const a of antes.renglones) {
+    if (!vistos.has(clave(a))) {
+      cambios.push({ campo: `Renglón quitado: ${a.descripcion}`, antes: `${fmtCantidad(a.cantidad, a.unidad)} x ${fmtImporte(a.precio)}`, despues: "—" });
+    }
+  }
+  campo("Total", fmtImporte(antes.total), fmtImporte(despues.total));
+  return cambios;
+}
 
 // --- Importe en letras ("Son Pesos QUINIENTOS SESENTA Y CUATRO MIL ... CON 35/100.-") ---
 

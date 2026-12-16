@@ -4,7 +4,7 @@ import { and, eq, max, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { articulos, clientes, notasVenta, notasVentaItems, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { articulos, clientes, comprobantes, notasVenta, notasVentaItems, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
 import { codigosParaRenglones, numeroClienteTexto } from "@/lib/articulos-ipn";
 import { contextoCodigos } from "@/lib/articulos";
 import { registrarHistorial } from "@/lib/historial-datos";
@@ -13,7 +13,9 @@ import { esViolacionUnica } from "@/lib/db-errores";
 import {
   ESTADOS_PRESUPUESTO_CON_NV,
   PUNTO_VENTA_NOTA_VENTA,
+  cambiosNotaVenta,
   datosClienteNvSchema,
+  edicionNotaVentaSchema,
   formatearNumeroNotaVenta,
   notaVentaSchema,
   siguienteNumeroNotaVenta,
@@ -27,6 +29,9 @@ export type NotaVentaState = { error?: string } | undefined;
 
 /** Corta la transaccion si el presupuesto cambio de estado mientras se armaba la nota. */
 class PresupuestoCambio extends Error {}
+
+/** Corta la modificacion: la nota se anulo o el presupuesto se facturo mientras tanto. */
+class NotaNoModificable extends Error {}
 
 /**
  * Emite la nota de venta de un presupuesto (lo que antes se hacia en iPN).
@@ -258,4 +263,107 @@ export async function anularNotaVenta(formData: FormData) {
   revalidatePath("/notas-venta");
   revalidatePath(`/notas-venta/${id}`);
   revalidatePath(`/presupuestos/${n.presupuestoId}`);
+}
+
+/**
+ * Modifica una nota emitida (p. ej. produccion saco mas unidades): mismo
+ * numero, renglones y total nuevos. Solo mientras el presupuesto no tenga
+ * facturas: despues el ajuste va por nota de credito o debito.
+ */
+export async function editarNotaVenta(_prev: NotaVentaState, formData: FormData): Promise<NotaVentaState> {
+  const usuario = await requerirPermiso("presupuestos.editar");
+
+  let crudo: unknown;
+  try {
+    crudo = JSON.parse(String(formData.get("payload") ?? ""));
+  } catch {
+    return { error: "No se pudo leer la nota de venta. Recargá la página e intentá de nuevo." };
+  }
+  const r = edicionNotaVentaSchema.safeParse(crudo);
+  if (!r.success) {
+    const issue = r.error.issues[0];
+    const renglon = issue?.path[0] === "renglones" && typeof issue.path[1] === "number" ? `Renglón ${issue.path[1] + 1}: ` : "";
+    return { error: `${renglon}${issue?.message ?? "Datos inválidos."}` };
+  }
+  const d = r.data;
+
+  const [n] = await db
+    .select({ presupuestoId: notasVenta.presupuestoId, vendedorId: presupuestos.vendedorId, estado: notasVenta.estado })
+    .from(notasVenta)
+    .innerJoin(presupuestos, eq(notasVenta.presupuestoId, presupuestos.id))
+    .where(eq(notasVenta.id, d.notaId))
+    .limit(1);
+  if (!n) return { error: "La nota de venta no existe." };
+  if (!presupuestoAlAlcance(usuario, n.vendedorId)) return { error: "Esa nota de venta no es tuya." };
+  if (n.estado !== "emitida") return { error: "Una nota anulada no se puede modificar." };
+
+  const idsItems = new Set(
+    (await db.select({ id: presupuestoItems.id }).from(presupuestoItems).where(eq(presupuestoItems.presupuestoId, n.presupuestoId))).map((i) => i.id),
+  );
+  if (d.renglones.some((x) => x.presupuestoItemId !== null && !idsItems.has(x.presupuestoItemId))) {
+    return { error: "Un renglón no corresponde al presupuesto de la nota. Recargá la página." };
+  }
+
+  const total = totalNotaVenta(d.renglones);
+  try {
+    await db.transaction(async (tx) => {
+      // La nota queda bloqueada hasta el final: nadie la anula ni la modifica a la vez.
+      const [nota] = await tx.select().from(notasVenta).where(eq(notasVenta.id, d.notaId)).for("update");
+      if (!nota || nota.estado !== "emitida") throw new NotaNoModificable("La nota de venta se anuló mientras la modificabas.");
+      const [factura] = await tx.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, nota.presupuestoId)).limit(1);
+      if (factura) {
+        throw new NotaNoModificable("El presupuesto ya tiene facturas registradas: el ajuste va por nota de crédito o débito.");
+      }
+      const previos = await tx.select().from(notasVentaItems).where(eq(notasVentaItems.notaId, nota.id)).orderBy(notasVentaItems.orden);
+      // Los renglones que salen de un item conservan su codigo de articulo.
+      const codigoDeItem = new Map(previos.flatMap((x) => (x.presupuestoItemId !== null ? [[x.presupuestoItemId, x.codigo] as const] : [])));
+      const observaciones = d.observaciones === "" ? null : d.observaciones;
+
+      await tx
+        .update(notasVenta)
+        .set({ fecha: d.fecha, condicionVenta: d.condicionVenta, condicionEntrega: d.condicionEntrega, observaciones, total })
+        .where(eq(notasVenta.id, nota.id));
+      await tx.delete(notasVentaItems).where(eq(notasVentaItems.notaId, nota.id));
+      await tx.insert(notasVentaItems).values(
+        d.renglones.map((x, i) => ({
+          notaId: nota.id,
+          orden: i + 1,
+          presupuestoItemId: x.presupuestoItemId,
+          codigo: x.presupuestoItemId !== null && codigoDeItem.has(x.presupuestoItemId) ? codigoDeItem.get(x.presupuestoItemId)! : x.codigo === "" ? null : x.codigo,
+          descripcion: x.descripcion,
+          cantidad: x.cantidad,
+          unidad: x.unidad,
+          precio: x.precio,
+          subtotal: subtotalRenglon(x.cantidad, x.precio),
+        })),
+      );
+
+      const cambios = cambiosNotaVenta(
+        { ...nota, renglones: previos },
+        { fecha: d.fecha, condicionVenta: d.condicionVenta, condicionEntrega: d.condicionEntrega, observaciones, total, renglones: d.renglones },
+      );
+      const numero = formatearNumeroNotaVenta(nota.puntoVenta, nota.numero);
+      const fmt = (x: number) => `$ ${x.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      await registrarHistorial(tx, {
+        entidad: "presupuesto",
+        entidadId: nota.presupuestoId,
+        accion: "nota_venta",
+        usuarioId: usuario.id,
+        resumen:
+          `Modificó la nota de venta ${numero}` +
+          (Math.abs(nota.total - total) >= 0.005 ? `: total ${fmt(nota.total)} → ${fmt(total)}` : cambios.length === 0 ? " (sin cambios)" : ""),
+        cambios,
+      });
+    });
+  } catch (e) {
+    if (e instanceof NotaNoModificable) return { error: e.message };
+    throw e;
+  }
+
+  revalidatePath("/notas-venta");
+  revalidatePath(`/notas-venta/${d.notaId}`);
+  revalidatePath("/presupuestos");
+  revalidatePath(`/presupuestos/${n.presupuestoId}`);
+  revalidatePath("/");
+  redirect(`/notas-venta/${d.notaId}`);
 }

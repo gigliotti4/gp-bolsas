@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ItemEntrada } from "./pricing/types";
 import {
+  cambiosNotaVenta,
+  cantidadSugeridaNv,
+  edicionNotaVentaSchema,
+  totalAFacturar,
   condicionVentaSugerida,
   descripcionSugerida,
   domicilioCliente,
@@ -174,5 +178,70 @@ describe("esFechaReal", () => {
     expect(esFechaReal("2026-13-01")).toBe(false);
     expect(esFechaReal("2026-04-31")).toBe(false);
     expect(esFechaReal("1999-12-31")).toBe(false);
+  });
+});
+
+describe("modificar una nota emitida", () => {
+  const etapa = (orden: number, estado: string, producido: number | null, unidadProducido: string | null) => ({ orden, estado, producido, unidadProducido });
+
+  it("sugiere lo remitido antes que lo producido", () => {
+    const r = cantidadSugeridaNv("Unid", [{ cantidad: 2000, kg: 50 }, { cantidad: 1520, kg: 40 }], [etapa(3, "terminada", 3600, "unidades")]);
+    expect(r).toEqual({ cantidad: 3520, origen: "remitido" });
+    expect(cantidadSugeridaNv("Kg", [{ cantidad: 2000, kg: 50.5 }], [])).toEqual({ cantidad: 50.5, origen: "remitido" });
+  });
+
+  it("sin remitos usa la ultima etapa terminada si esta en la misma unidad", () => {
+    const etapas = [etapa(1, "terminada", 120, "kg"), etapa(3, "terminada", 3600, "unidades"), etapa(2, "terminada", 900, "m")];
+    expect(cantidadSugeridaNv("Unid", [], etapas)).toEqual({ cantidad: 3600, origen: "producido" });
+    // La ultima terminada es confeccion (unidades): no sirve para un renglon en kg.
+    expect(cantidadSugeridaNv("Kg", [], etapas)).toBeNull();
+    expect(cantidadSugeridaNv("Unid", [], [etapa(3, "en_curso", null, null)])).toBeNull();
+  });
+
+  it("factura el total de las notas emitidas, o el del presupuesto si no hay", () => {
+    expect(totalAFacturar(1000, [])).toBe(1000);
+    expect(totalAFacturar(1000, [{ estado: "emitida", total: 1100.5 }])).toBe(1100.5);
+    expect(totalAFacturar(1000, [{ estado: "anulada", total: 900 }])).toBe(1000);
+    expect(totalAFacturar(1000, [{ estado: "anulada", total: 900 }, { estado: "emitida", total: 1200 }])).toBe(1200);
+  });
+
+  it("arma los cambios para el historial", () => {
+    const base = {
+      fecha: "2026-12-16",
+      condicionVenta: "Contado",
+      condicionEntrega: "Retira el cliente",
+      observaciones: null,
+      total: 615671.76,
+      renglones: [
+        { presupuestoItemId: 7, descripcion: "Bolsa 40x30", cantidad: 3333, unidad: "Unid", precio: 184.72 },
+        { presupuestoItemId: null, descripcion: "Polímero", cantidad: 1, unidad: "Unid", precio: 1000 },
+      ],
+    };
+    const despues = {
+      ...base,
+      total: 650214.4,
+      renglones: [
+        { presupuestoItemId: 7, descripcion: "Bolsa 40x30", cantidad: 3520, unidad: "Unid", precio: 184.72 },
+        { presupuestoItemId: null, descripcion: "Flete", cantidad: 1, unidad: "Unid", precio: 5000 },
+      ],
+    };
+    const c = cambiosNotaVenta(base, despues);
+    expect(c.map((x) => x.campo)).toEqual(["Bolsa 40x30: cantidad", "Renglón agregado: Flete", "Renglón quitado: Polímero", "Total"]);
+    expect(c[0]).toMatchObject({ antes: "3.333 u.", despues: "3.520 u." });
+    expect(cambiosNotaVenta(base, base)).toEqual([]);
+  });
+
+  it("valida la edicion sin pedir cliente ni presupuesto", () => {
+    const r = edicionNotaVentaSchema.safeParse({
+      notaId: 3,
+      fecha: "2026-12-16",
+      condicionVenta: "Contado",
+      condicionEntrega: "Retira el cliente",
+      observaciones: "",
+      renglones: [{ presupuestoItemId: 7, codigo: "205-Super-01", descripcion: "Bolsa", cantidad: "3.520", unidad: "Unid", precio: "184,72" }],
+    });
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.renglones[0].cantidad).toBe(3520);
+    expect(edicionNotaVentaSchema.safeParse({ notaId: 3, fecha: "2026-02-30", condicionVenta: "x", condicionEntrega: "y", observaciones: "", renglones: [] }).success).toBe(false);
   });
 });

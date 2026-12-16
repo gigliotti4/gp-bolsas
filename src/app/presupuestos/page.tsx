@@ -7,6 +7,7 @@ import { ESTADOS_PRESUPUESTO, clientes, presupuestoItems, presupuestos, usuarios
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { facturadoPorPresupuesto } from "@/lib/comprobantes";
 import { resumenDesdeFacturado } from "@/lib/facturacion";
+import { totalesNvPorPresupuesto } from "@/lib/notas-venta";
 import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
 import { BuscadorPresupuestos } from "./BuscadorPresupuestos";
 
@@ -62,7 +63,9 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .groupBy(presupuestos.id, clientes.razonSocial, usuarios.nombre)
     .orderBy(desc(presupuestos.id))
     .limit(200);
-  const facturado = veFacturacion ? await facturadoPorPresupuesto(filas.filter((f) => f.estado === "aceptado").map((f) => f.id)) : new Map<number, number>();
+  const aceptados = veFacturacion ? filas.filter((f) => f.estado === "aceptado").map((f) => f.id) : [];
+  // Con nota de venta emitida se factura el total de la nota (puede estar ajustada a lo entregado).
+  const [facturado, totalesNv] = await Promise.all([facturadoPorPresupuesto(aceptados), totalesNvPorPresupuesto(aceptados)]);
 
   return (
     <>
@@ -109,7 +112,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
                   <td className="px-4 py-3 text-right">{peso.format(Number(f.total))}</td>
                   {veFacturacion && (
                     <td className="px-4 py-3 text-xs">
-                      {f.estado === "aceptado" ? resumenDesdeFacturado(Number(f.total), facturado.get(f.id) ?? 0).texto : ""}
+                      {f.estado === "aceptado" ? resumenDesdeFacturado(totalesNv.get(f.id) ?? Number(f.total), facturado.get(f.id) ?? 0).texto : ""}
                     </td>
                   )}
                 </tr>

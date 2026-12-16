@@ -1,18 +1,21 @@
 import "server-only";
-import { and, asc, desc, eq, max, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clientes,
   notasVenta,
   notasVentaItems,
+  ordenesTrabajo,
+  otEtapas,
   presupuestos,
+  remitos,
   usuarios,
   vendedores,
   type Cliente,
   type NotaVenta,
   type NotaVentaItem,
 } from "@/db/schema";
-import { PUNTO_VENTA_NOTA_VENTA, siguienteNumeroNotaVenta } from "@/lib/nota-venta";
+import { PUNTO_VENTA_NOTA_VENTA, cantidadSugeridaNv, siguienteNumeroNotaVenta, type SugerenciaCantidad } from "@/lib/nota-venta";
 
 export type NotaVentaResumen = Pick<NotaVenta, "id" | "puntoVenta" | "numero" | "fecha" | "total" | "estado">;
 
@@ -112,4 +115,59 @@ export async function vendedorParaNota(usuarioPresupuesto: number, vendedorDelCl
     if (v) return v.nombre;
   }
   return u?.nombre ?? null;
+}
+
+export type SugerenciaRenglon = SugerenciaCantidad & { ot: string };
+
+/**
+ * Cantidad sugerida para cada item del presupuesto segun su OT (no cancelada):
+ * lo remitido o lo producido. Clave = presupuestoItemId. Si un item tiene
+ * varias OT se toma la mas nueva que tenga datos.
+ */
+export async function sugerenciasDeNota(
+  renglones: readonly { presupuestoItemId: number | null; unidad: "Unid" | "Kg" }[],
+): Promise<Map<number, SugerenciaRenglon>> {
+  const salida = new Map<number, SugerenciaRenglon>();
+  const ids = [...new Set(renglones.flatMap((r) => (r.presupuestoItemId === null ? [] : [r.presupuestoItemId])))];
+  if (ids.length === 0) return salida;
+  const ots = await db
+    .select({ id: ordenesTrabajo.id, numero: ordenesTrabajo.numero, itemId: ordenesTrabajo.presupuestoItemId })
+    .from(ordenesTrabajo)
+    .where(and(inArray(ordenesTrabajo.presupuestoItemId, ids), ne(ordenesTrabajo.estado, "cancelada")))
+    .orderBy(desc(ordenesTrabajo.id));
+  if (ots.length === 0) return salida;
+  const idsOt = ots.map((o) => o.id);
+  const [rems, etapas] = await Promise.all([
+    db.select({ ordenId: remitos.ordenId, cantidad: remitos.cantidad, kg: remitos.kg }).from(remitos).where(inArray(remitos.ordenId, idsOt)),
+    db
+      .select({ ordenId: otEtapas.ordenId, orden: otEtapas.orden, estado: otEtapas.estado, producido: otEtapas.producido, unidadProducido: otEtapas.unidadProducido })
+      .from(otEtapas)
+      .where(inArray(otEtapas.ordenId, idsOt)),
+  ]);
+  for (const r of renglones) {
+    if (r.presupuestoItemId === null || salida.has(r.presupuestoItemId)) continue;
+    for (const ot of ots.filter((o) => o.itemId === r.presupuestoItemId)) {
+      const s = cantidadSugeridaNv(
+        r.unidad,
+        rems.filter((x) => x.ordenId === ot.id),
+        etapas.filter((x) => x.ordenId === ot.id),
+      );
+      if (s) {
+        salida.set(r.presupuestoItemId, { ...s, ot: ot.numero });
+        break;
+      }
+    }
+  }
+  return salida;
+}
+
+/** Suma de las notas emitidas por presupuesto (lo que se factura si hay nota). Sin fila = sin nota emitida. */
+export async function totalesNvPorPresupuesto(ids: readonly number[]): Promise<Map<number, number>> {
+  if (ids.length === 0) return new Map();
+  const filas = await db
+    .select({ presupuestoId: notasVenta.presupuestoId, total: sql<number>`sum(${notasVenta.total})` })
+    .from(notasVenta)
+    .where(and(inArray(notasVenta.presupuestoId, [...ids]), eq(notasVenta.estado, "emitida")))
+    .groupBy(notasVenta.presupuestoId);
+  return new Map(filas.map((f) => [f.presupuestoId, Math.round(Number(f.total) * 100) / 100]));
 }

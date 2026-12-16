@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { FileDown } from "lucide-react";
+import { FileDown, Pencil } from "lucide-react";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { comprobantes } from "@/db/schema";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
@@ -36,6 +39,13 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
   if (!nv || !presupuestoAlAlcance(usuario, nv.presupuesto.vendedorId)) notFound();
   const { nota, cliente, items } = nv;
   const anulada = nota.estado === "anulada";
+  const puedeEditar = tienePermiso(usuario, "presupuestos.editar");
+  // Se modifica hasta que se factura: despues el ajuste va por nota de credito o debito.
+  const [factura] =
+    !anulada && puedeEditar
+      ? await db.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, nota.presupuestoId)).limit(1)
+      : [];
+  const modificable = !anulada && puedeEditar && !factura;
   const domicilio = domicilioCliente(cliente);
 
   return (
@@ -124,7 +134,15 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
         <a href={`/notas-venta/${nota.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">
           <FileDown size={18} aria-hidden="true" /> Descargar PDF
         </a>
-        {!anulada && tienePermiso(usuario, "presupuestos.editar") && <BotonAnular id={nota.id} />}
+        {modificable && (
+          <Link href={`/notas-venta/${nota.id}/editar`} className="btn btn-secondary">
+            <Pencil size={18} aria-hidden="true" /> Modificar
+          </Link>
+        )}
+        {!anulada && puedeEditar && <BotonAnular id={nota.id} />}
+        {!anulada && puedeEditar && factura && (
+          <span className="text-xs text-foreground/70">Ya está facturada: el ajuste va por nota de crédito o débito.</span>
+        )}
         <Link href="/notas-venta" className="ml-auto text-sm font-semibold text-brand hover:underline">
           ← Volver al listado
         </Link>

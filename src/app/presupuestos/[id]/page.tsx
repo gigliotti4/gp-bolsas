@@ -14,7 +14,7 @@ import { Historial } from "@/components/Historial";
 import { comprobantesDePresupuesto, ultimoPuntoVenta } from "@/lib/comprobantes";
 import { borradorFactura, hoyIso, resumenFacturacion } from "@/lib/facturacion";
 import { comisionDelPresupuesto } from "@/lib/comisiones-datos";
-import { ESTADOS_PRESUPUESTO_CON_NV, formatearNumeroNotaVenta } from "@/lib/nota-venta";
+import { ESTADOS_PRESUPUESTO_CON_NV, formatearNumeroNotaVenta, totalAFacturar } from "@/lib/nota-venta";
 import { notasDePresupuesto } from "@/lib/notas-venta";
 import { fraccionAPorcentaje } from "@/lib/comisiones";
 import { PanelFacturacion } from "./PanelFacturacion";
@@ -74,9 +74,13 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   const otDelItem = (itemId: number) => ordenes.find((o) => o.presupuestoItemId === itemId);
   const itemsSinOt = creaOrdenes && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
   // Facturacion: con permiso, y solo con el presupuesto aceptado.
-  const facturacion = factura && p.estado === "aceptado" ? resumenFacturacion(totalCompleto, comprobantes) : null;
+  // Con nota de venta emitida se factura lo que dice la nota (puede estar ajustada a lo entregado).
+  const aFacturar = totalAFacturar(totalCompleto, notasVenta);
+  const nvEmitidas = notasVenta.filter((x) => x.estado === "emitida");
+  const segunNv = nvEmitidas.length > 0 ? ` según ${nvEmitidas.map((x) => `NV ${formatearNumeroNotaVenta(x.puntoVenta, x.numero)}`).join(" y ")}` : "";
+  const facturacion = factura && p.estado === "aceptado" ? resumenFacturacion(aFacturar, comprobantes) : null;
   const borrador = facturacion
-    ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total: totalCompleto, comprobantes })
+    ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total: aFacturar, comprobantes })
     : null;
   // Comision del vendedor: la ve quien administra vendedores, sobre el presupuesto aceptado.
   const comision = veComision ? await comisionDelPresupuesto(pres) : null;
@@ -114,7 +118,10 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
       {facturacion && (facturacion.estado === "sin_facturar" || facturacion.estado === "parcial") && (
         <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
           Falta facturar <strong>{peso.format(facturacion.saldo)}</strong>
-          {facturacion.estado === "parcial" ? ` (ya se facturaron ${peso.format(facturacion.facturado)} de ${peso.format(totalCompleto)})` : ` (de ${peso.format(totalCompleto)})`}.
+          {facturacion.estado === "parcial"
+            ? ` (ya se facturaron ${peso.format(facturacion.facturado)} de ${peso.format(aFacturar)}${segunNv})`
+            : ` (de ${peso.format(aFacturar)}${segunNv})`}
+          .
           {!p.conFactura && " El presupuesto se cotizó sin factura."} Registrá el comprobante en la sección Facturación.
         </p>
       )}
