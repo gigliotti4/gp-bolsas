@@ -63,13 +63,19 @@ const entradaSchema = z
     }
   });
 
-export const itemSchema = z.object({
-  descripcion: z.string().trim().max(200),
-  codigoInterno: z.string().trim().max(50),
-  /** Unidades o kg pedidos. Opcional: sin cantidad solo se informa el precio. */
-  cantidad: z.number().positive().nullable(),
-  entrada: entradaSchema,
-});
+export const itemSchema = z
+  .object({
+    descripcion: z.string().trim().max(200),
+    codigoInterno: z.string().trim().max(50),
+    /** Unidades o kg pedidos. Opcional: sin cantidad solo se informa el precio. */
+    cantidad: z.number().positive("La cantidad debe ser mayor a 0.").max(100_000_000, "La cantidad es como máximo 100.000.000.").nullable(),
+    entrada: entradaSchema,
+  })
+  .superRefine((it, ctx) => {
+    if (it.cantidad !== null && it.entrada.unidadVenta === "Unid" && !Number.isInteger(it.cantidad)) {
+      ctx.addIssue({ code: "custom", path: ["cantidad"], message: "Por unidad la cantidad va sin decimales." });
+    }
+  });
 
 export const presupuestoSchema = z.object({
   clienteId: z.number().int().positive("Elegí el cliente."),

@@ -2,13 +2,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FileDown, Pencil } from "lucide-react";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { comprobantes } from "@/db/schema";
+import { comprobantes, presupuestoItems } from "@/db/schema";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
-import { domicilioCliente, formatearNumeroNotaVenta, importeEnLetras } from "@/lib/nota-venta";
+import { domicilioCliente, formatearNumeroNotaVenta, importeEnLetras, renglonDesdeItem } from "@/lib/nota-venta";
 import { cargarNotaVenta } from "@/lib/notas-venta";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { BotonAnular } from "./BotonAnular";
@@ -46,6 +46,13 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
       ? await db.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, nota.presupuestoId)).limit(1)
       : [];
   const modificable = !anulada && puedeEditar && !factura;
+  // Precio del item en el presupuesto, para marcar los renglones que lo cambiaron.
+  const idsItems = items.flatMap((it) => (it.presupuestoItemId === null ? [] : [it.presupuestoItemId]));
+  const precioItem = new Map(
+    idsItems.length === 0
+      ? []
+      : (await db.select().from(presupuestoItems).where(inArray(presupuestoItems.id, idsItems))).map((it) => [it.id, renglonDesdeItem(it).precio]),
+  );
   const domicilio = domicilioCliente(cliente);
 
   return (
@@ -109,7 +116,12 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
                 <td className="px-4 py-3 text-right">
                   {cant(it.cantidad)} {it.unidad === "Kg" ? "kg" : "u."}
                 </td>
-                <td className="px-4 py-3 text-right">{peso.format(it.precio)}</td>
+                <td className="px-4 py-3 text-right">
+                  {peso.format(it.precio)}
+                  {it.presupuestoItemId !== null && precioItem.has(it.presupuestoItemId) && precioItem.get(it.presupuestoItemId) !== it.precio && (
+                    <span className="block text-xs text-danger">Presupuesto: {peso.format(precioItem.get(it.presupuestoItemId)!)}</span>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-right font-semibold text-strong">{peso.format(it.subtotal)}</td>
               </tr>
             ))}
@@ -139,7 +151,7 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
             <Pencil size={18} aria-hidden="true" /> Modificar
           </Link>
         )}
-        {!anulada && puedeEditar && <BotonAnular id={nota.id} />}
+        {!anulada && puedeEditar && !factura && <BotonAnular id={nota.id} />}
         {!anulada && puedeEditar && factura && (
           <span className="text-xs text-foreground/70">Ya está facturada: el ajuste va por nota de crédito o débito.</span>
         )}

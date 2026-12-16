@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, like } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -207,13 +207,12 @@ export async function guardarPresupuesto(
   for (let intento = 0; intento < 4 && nuevoId === null; intento++) {
     try {
       nuevoId = await db.transaction(async (tx) => {
+        // El mayor por numero, no por texto: "2026-10000" va despues de "2026-9999".
         const [ultimo] = await tx
-          .select({ numero: presupuestos.numero })
+          .select({ n: sql<number | null>`max(cast(split_part(${presupuestos.numero}, '-', 2) as integer))` })
           .from(presupuestos)
-          .where(like(presupuestos.numero, `${anio}-%`))
-          .orderBy(desc(presupuestos.numero))
-          .limit(1);
-        const siguiente = ultimo ? Number(ultimo.numero.split("-")[1]) + 1 : 1;
+          .where(like(presupuestos.numero, `${anio}-%`));
+        const siguiente = Number(ultimo?.n ?? 0) + 1;
         const numero = `${anio}-${String(siguiente).padStart(4, "0")}`;
 
         const [pres] = await tx
@@ -375,6 +374,9 @@ export async function registrarComprobante(_prev: ComprobanteState, formData: Fo
   const importes = calcularImportes(d.neto, d.alicuota);
   try {
     await db.transaction(async (tx) => {
+      // Bloquea el presupuesto: no se modifica ni anula su nota de venta mientras se registra la factura.
+      const [vigente] = await tx.select({ estado: presupuestos.estado }).from(presupuestos).where(eq(presupuestos.id, presupuestoId)).for("update");
+      if (vigente?.estado !== "aceptado") throw new PresupuestoCambio();
       await tx.insert(comprobantes).values({
         presupuestoId,
         clienteId: p.clienteId,
@@ -401,6 +403,7 @@ export async function registrarComprobante(_prev: ComprobanteState, formData: Fo
       });
     });
   } catch (e) {
+    if (e instanceof PresupuestoCambio) return { error: "El presupuesto dejó de estar aceptado. Recargá la página." };
     if (esViolacionUnica(e)) {
       return { error: `Ya hay un comprobante ${ETIQUETA_TIPO_COMPROBANTE[d.tipo]} ${formatearNumeroComprobante(d.puntoVenta, d.numero)} registrado.` };
     }

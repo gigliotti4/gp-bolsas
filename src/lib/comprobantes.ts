@@ -39,8 +39,20 @@ export async function ultimoPuntoVenta(): Promise<number | null> {
 }
 
 /** Presupuestos aceptados con total y saldo a facturar de al menos $1 (tarjeta del inicio). */
+/**
+ * Total completo del presupuesto en SQL, con la misma regla que `cargarPresupuesto`:
+ * renglones redondeados a centavos mas el polimero si se cobra. Subconsulta
+ * correlacionada sobre `presupuestos` (para listados).
+ */
+export const totalCompletoSql = sql<number>`(
+  coalesce((select sum(round((${presupuestoItems.cantidad} * ${presupuestoItems.precio})::numeric, 2)) from ${presupuestoItems} where ${presupuestoItems.presupuestoId} = ${presupuestos.id}), 0)
+  + case when ${presupuestos.cobraPolimero}
+      then coalesce((select round(sum(coalesce((${presupuestoItems.resultado}->>'polimero')::numeric, 0)), 2) from ${presupuestoItems} where ${presupuestoItems.presupuestoId} = ${presupuestos.id}), 0)
+      else 0 end
+)::float8`;
+
 export async function aceptadosSinFacturar(): Promise<number> {
-  const total = sql<number>`coalesce((select sum(${presupuestoItems.cantidad} * ${presupuestoItems.precio}) from ${presupuestoItems} where ${presupuestoItems.presupuestoId} = ${presupuestos.id}), 0)`;
+  const total = totalCompletoSql;
   const facturado = sql<number>`coalesce((select sum(case when ${comprobantes.tipo} in ('NCA', 'NCB') then -${comprobantes.neto} else ${comprobantes.neto} end) from ${comprobantes} where ${comprobantes.presupuestoId} = ${presupuestos.id}), 0)`;
   const [f] = await db
     .select({ n: sql<number>`count(*)` })

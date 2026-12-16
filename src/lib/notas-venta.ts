@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, max, ne, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, max, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clientes,
@@ -131,7 +131,12 @@ export async function sugerenciasDeNota(
   const ids = [...new Set(renglones.flatMap((r) => (r.presupuestoItemId === null ? [] : [r.presupuestoItemId])))];
   if (ids.length === 0) return salida;
   const ots = await db
-    .select({ id: ordenesTrabajo.id, numero: ordenesTrabajo.numero, itemId: ordenesTrabajo.presupuestoItemId })
+    .select({
+      id: ordenesTrabajo.id,
+      numero: ordenesTrabajo.numero,
+      itemId: ordenesTrabajo.presupuestoItemId,
+      embalaje: sql<string | null>`${ordenesTrabajo.datos}->'embalaje'->>'tipo'`,
+    })
     .from(ordenesTrabajo)
     .where(and(inArray(ordenesTrabajo.presupuestoItemId, ids), ne(ordenesTrabajo.estado, "cancelada")))
     .orderBy(desc(ordenesTrabajo.id));
@@ -151,6 +156,7 @@ export async function sugerenciasDeNota(
         r.unidad,
         rems.filter((x) => x.ordenId === ot.id),
         etapas.filter((x) => x.ordenId === ot.id),
+        ot.embalaje === "Bob",
       );
       if (s) {
         salida.set(r.presupuestoItemId, { ...s, ot: ot.numero });
@@ -170,4 +176,22 @@ export async function totalesNvPorPresupuesto(ids: readonly number[]): Promise<M
     .where(and(inArray(notasVenta.presupuestoId, [...ids]), eq(notasVenta.estado, "emitida")))
     .groupBy(notasVenta.presupuestoId);
   return new Map(filas.map((f) => [f.presupuestoId, Math.round(Number(f.total) * 100) / 100]));
+}
+
+/** Si alguna nota emitida del presupuesto ya cobra el polimero (se paga una sola vez). */
+export async function polimeroYaEnNota(presupuestoId: number): Promise<boolean> {
+  const [f] = await db
+    .select({ id: notasVentaItems.id })
+    .from(notasVentaItems)
+    .innerJoin(notasVenta, eq(notasVentaItems.notaId, notasVenta.id))
+    .where(
+      and(
+        eq(notasVenta.presupuestoId, presupuestoId),
+        eq(notasVenta.estado, "emitida"),
+        isNull(notasVentaItems.presupuestoItemId),
+        eq(notasVentaItems.descripcion, "Polímero"),
+      ),
+    )
+    .limit(1);
+  return f !== undefined;
 }

@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
-import { comprobantes } from "@/db/schema";
+import { comprobantes, presupuestoItems } from "@/db/schema";
 import { requerirPermiso } from "@/lib/auth";
-import { formatearNumeroNotaVenta } from "@/lib/nota-venta";
+import { formatearNumeroNotaVenta, renglonDesdeItem, type RenglonBorrador } from "@/lib/nota-venta";
 import { cargarNotaVenta, sugerenciasDeNota } from "@/lib/notas-venta";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { EditorNotaVenta } from "@/app/presupuestos/[id]/nota-venta/EditorNotaVenta";
@@ -33,10 +33,26 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]/edit
   const { nota, cliente, items } = nv;
   const numero = formatearNumeroNotaVenta(nota.puntoVenta, nota.numero);
 
-  const [[factura], sugerencias] = await Promise.all([
+  const [[factura], sugerencias, delPresupuesto] = await Promise.all([
     db.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, nota.presupuestoId)).limit(1),
     sugerenciasDeNota(items),
+    db.select().from(presupuestoItems).where(eq(presupuestoItems.presupuestoId, nota.presupuestoId)).orderBy(asc(presupuestoItems.orden)),
   ]);
+  const precioItem = new Map(delPresupuesto.map((it) => [it.id, renglonDesdeItem(it).precio]));
+  const enLaNota = new Set(items.map((it) => it.presupuestoItemId));
+  const renglones: RenglonBorrador[] = [
+    ...items.map((it) => ({
+      presupuestoItemId: it.presupuestoItemId,
+      codigo: it.codigo ?? "",
+      descripcion: it.descripcion,
+      cantidad: it.cantidad,
+      unidad: it.unidad,
+      precio: it.precio,
+      precioPresupuesto: it.presupuestoItemId !== null ? (precioItem.get(it.presupuestoItemId) ?? null) : null,
+    })),
+    // Los items que no estan en la nota se ofrecen destildados, por si hay que volver a sumarlos.
+    ...delPresupuesto.filter((it) => !enLaNota.has(it.id)).map((it) => ({ ...renglonDesdeItem(it), incluir: false })),
+  ];
   const motivo =
     nota.estado !== "emitida"
       ? "La nota de venta está anulada: no se puede modificar."
@@ -69,14 +85,7 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]/edit
       </div>
       <EditorNotaVenta
         presupuestoId={nv.presupuesto.id}
-        renglones={items.map((it) => ({
-          presupuestoItemId: it.presupuestoItemId,
-          codigo: it.codigo ?? "",
-          descripcion: it.descripcion,
-          cantidad: it.cantidad,
-          unidad: it.unidad,
-          precio: it.precio,
-        }))}
+        renglones={renglones}
         condicionVenta={nota.condicionVenta}
         hoy={nota.fecha}
         conFactura={false}

@@ -70,7 +70,8 @@ export function domicilioCliente(c: DatosDomicilio): string | null {
   return armar(c.direccion, c.localidad, c.codigoPostal, c.provincia) ?? armar(c.direccionFiscal, c.localidadFiscal, c.cpFiscal, c.provinciaFiscal);
 }
 
-const redondear2 = (n: number) => Math.round(n * 100) / 100;
+// EPSILON: 1,005 x 100 da 100,49999… en coma flotante; sin el ajuste redondea a 1,00.
+const redondear2 = (n: number) => Math.round((n + Math.sign(n) * Number.EPSILON) * 100) / 100;
 
 /**
  * Descripcion del renglon. Un item con categoria (desde 2026-12) ya trae la
@@ -101,6 +102,10 @@ export type RenglonBorrador = {
   precio: number;
   /** El codigo todavia no esta en el catalogo: el articulo se crea al emitir. */
   articuloNuevo?: boolean;
+  /** Precio del item en el presupuesto: si el renglon lo cambia, se avisa. */
+  precioPresupuesto?: number | null;
+  /** Arranca destildado (al modificar, los items que no estan en la nota). */
+  incluir?: boolean;
 };
 
 export function renglonDesdeItem(it: {
@@ -118,6 +123,7 @@ export function renglonDesdeItem(it: {
     cantidad: it.cantidad,
     unidad: it.entrada.unidadVenta,
     precio: redondear2(it.precio),
+    precioPresupuesto: redondear2(it.precio),
   };
 }
 
@@ -156,8 +162,26 @@ const renglonSchema = z.object({
   descripcion: z.string().trim().min(1, "Falta la descripción.").max(300, "La descripción puede tener hasta 300 caracteres."),
   cantidad: numero(z.number({ error: "Cantidad inválida." }).positive("La cantidad tiene que ser mayor a 0.")),
   unidad: z.enum(UNIDADES_NOTA_VENTA),
-  precio: numero(z.number({ error: "Precio inválido." }).min(0, "El precio no puede ser negativo.")),
+  precio: numero(
+    z
+      .number({ error: "Precio inválido." })
+      .min(0, "El precio no puede ser negativo.")
+      .refine((x) => Math.abs(x * 100 - Math.round(x * 100)) < 1e-6, "El precio admite hasta 2 decimales."),
+  ),
 });
+
+/** El mismo item del presupuesto no puede ir en dos renglones (el historial y la OT los emparejan por item). */
+const renglonesSchema = z
+  .array(renglonSchema)
+  .min(1, "Incluí al menos un renglón.")
+  .max(50)
+  .refine(
+    (rs) => {
+      const ids = rs.flatMap((r) => (r.presupuestoItemId === null ? [] : [r.presupuestoItemId]));
+      return new Set(ids).size === ids.length;
+    },
+    { message: "Un ítem del presupuesto aparece en dos renglones." },
+  );
 
 // --- Datos del cliente que pide la nota de venta ---------------------------
 
@@ -229,7 +253,7 @@ export const notaVentaSchema = z.object({
   condicionVenta: z.string().trim().min(1, "Falta la condición de venta.").max(60),
   condicionEntrega: z.string().trim().min(1, "Falta la condición de entrega.").max(80),
   observaciones: z.string().trim().max(500, "Las observaciones pueden tener hasta 500 caracteres."),
-  renglones: z.array(renglonSchema).min(1, "Incluí al menos un renglón.").max(50),
+  renglones: renglonesSchema,
   /** Datos del cliente tal cual los cargo el usuario; el servidor los valida con `datosClienteNvSchema`. */
   cliente: z.record(z.string(), z.string()),
 });
@@ -249,19 +273,28 @@ export type SugerenciaCantidad = { cantidad: number; origen: "remitido" | "produ
 
 /**
  * Cantidad a cobrar segun la OT del renglon ("se cobra la cantidad entregada"):
- * lo remitido (cantidad, o kg si el renglon es en kg) o, sin remitos, lo
- * producido en la ultima etapa terminada si esta en la misma unidad.
+ * lo remitido o, sin remitos, lo producido en la ultima etapa cuando ya
+ * terminaron todas. En una OT de bobinas la cantidad del remito son kg (no
+ * unidades): solo sirve para un renglon en kg. Si algun remito no trae el dato
+ * que hace falta, no se sugiere nada (la suma quedaria corta).
  */
 export function cantidadSugeridaNv(
   unidad: (typeof UNIDADES_NOTA_VENTA)[number],
   remitos: readonly { cantidad: number | null; kg: number | null }[],
   etapas: readonly { orden: number; estado: string; producido: number | null; unidadProducido: string | null }[],
+  bobina = false,
 ): SugerenciaCantidad | null {
-  const remitido = remitos.reduce((acc, r) => acc + ((unidad === "Kg" ? r.kg : r.cantidad) ?? 0), 0);
-  if (remitido > 0) return { cantidad: Math.round(remitido * 1000) / 1000, origen: "remitido" };
-  const ultima = [...etapas].filter((e) => e.estado === "terminada").sort((a, b) => b.orden - a.orden)[0];
+  if (remitos.length > 0) {
+    if (bobina && unidad === "Unid") return null;
+    const dato = (r: { cantidad: number | null; kg: number | null }) => (unidad === "Kg" ? (bobina ? (r.cantidad ?? r.kg) : r.kg) : r.cantidad);
+    if (remitos.some((r) => dato(r) === null)) return null;
+    const remitido = remitos.reduce((acc, r) => acc + (dato(r) ?? 0), 0);
+    return remitido > 0 ? { cantidad: Math.round(remitido * 1000) / 1000, origen: "remitido" } : null;
+  }
+  if (etapas.length === 0 || etapas.some((e) => e.estado !== "terminada")) return null;
+  const ultima = [...etapas].sort((a, b) => b.orden - a.orden)[0];
   const unidadEtapa = unidad === "Kg" ? "kg" : "unidades";
-  if (ultima && ultima.unidadProducido === unidadEtapa && ultima.producido !== null && ultima.producido > 0) {
+  if (ultima.unidadProducido === unidadEtapa && ultima.producido !== null && ultima.producido > 0) {
     return { cantidad: ultima.producido, origen: "producido" };
   }
   return null;

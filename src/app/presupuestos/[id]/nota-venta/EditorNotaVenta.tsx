@@ -31,6 +31,7 @@ type Renglon = {
   /** Codigo con que llego precargado y si ese articulo es nuevo, para el aviso del renglon. */
   codigoOriginal: string;
   articuloNuevo: boolean;
+  precioPresupuesto: number | null;
 };
 
 /** Datos para modificar una nota ya emitida (mismo numero). */
@@ -86,7 +87,7 @@ export function EditorNotaVenta({
   const [filas, setFilas] = useState<Renglon[]>(() =>
     renglones.map((r, i) => ({
       key: i,
-      incluir: true,
+      incluir: r.incluir ?? true,
       presupuestoItemId: r.presupuestoItemId,
       codigo: r.codigo,
       descripcion: r.descripcion,
@@ -95,6 +96,7 @@ export function EditorNotaVenta({
       precio: numeroAr(r.precio),
       codigoOriginal: r.codigo,
       articuloNuevo: r.articuloNuevo ?? false,
+      precioPresupuesto: r.precioPresupuesto ?? null,
     })),
   );
 
@@ -113,6 +115,7 @@ export function EditorNotaVenta({
         precio: "",
         codigoOriginal: "",
         articuloNuevo: false,
+        precioPresupuesto: null,
       },
     ]);
   const quitar = (key: number) => setFilas((prev) => prev.filter((f) => f.key !== key));
@@ -324,6 +327,9 @@ export function EditorNotaVenta({
                       aria-label="Precio unitario sin IVA"
                       className="input w-28 text-right"
                     />
+                    {f.precioPresupuesto !== null && numeroDeTextoNv(f.precio) !== f.precioPresupuesto && (
+                      <p className="mt-1 text-xs text-danger">Presupuesto: {peso.format(f.precioPresupuesto)}</p>
+                    )}
                   </td>
                   <td className="px-3 py-2 pt-4 text-right font-semibold text-strong">{st === null ? "—" : peso.format(st)}</td>
                   <td className="px-3 py-2 pt-3">

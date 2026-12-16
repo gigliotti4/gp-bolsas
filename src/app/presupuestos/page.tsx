@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
-import { ESTADOS_PRESUPUESTO, clientes, ordenesTrabajo, presupuestoItems, presupuestos, usuarios } from "@/db/schema";
+import { ESTADOS_PRESUPUESTO, clientes, ordenesTrabajo, presupuestos, usuarios } from "@/db/schema";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
-import { facturadoPorPresupuesto } from "@/lib/comprobantes";
+import { facturadoPorPresupuesto, totalCompletoSql } from "@/lib/comprobantes";
 import { produccionTerminada, resumenDesdeFacturado } from "@/lib/facturacion";
 import { totalesNvPorPresupuesto } from "@/lib/notas-venta";
 import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
@@ -35,7 +35,6 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
   const estado = typeof sp.estado === "string" && (ESTADOS_PRESUPUESTO as readonly string[]).includes(sp.estado) ? sp.estado : "";
 
   const patron = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
-  const totalSql = sql<number>`coalesce(sum(${presupuestoItems.cantidad} * ${presupuestoItems.precio}), 0)`;
 
   const filas = await db
     .select({
@@ -47,12 +46,12 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
       condicion: presupuestos.condicion,
       cliente: clientes.razonSocial,
       vendedor: usuarios.nombre,
-      total: totalSql,
+      // Total completo (polimero incluido), igual que el detalle.
+      total: totalCompletoSql,
     })
     .from(presupuestos)
     .innerJoin(clientes, eq(presupuestos.clienteId, clientes.id))
     .innerJoin(usuarios, eq(presupuestos.vendedorId, usuarios.id))
-    .leftJoin(presupuestoItems, eq(presupuestoItems.presupuestoId, presupuestos.id))
     .where(
       and(
         propios,
@@ -60,7 +59,6 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
         estado ? eq(presupuestos.estado, estado as (typeof ESTADOS_PRESUPUESTO)[number]) : undefined,
       ),
     )
-    .groupBy(presupuestos.id, clientes.razonSocial, usuarios.nombre)
     .orderBy(desc(presupuestos.id))
     .limit(200);
   const aceptados = veFacturacion ? filas.filter((f) => f.estado === "aceptado").map((f) => f.id) : [];

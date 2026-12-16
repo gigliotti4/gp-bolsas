@@ -48,8 +48,9 @@ export function tipoFacturaPara(condicionIva: CondicionIva | null | undefined): 
   return condicionIva === "Responsable Inscripto" ? "FA" : "FB";
 }
 
+/** A centavos. EPSILON: 1,005 x 100 da 100,49999… en coma flotante; sin el ajuste redondea a 1,00. */
 export function redondear2(x: number): number {
-  return Math.round(x * 100) / 100;
+  return Math.round((x + Math.sign(x) * Number.EPSILON) * 100) / 100;
 }
 
 /** Fecha de hoy en la fabrica como "aaaa-mm-dd" (para precargar los <input type="date">). */

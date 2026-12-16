@@ -143,3 +143,14 @@ describe("mensajes de validacion", () => {
     expect(r.error.issues[0].message).toBe("Ingresá el ancho.");
   });
 });
+
+describe("cantidad del item", () => {
+  it("tiene tope y por unidad va sin decimales", () => {
+    const con = (cantidad: number) => presupuestoSchema.safeParse({ ...base, items: [{ ...itemFarmacia, cantidad }] }).success;
+    expect(con(10000)).toBe(true);
+    expect(con(3.333)).toBe(false);
+    expect(con(1e300)).toBe(false);
+    const porKg = { ...itemFarmacia, cantidad: 52.5, entrada: { ...itemFarmacia.entrada, unidadVenta: "Kg" as const } };
+    expect(presupuestoSchema.safeParse({ ...base, items: [porKg] }).success).toBe(true);
+  });
+});

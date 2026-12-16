@@ -14,7 +14,7 @@ import {
   renglonDesdeItem,
   renglonPolimero,
 } from "@/lib/nota-venta";
-import { notasDePresupuesto, proximoNumeroNotaVenta, vendedorParaNota } from "@/lib/notas-venta";
+import { notasDePresupuesto, polimeroYaEnNota, proximoNumeroNotaVenta, vendedorParaNota } from "@/lib/notas-venta";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { cargarPresupuesto } from "@/lib/presupuestos";
 import { codigosParaRenglones, numeroClienteTexto } from "@/lib/articulos-ipn";
@@ -54,11 +54,12 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/not
     );
   }
 
-  const [proximo, previas, vendedor, codigos] = await Promise.all([
+  const [proximo, previas, vendedor, codigos, polimeroCobrado] = await Promise.all([
     proximoNumeroNotaVenta(),
     notasDePresupuesto(p.id),
     vendedorParaNota(p.vendedorId, cliente.vendedorId),
     contextoCodigos(db, cliente),
+    polimeroYaEnNota(p.id),
   ]);
   // Codigo de articulo de cada item: el del presupuesto o el siguiente diseño del cliente.
   const deItems = items.map(renglonDesdeItem);
@@ -68,7 +69,8 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/not
   );
   const renglones = [
     ...deItems.map((r, i) => ({ ...r, codigo: asignados[i].codigo ?? "", articuloNuevo: asignados[i].nuevo })),
-    ...(pres.polimero > 0 ? [renglonPolimero(pres.polimero)] : []),
+    // El polimero se cobra una sola vez: si otra nota ya lo trae, no se precarga.
+    ...(pres.polimero > 0 && !polimeroCobrado ? [renglonPolimero(pres.polimero)] : []),
   ];
   const emitidas = previas.filter((x) => x.estado === "emitida");
 

@@ -35,6 +35,17 @@ class PresupuestoCambio extends Error {}
 class NotaNoModificable extends Error {}
 
 /**
+ * Bloquea el presupuesto hasta el fin de la transaccion (registrar una factura
+ * bloquea la misma fila) y dice si ya tiene facturas: con facturas la nota de
+ * venta no se modifica ni se anula, el ajuste va por nota de credito o debito.
+ */
+async function bloquearYVerFacturas(tx: Pick<typeof db, "select">, presupuestoId: number): Promise<boolean> {
+  await tx.select({ id: presupuestos.id }).from(presupuestos).where(eq(presupuestos.id, presupuestoId)).for("update");
+  const [f] = await tx.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, presupuestoId)).limit(1);
+  return f !== undefined;
+}
+
+/**
  * Emite la nota de venta de un presupuesto (lo que antes se hacia en iPN).
  * Numero correlativo con reintento si dos usuarios guardan a la vez. Si el
  * presupuesto no estaba aceptado, queda aceptado con el evento en la bitacora.
@@ -120,6 +131,11 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
           .where(eq(presupuestos.id, d.presupuestoId))
           .for("update");
         if (!vigente || vigente.estado !== p.estado) throw new PresupuestoCambio();
+        // Si mientras tanto se edito el borrador, sus items cambiaron de id.
+        const vigentes = new Set(
+          (await tx.select({ id: presupuestoItems.id }).from(presupuestoItems).where(eq(presupuestoItems.presupuestoId, d.presupuestoId))).map((i) => i.id),
+        );
+        if (d.renglones.some((x) => x.presupuestoItemId !== null && !vigentes.has(x.presupuestoItemId))) throw new PresupuestoCambio();
 
         // 1. Ficha del cliente con los datos que se completaron.
         await tx.update(clientes).set(fichaCliente).where(eq(clientes.id, p.clienteId));
@@ -222,7 +238,7 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
       break;
     } catch (e) {
       if (e instanceof PresupuestoCambio) {
-        return { error: "El presupuesto cambió de estado mientras armabas la nota de venta. Recargá la página." };
+        return { error: "El presupuesto cambió (de estado o de ítems) mientras armabas la nota de venta. Recargá la página." };
       }
       // Dos usuarios emitiendo a la vez pueden pedir el mismo numero: se reintenta.
       if (!esViolacionUnica(e) || intento === 3) throw e;
@@ -258,6 +274,8 @@ export async function anularNotaVenta(formData: FormData) {
     .limit(1);
   if (!n || !presupuestoAlAlcance(usuario, n.vendedorId)) return;
   await db.transaction(async (tx) => {
+    // Facturada, anularla cambiaria lo que se factura: va por nota de credito o debito.
+    if (await bloquearYVerFacturas(tx, n.presupuestoId)) return;
     const filas = await tx
       .update(notasVenta)
       .set({ estado: "anulada", anuladaEn: new Date() })
@@ -322,8 +340,7 @@ export async function editarNotaVenta(_prev: NotaVentaState, formData: FormData)
       // La nota queda bloqueada hasta el final: nadie la anula ni la modifica a la vez.
       const [nota] = await tx.select().from(notasVenta).where(eq(notasVenta.id, d.notaId)).for("update");
       if (!nota || nota.estado !== "emitida") throw new NotaNoModificable("La nota de venta se anuló mientras la modificabas.");
-      const [factura] = await tx.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, nota.presupuestoId)).limit(1);
-      if (factura) {
+      if (await bloquearYVerFacturas(tx, nota.presupuestoId)) {
         throw new NotaNoModificable("El presupuesto ya tiene facturas registradas: el ajuste va por nota de crédito o débito.");
       }
       const previos = await tx.select().from(notasVentaItems).where(eq(notasVentaItems.notaId, nota.id)).orderBy(notasVentaItems.orden);

@@ -48,7 +48,8 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
 
   // El vinculo con el presupuesto es informativo: si no cierra (otro presupuesto, no
   // aceptado o fuera del alcance del usuario), se guarda sin vinculo.
-  let presupuestoId = p.presupuestoId;
+  // Sin item no hay vinculo: el presupuesto se valida a traves de su item.
+  let presupuestoId = p.presupuestoItemId === null ? null : p.presupuestoId;
   let presupuestoItemId = p.presupuestoItemId;
   if (presupuestoItemId !== null) {
     const [item] = await db

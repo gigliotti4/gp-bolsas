@@ -245,3 +245,42 @@ describe("modificar una nota emitida", () => {
     expect(edicionNotaVentaSchema.safeParse({ notaId: 3, fecha: "2026-02-30", condicionVenta: "x", condicionEntrega: "y", observaciones: "", renglones: [] }).success).toBe(false);
   });
 });
+
+describe("controles del revisor", () => {
+  const renglon = { presupuestoItemId: 7, codigo: "", descripcion: "Bolsa", cantidad: "10", unidad: "Unid", precio: "1,005" };
+  const nota = { notaId: 1, fecha: "2026-12-16", condicionVenta: "Contado", condicionEntrega: "Retira", observaciones: "" };
+
+  it("redondea bien 1,005 a centavos", () => {
+    expect(subtotalRenglon(1, 1.005)).toBe(1.01);
+    expect(subtotalRenglon(3333, 184.72)).toBe(615671.76);
+  });
+
+  it("el precio admite hasta 2 decimales", () => {
+    expect(edicionNotaVentaSchema.safeParse({ ...nota, renglones: [renglon] }).success).toBe(false);
+    expect(edicionNotaVentaSchema.safeParse({ ...nota, renglones: [{ ...renglon, precio: "1,01" }] }).success).toBe(true);
+  });
+
+  it("no deja el mismo item en dos renglones", () => {
+    const r = edicionNotaVentaSchema.safeParse({ ...nota, renglones: [{ ...renglon, precio: "1" }, { ...renglon, precio: "2" }] });
+    expect(r.success).toBe(false);
+    if (!r.success) expect(r.error.issues[0].message).toMatch(/dos renglones/);
+  });
+
+  it("en una OT de bobinas la cantidad del remito son kg", () => {
+    const rem = [{ cantidad: 350, kg: null }];
+    expect(cantidadSugeridaNv("Unid", rem, [], true)).toBeNull();
+    expect(cantidadSugeridaNv("Kg", rem, [], true)).toEqual({ cantidad: 350, origen: "remitido" });
+  });
+
+  it("si un remito no trae el dato, no sugiere una suma corta", () => {
+    expect(cantidadSugeridaNv("Kg", [{ cantidad: 10, kg: 100 }, { cantidad: 5, kg: null }], [])).toBeNull();
+  });
+
+  it("lo producido se sugiere solo con todas las etapas terminadas", () => {
+    const etapas = [
+      { orden: 1, estado: "terminada", producido: 120, unidadProducido: "kg" },
+      { orden: 3, estado: "en_curso", producido: null, unidadProducido: null },
+    ];
+    expect(cantidadSugeridaNv("Kg", [], etapas)).toBeNull();
+  });
+});
