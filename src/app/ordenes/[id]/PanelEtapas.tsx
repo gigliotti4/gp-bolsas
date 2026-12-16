@@ -1,10 +1,14 @@
 import { CircleCheck } from "lucide-react";
 import type { OtEtapa } from "@/db/schema";
+import type { EstadoOt } from "@/lib/ot/opciones";
 import type { OtCalculo } from "@/lib/ot/calculo";
 import {
   accionesDisponibles,
+  accionesSegunOt,
   estaHabilitada,
+  HORAS_TRAMO_LARGO,
   tiempoEstimadoMin,
+  tramoLargo,
 } from "@/lib/ot/etapas";
 import { formatearMinutos } from "@/lib/ot/formato";
 import {
@@ -34,11 +38,21 @@ const CLASE_ESTADO: Record<OtEtapa["estado"], string> = {
 export function PanelEtapas({
   etapas,
   calculo,
+  estadoOt,
+  ahora,
   soloLectura = false,
+  puedeResolver = false,
 }: {
   etapas: OtEtapa[];
   calculo: OtCalculo;
+  /** Estado de la OT: en una cancelada o pendiente no hay acciones; en una terminada, solo reabrir. */
+  estadoOt: EstadoOt;
+  /** Sin permiso de supervisar la produccion (ordenes.editar + produccion.tablet) no se muestran acciones. */
   soloLectura?: boolean;
+  /** Puede dar por resuelto un problema (ordenes.editar). */
+  puedeResolver?: boolean;
+  /** Hora de la consulta, para avisar de un tramo en curso demasiado largo. */
+  ahora: Date;
 }) {
   return (
     <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -46,7 +60,7 @@ export function PanelEtapas({
         const habilitada = estaHabilitada(e, etapas);
         const acciones = soloLectura
           ? []
-          : accionesDisponibles(e, { habilitada, esAdmin: true });
+          : accionesSegunOt(estadoOt, accionesDisponibles(e, { habilitada, esAdmin: true }));
         const estimado = tiempoEstimadoMin(e.sector, calculo);
         return (
           <article
@@ -107,7 +121,7 @@ export function PanelEtapas({
               <div className="flex flex-col gap-2 rounded-btn aviso-error p-3 text-sm">
                 <p className="font-semibold">Problema avisado por el sector</p>
                 <p className="whitespace-pre-line">{e.problemaNota}</p>
-                {!soloLectura && (
+                {puedeResolver && (
                   <form action={resolverProblema}>
                     <input type="hidden" name="etapaId" value={e.id} />
                     <button
@@ -120,6 +134,12 @@ export function PanelEtapas({
                   </form>
                 )}
               </div>
+            )}
+
+            {tramoLargo(e, ahora) && (
+              <p className="rounded-btn aviso-atencion p-2 text-xs">
+                Lleva más de {HORAS_TRAMO_LARGO} h en curso sin pausar: revisá si quedó abierta. El tiempo real puede estar inflado.
+              </p>
             )}
 
             {!habilitada && e.estado === "pendiente" && (

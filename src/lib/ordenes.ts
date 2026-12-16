@@ -51,6 +51,8 @@ export async function cargarOrden(id: number): Promise<OrdenCompleta | null> {
 export type OrigenCargado = OrigenPresupuesto & {
   presupuestoNumero: string;
   presupuestoEstado: string;
+  /** Quien hizo el presupuesto, para el alcance (presupuestos.todos). */
+  presupuestoVendedorId: number;
   orden: number;
 };
 
@@ -61,6 +63,7 @@ export async function cargarOrigenPresupuesto(itemId: number): Promise<OrigenCar
       presupuestoId: presupuestos.id,
       presupuestoNumero: presupuestos.numero,
       presupuestoEstado: presupuestos.estado,
+      presupuestoVendedorId: presupuestos.vendedorId,
       clienteId: presupuestos.clienteId,
       orden: presupuestoItems.orden,
       descripcion: presupuestoItems.descripcion,
@@ -79,6 +82,7 @@ export async function cargarOrigenPresupuesto(itemId: number): Promise<OrigenCar
     presupuestoItemId: itemId,
     presupuestoNumero: f.presupuestoNumero,
     presupuestoEstado: f.presupuestoEstado,
+    presupuestoVendedorId: f.presupuestoVendedorId,
     clienteId: f.clienteId,
     orden: f.orden,
     descripcion: f.descripcion,

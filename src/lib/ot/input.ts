@@ -70,10 +70,12 @@ export const otDatosSchema = z
       bobinaTipo: z.enum(BOBINA_TIPOS).nullable(), // D25
       tratado: z.enum(TRATADOS).nullable(), // D27
       material: z.enum(MATERIALES_OT).nullable(), // G15
-      pctLineal: z.number().min(0).max(100, "El % lineal va de 0 a 100."), // G25
-      pctMaster: z.number().min(0).max(100, "El % master va de 0 a 100."), // G27
+      pctLineal: z.number({ error: "Ingresá el % lineal." }).min(0, "El % lineal va de 0 a 100.").max(100, "El % lineal va de 0 a 100."), // G25
+      pctMaster: z.number({ error: "Ingresá el % master." }).min(0, "El % master va de 0 a 100.").max(100, "El % master va de 0 a 100."), // G27
       gradoMaster: z.enum(GRADOS_MASTER).nullable(), // B65
-    }),
+    })
+      // El resto es polietileno: si lineal + master pasan de 100, el kg de material da negativo.
+      .refine((e) => e.pctLineal + e.pctMaster <= 100, { path: ["pctMaster"], message: "El % lineal más el % master no pueden pasar de 100." }),
     impresion: z.object({
       cilindro: z.number().positive("El cilindro debe ser mayor a 0.").max(200).nullable(), // K15
       carasIguales: z.enum(SI_NO).nullable(), // O15

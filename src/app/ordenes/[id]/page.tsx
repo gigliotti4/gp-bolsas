@@ -111,7 +111,14 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
       {etapas.length > 0 && (
         <div className="flex flex-col gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Avance en producción</p>
-          <PanelEtapas etapas={etapas} calculo={c} soloLectura={!puedeEditar} />
+          <PanelEtapas
+            etapas={etapas}
+            calculo={c}
+            estadoOt={o.estado}
+            ahora={new Date()}
+            soloLectura={!puedeEditar || !tienePermiso(usuario, "produccion.tablet")}
+            puedeResolver={puedeEditar}
+          />
         </div>
       )}
 
@@ -267,7 +274,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
           </Link>
         )}
         {puedeEditar && editable && etapas.length > 0 && <span className="text-xs text-foreground/70">Al editar se ajustan las etapas que todavía no empezaron.</span>}
-        {puedeEditar && transicionesOtAdmin(o.estado, etapas.length > 0).map((s) => (
+        {puedeEditar && transicionesOtAdmin(o.estado, etapas).map((s) => (
           <form key={s} action={cambiarEstadoOrden}>
             <input type="hidden" name="id" value={o.id} />
             <input type="hidden" name="estado" value={s} />

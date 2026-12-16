@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { SelectorCliente } from "@/components/SelectorCliente";
+import { numeroDeTexto } from "@/lib/facturacion";
 import { calcularOt, type OtCalculo } from "@/lib/ot/calculo";
 import { formatearMinutos } from "@/lib/ot/formato";
 import { ordenSchema, type OrdenPayload } from "@/lib/ot/input";
@@ -101,13 +102,11 @@ type Form = {
 };
 
 const txt = (v: number | string | null | undefined) => (v === null || v === undefined ? "" : String(v));
-/** "12,5" o "12.5" -> 12.5; vacio -> NaN. */
-const num = (t: string): number => {
-  const s = t.trim().replace(",", ".");
-  return s === "" ? NaN : Number(s);
-};
+/** Numero a la argentina: "12,5", "12.5", "1.500" (= 1500), "10.000,5"; vacio o ilegible -> NaN (el schema lo rechaza con un mensaje). */
+const num = (t: string): number => numeroDeTexto(t) ?? NaN;
 const numONull = (t: string) => (t.trim() === "" ? null : num(t));
-const numO = (t: string, defecto: number) => (Number.isNaN(num(t)) ? defecto : num(t));
+/** Vacio = el valor por defecto; ilegible = NaN, para que el schema avise en vez de guardar el defecto. */
+const numO = (t: string, defecto: number) => (t.trim() === "" ? defecto : num(t));
 const oNull = (t: string) => (t === "" ? null : t);
 
 function aForm(p: OrdenPayload): Form {
@@ -198,7 +197,8 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         maquina: oNull(f.extrusion.maquina),
         medida: num(f.extrusion.medida),
         micronaje: num(f.extrusion.micronaje),
-        metros: numO(f.extrusion.metros, 0),
+        // Sin metros la OT no tiene sentido: vacio o ilegible da error, no 0.
+        metros: num(f.extrusion.metros),
         mtsPorBobina: numONull(f.extrusion.mtsPorBobina),
         color: oNull(f.extrusion.color),
         ...(f.extrusion.color === "Color" && f.extrusion.colorDetalle.trim() !== "" ? { colorDetalle: f.extrusion.colorDetalle.trim() } : {}),

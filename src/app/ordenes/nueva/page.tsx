@@ -8,6 +8,7 @@ import { requerirPermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { otDesdePresupuesto, otVacia } from "@/lib/ot/desde-presupuesto";
 import { cargarOrigenPresupuesto } from "@/lib/ordenes";
+import { presupuestoAlAlcance } from "@/lib/permisos";
 import { EditorOrden } from "../EditorOrden";
 
 export default function NuevaOrdenPage({ searchParams }: PageProps<"/ordenes/nueva">) {
@@ -21,11 +22,11 @@ export default function NuevaOrdenPage({ searchParams }: PageProps<"/ordenes/nue
 }
 
 async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/nueva">["searchParams"] }) {
-  await requerirPermiso("ordenes.editar");
+  const usuario = await requerirPermiso("ordenes.editar");
   const sp = await searchParams;
   const itemId = typeof sp.presupuestoItem === "string" ? Number(sp.presupuestoItem) : NaN;
 
-  const [filas, origen] = await Promise.all([
+  const [filas, origenCargado] = await Promise.all([
     db
       .select({ id: clientes.id, razonSocial: clientes.razonSocial,
         codigo: clientes.codigo,
@@ -35,6 +36,8 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(itemId) ? cargarOrigenPresupuesto(itemId) : Promise.resolve(null),
   ]);
+  // Solo se precarga desde un presupuesto que el usuario puede ver.
+  const origen = origenCargado && presupuestoAlAlcance(usuario, origenCargado.presupuestoVendedorId) ? origenCargado : null;
 
   if (filas.length === 0) {
     return (

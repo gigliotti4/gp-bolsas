@@ -29,14 +29,18 @@ export function sectoresRequeridos(d: OtDatos): Sector[] {
   return s;
 }
 
-/** Filas a crear al pasar la OT a produccion. */
-export function etapasNuevas(d: OtDatos): { sector: Sector; orden: number }[] {
-  return sectoresRequeridos(d).map((sector, i) => ({ sector, orden: i + 1 }));
-}
-
 /** Posicion fija de cada sector en la secuencia (1..3). */
 export function ordenDeSector(sector: Sector): number {
   return SECTORES.indexOf(sector) + 1;
+}
+
+/**
+ * Filas a crear al pasar la OT a produccion. El orden es la posicion fija del
+ * sector (extrusion 1, impresion 2, confeccion 3), aunque falte alguno: asi una
+ * etapa que se agrega despues al editar cae en su lugar y no empata con otra.
+ */
+export function etapasNuevas(d: OtDatos): { sector: Sector; orden: number }[] {
+  return sectoresRequeridos(d).map((sector) => ({ sector, orden: ordenDeSector(sector) }));
 }
 
 /**
@@ -118,6 +122,16 @@ export const ETIQUETA_ACCION: Record<AccionEtapa, string> = {
 };
 
 /**
+ * Acciones que admite el estado de la OT: en produccion, todas; terminada,
+ * solo reabrir una etapa (vuelve a produccion); pendiente o cancelada, ninguna.
+ */
+export function accionesSegunOt(estadoOt: EstadoOt, acciones: AccionEtapa[]): AccionEtapa[] {
+  if (estadoOt === "en_produccion") return acciones;
+  if (estadoOt === "terminada") return acciones.filter((a) => a === "reabrir");
+  return [];
+}
+
+/**
  * Que puede hacer quien mira la etapa. El operario solo trabaja etapas
  * habilitadas; el admin puede forzar el inicio y reabrir una terminada.
  */
@@ -162,6 +176,14 @@ export function minutosEntre(desde: Date, hasta: Date): number {
 export function minutosTotales(etapa: Pick<EtapaMinima, "estado" | "ultimoInicioEn" | "minutosTrabajados">, ahora: Date): number {
   const abierto = etapa.estado === "en_curso" && etapa.ultimoInicioEn ? minutosEntre(etapa.ultimoInicioEn, ahora) : 0;
   return etapa.minutosTrabajados + abierto;
+}
+
+/** Horas seguidas en curso a partir de las cuales se avisa: probablemente se olvidaron de pausar. */
+export const HORAS_TRAMO_LARGO = 12;
+
+/** True si la etapa lleva mas de HORAS_TRAMO_LARGO en curso sin pausar. */
+export function tramoLargo(etapa: Pick<EtapaMinima, "estado" | "ultimoInicioEn">, ahora: Date): boolean {
+  return etapa.estado === "en_curso" && etapa.ultimoInicioEn !== null && minutosEntre(etapa.ultimoInicioEn, ahora) > HORAS_TRAMO_LARGO * 60;
 }
 
 export type CambiosEtapa = {
@@ -240,11 +262,16 @@ export function marcaHora(fecha: Date): string {
   return `${p.day}/${p.month} ${p.hour}:${p.minute}`;
 }
 
+/** Linea "07/12 14:32 — texto" para las observaciones; null si el texto esta vacio. */
+export function lineaObservacion(texto: string, ahora: Date): string | null {
+  const t = texto.trim();
+  return t === "" ? null : `${marcaHora(ahora)} — ${t}`;
+}
+
 /** Agrega una linea "07/12 14:32 — texto" a las observaciones; vacio no agrega nada. */
 export function anexarObservacion(actual: string | null, texto: string, ahora: Date): string | null {
-  const t = texto.trim();
-  if (t === "") return actual;
-  const linea = `${marcaHora(ahora)} — ${t}`;
+  const linea = lineaObservacion(texto, ahora);
+  if (linea === null) return actual;
   return actual ? `${actual}\n${linea}` : linea;
 }
 
@@ -262,17 +289,25 @@ export function tiempoEstimadoMin(sector: Sector, c: OtCalculo): number {
 
 // --- Estado de la OT (admin) -------------------------------------------------
 
-/** Botones de estado que ve el admin, en vez de "todos menos el actual". */
-export function transicionesOtAdmin(estado: EstadoOt, tieneEtapas: boolean): EstadoOt[] {
+/**
+ * Botones de estado que ve el admin, en vez de "todos menos el actual". Nunca
+ * deja la OT en produccion con todas las etapas terminadas (la tablet no
+ * mostraria nada): una OT terminada con etapas se reabre reabriendo una etapa.
+ */
+export function transicionesOtAdmin(estado: EstadoOt, etapas: { estado: EstadoEtapa }[]): EstadoOt[] {
+  const completas = etapas.length > 0 && etapas.every((e) => e.estado === "terminada");
   switch (estado) {
     case "pendiente":
       return ["cancelada"];
     case "en_produccion":
-      return ["cancelada"];
+      // Por si quedo trabada con todo terminado (datos viejos): se puede cerrar.
+      return completas ? ["terminada", "cancelada"] : ["cancelada"];
     case "terminada":
-      return ["en_produccion"];
+      // Sin etapas (las importadas) vuelve a pendiente para pasarla a produccion.
+      return etapas.length === 0 ? ["pendiente"] : [];
     case "cancelada":
-      return [tieneEtapas ? "en_produccion" : "pendiente"];
+      if (etapas.length === 0) return ["pendiente"];
+      return [completas ? "terminada" : "en_produccion"];
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fechaEntregaDefecto, fechaIso } from "./formato";
-import { prefijoMes, siguienteNumero } from "./numero";
+import { prefijoMes, siguienteNumero, ultimoNumero } from "./numero";
 
 describe("prefijoMes", () => {
   it("usa el mes de Buenos Aires, no el UTC", () => {
@@ -25,5 +25,16 @@ describe("fechas", () => {
   });
   it("fecha de entrega = hoy + 15 dias", () => {
     expect(fechaEntregaDefecto(new Date("2026-12-07T15:00:00Z"))).toBe("2026-12-22");
+  });
+});
+
+describe("ultimoNumero", () => {
+  it("compara el correlativo como numero, no como texto", () => {
+    expect(ultimoNumero(["2026-12-999", "2026-12-1000", "2026-12-050"])).toBe("2026-12-1000");
+    expect(siguienteNumero("2026-12", ultimoNumero(["2026-12-999", "2026-12-1000"]))).toBe("2026-12-1001");
+  });
+  it("ignora numeros fuera de formato y devuelve null si no hay ninguno", () => {
+    expect(ultimoNumero(["DEMO-001", "2026-12-007"])).toBe("2026-12-007");
+    expect(ultimoNumero([])).toBeNull();
   });
 });

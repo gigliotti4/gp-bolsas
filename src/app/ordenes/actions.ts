@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, like } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -11,9 +11,9 @@ import { parsearRemito } from "@/lib/facturacion";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { validarImagen } from "@/lib/imagen-ot";
 import { calcularOt } from "@/lib/ot/calculo";
-import { diferenciaEtapas, etapasNuevas, transicionesOtAdmin } from "@/lib/ot/etapas";
+import { aplicarAccion, diferenciaEtapas, etapasNuevas, ordenDeSector, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { ordenSchema, transporteSchema } from "@/lib/ot/input";
-import { prefijoMes, siguienteNumero } from "@/lib/ot/numero";
+import { prefijoMes, ultimoNumero, siguienteNumero } from "@/lib/ot/numero";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, type EstadoOt } from "@/lib/ot/opciones";
 import { cambiosOt, diferencias, resumenEdicion } from "@/lib/historial";
 import { registrarHistorial } from "@/lib/historial-datos";
@@ -33,8 +33,17 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
   if (!r.success) return { error: r.error.issues[0]?.message ?? "Datos inválidos." };
   const p = r.data;
 
+  const idEditado = formData.get("ordenId");
   const [cliente] = await db.select({ id: clientes.id, activo: clientes.activo }).from(clientes).where(eq(clientes.id, p.clienteId)).limit(1);
-  if (!cliente || !cliente.activo) return { error: "El cliente elegido no existe o está inactivo." };
+  if (!cliente) return { error: "El cliente elegido no existe." };
+  if (!cliente.activo) {
+    // Una OT de un cliente que despues se desactivo se puede seguir editando sin cambiarle el cliente.
+    const [previa] =
+      idEditado !== null && Number.isInteger(Number(idEditado))
+        ? await db.select({ clienteId: ordenesTrabajo.clienteId }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, Number(idEditado))).limit(1)
+        : [];
+    if (previa?.clienteId !== p.clienteId) return { error: "El cliente elegido está inactivo." };
+  }
 
   // El vinculo con el presupuesto es informativo: si no cierra, se guarda sin vinculo.
   let presupuestoId = p.presupuestoId;
@@ -63,7 +72,6 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
     calculo,
   };
 
-  const idEditado = formData.get("ordenId");
   if (idEditado !== null) {
     const id = Number(idEditado);
     if (!Number.isInteger(id)) return { error: "Orden inválida." };
@@ -100,16 +108,26 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
         datos: datosNuevos,
       },
     );
-    await db.transaction(async (tx) => {
-      await tx
+    const guardada = await db.transaction(async (tx) => {
+      // Si la OT cambio de estado mientras se editaba (p. ej. se termino), no se pisa.
+      const filas = await tx
         .update(ordenesTrabajo)
         .set({ ...cabecera, datos: datosNuevos, actualizadoEn: new Date() })
-        .where(eq(ordenesTrabajo.id, id));
+        .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
+        .returning({ id: ordenesTrabajo.id });
+      if (filas.length === 0) return false;
       let etapas = "";
       // Si ya esta en produccion, las etapas pendientes se ajustan a los datos nuevos.
       if (actual.estado === "en_produccion") {
-        const existentes = await tx.select({ sector: otEtapas.sector, estado: otEtapas.estado }).from(otEtapas).where(eq(otEtapas.ordenId, id));
+        const existentes = await tx
+          .select({ id: otEtapas.id, sector: otEtapas.sector, estado: otEtapas.estado, orden: otEtapas.orden })
+          .from(otEtapas)
+          .where(eq(otEtapas.ordenId, id));
         const dif = diferenciaEtapas(existentes, p.datos);
+        // Las etapas viejas se numeraban 1, 2, 3 seguidas: se pasan a la posicion fija del sector.
+        for (const e of existentes) {
+          if (e.orden !== ordenDeSector(e.sector)) await tx.update(otEtapas).set({ orden: ordenDeSector(e.sector) }).where(eq(otEtapas.id, e.id));
+        }
         if (dif.crear.length > 0) await tx.insert(otEtapas).values(dif.crear.map((e) => ({ ...e, ordenId: id })));
         for (const sector of dif.borrar) {
           await tx.delete(otEtapas).where(and(eq(otEtapas.ordenId, id), eq(otEtapas.sector, sector), eq(otEtapas.estado, "pendiente")));
@@ -119,6 +137,12 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
           dif.borrar.length > 0 ? `quitó ${dif.borrar.map((x) => ETIQUETA_SECTOR[x]).join(", ")}` : "",
         ].filter(Boolean);
         if (partes.length > 0) etapas = `; etapas: ${partes.join(" y ")}`;
+        // Si se quitaron las que faltaban y quedo todo terminado, la OT se cierra.
+        const quedan = await tx.select({ estado: otEtapas.estado }).from(otEtapas).where(eq(otEtapas.ordenId, id));
+        if (quedan.length > 0 && quedan.every((e) => e.estado === "terminada")) {
+          await tx.update(ordenesTrabajo).set({ estado: "terminada" }).where(eq(ordenesTrabajo.id, id));
+          etapas += "; la OT pasó a Terminada";
+        }
       }
       await registrarHistorial(tx, {
         entidad: "ot",
@@ -128,7 +152,9 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
         resumen: resumenEdicion(`la OT ${actual.numero}`, cambios) + etapas,
         cambios,
       });
+      return true;
     });
+    if (!guardada) return { error: "La orden cambió de estado mientras la editabas. Recargá la página y revisá los cambios." };
     revalidatePath("/ordenes");
     revalidatePath(`/ordenes/${id}`);
     revalidatePath("/produccion");
@@ -141,17 +167,16 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
   for (let intento = 0; intento < 4 && nuevoId === null; intento++) {
     try {
       nuevoId = await db.transaction(async (tx) => {
-        const [ultimo] = await tx
+        // El mayor se busca por numero, no por texto ("2026-12-1000" va despues de "2026-12-999").
+        const delMes = await tx
           .select({ numero: ordenesTrabajo.numero })
           .from(ordenesTrabajo)
-          .where(like(ordenesTrabajo.numero, `${prefijo}-%`))
-          .orderBy(desc(ordenesTrabajo.numero))
-          .limit(1);
+          .where(like(ordenesTrabajo.numero, `${prefijo}-%`));
         const [fila] = await tx
           .insert(ordenesTrabajo)
           .values({
             ...cabecera,
-            numero: siguienteNumero(prefijo, ultimo?.numero ?? null),
+            numero: siguienteNumero(prefijo, ultimoNumero(delMes.map((x) => x.numero))),
             presupuestoId,
             presupuestoItemId,
             creadoPor: usuario.id,
@@ -232,21 +257,39 @@ export async function cambiarEstadoOrden(formData: FormData) {
   if (!(ESTADOS_OT as readonly string[]).includes(estado)) return;
   const [actual] = await db.select({ estado: ordenesTrabajo.estado }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
   if (!actual) return;
-  const [etapa] = await db.select({ id: otEtapas.id }).from(otEtapas).where(eq(otEtapas.ordenId, id)).limit(1);
-  if (!transicionesOtAdmin(actual.estado, etapa !== undefined).includes(estado as EstadoOt)) return;
+  const etapas = await db.select().from(otEtapas).where(eq(otEtapas.ordenId, id));
+  if (!transicionesOtAdmin(actual.estado, etapas).includes(estado as EstadoOt)) return;
+  const ahora = new Date();
   const fila = await db.transaction(async (tx) => {
     const [f] = await tx
       .update(ordenesTrabajo)
-      .set({ estado: estado as EstadoOt, actualizadoEn: new Date() })
+      .set({ estado: estado as EstadoOt, actualizadoEn: ahora })
       .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
       .returning({ presupuestoId: ordenesTrabajo.presupuestoId });
     if (f) {
+      // Al cancelar se pausan las etapas en curso: si no, el reloj sigue corriendo mientras esta cancelada.
+      const pausadas: string[] = [];
+      if (estado === "cancelada") {
+        for (const e of etapas.filter((x) => x.estado === "en_curso")) {
+          const r = aplicarAccion(e, "pausar", ahora);
+          if (!r.ok) continue;
+          const [ok] = await tx
+            .update(otEtapas)
+            .set({ ...r.cambios, actualizadoEn: ahora })
+            .where(and(eq(otEtapas.id, e.id), eq(otEtapas.estado, "en_curso")))
+            .returning({ id: otEtapas.id });
+          if (ok) pausadas.push(ETIQUETA_SECTOR[e.sector]);
+        }
+      }
       await registrarHistorial(tx, {
         entidad: "ot",
         entidadId: id,
         accion: "estado",
         usuarioId: usuario.id,
-        resumen: `Cambió el estado de ${ETIQUETA_ESTADO_OT[actual.estado]} a ${ETIQUETA_ESTADO_OT[estado as EstadoOt]}`,
+        resumen:
+          `Cambió el estado de ${ETIQUETA_ESTADO_OT[actual.estado]} a ${ETIQUETA_ESTADO_OT[estado as EstadoOt]}` +
+          (pausadas.length > 0 ? ` (pausó ${pausadas.join(", ")})` : ""),
+        creadoEn: ahora,
       });
     }
     return f;
@@ -286,7 +329,8 @@ export async function guardarTransporteOrden(_prev: TransporteState, formData: F
   await db.transaction(async (tx) => {
     await tx
       .update(ordenesTrabajo)
-      .set({ datos: { ...actual.datos, transporte: r.data }, actualizadoEn: new Date() })
+      // Solo se reemplaza la clave transporte en la base: si alguien edito la OT a la vez, no se pisan sus datos.
+      .set({ datos: sql`jsonb_set(${ordenesTrabajo.datos}, '{transporte}', ${JSON.stringify(r.data)}::jsonb)`, actualizadoEn: new Date() })
       .where(eq(ordenesTrabajo.id, id));
     await registrarHistorial(tx, {
       entidad: "ot",

@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, or } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
@@ -36,7 +36,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/editar">
         codigo: clientes.codigo,
         nombreFantasia: clientes.nombreFantasia, cuit: clientes.cuit })
     .from(clientes)
-    .where(eq(clientes.activo, true))
+    // El cliente actual se lista aunque se haya desactivado, para poder editar la OT sin cambiarlo.
+    .where(or(eq(clientes.activo, true), eq(clientes.id, orden.o.clienteId)))
     .orderBy(asc(clientes.razonSocial));
 
   return (

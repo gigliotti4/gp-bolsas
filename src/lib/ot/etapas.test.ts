@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { calcularOt } from "./calculo";
 import {
   accionesDisponibles,
+  accionesSegunOt,
   anexarObservacion,
   aplicarAccion,
   cierreSchemaParaSector,
@@ -10,12 +11,14 @@ import {
   estaHabilitada,
   etapaActual,
   etapasNuevas,
+  lineaObservacion,
   minutosTotales,
   resumenAvance,
   sectorParaProduccion,
   sectorQueBloquea,
   sectoresRequeridos,
   tiempoEstimadoMin,
+  tramoLargo,
   transicionesOtAdmin,
   type EtapaMinima,
 } from "./etapas";
@@ -59,11 +62,26 @@ describe("sectoresRequeridos", () => {
   it("una bobina lisa es solo extrusion", () => {
     expect(sectoresRequeridos(datos({ colores: 0, confeccion: "Sin Confeccion" }))).toEqual(["extrusion"]);
   });
-  it("etapasNuevas numera 1..n sin huecos", () => {
+  it("etapasNuevas usa la posicion fija del sector, aunque falte alguno", () => {
     expect(etapasNuevas(datos({ colores: 0 }))).toEqual([
       { sector: "extrusion", orden: 1 },
-      { sector: "confeccion", orden: 2 },
+      { sector: "confeccion", orden: 3 },
     ]);
+  });
+  it("si se agrega impresion despues, confeccion espera a impresion", () => {
+    // Paso a produccion sin colores; se edita y se le ponen colores con extrusion terminada.
+    const iniciales = etapasNuevas(datos({ colores: 0 }));
+    const dif = diferenciaEtapas(
+      iniciales.map((e) => ({ sector: e.sector, estado: e.sector === "extrusion" ? ("terminada" as const) : ("pendiente" as const) })),
+      datos(),
+    );
+    const todas = [...iniciales, ...dif.crear].map((e) =>
+      etapa({ ...e, estado: e.sector === "extrusion" ? "terminada" : "pendiente" }),
+    );
+    const de = (s: string) => todas.find((e) => e.sector === s)!;
+    expect(estaHabilitada(de("impresion"), todas)).toBe(true);
+    expect(estaHabilitada(de("confeccion"), todas)).toBe(false);
+    expect(sectorQueBloquea(de("confeccion"), todas)).toBe("impresion");
   });
 });
 
@@ -205,11 +223,34 @@ describe("tiempoEstimadoMin y transicionesOtAdmin", () => {
     expect(tiempoEstimadoMin("confeccion", c)).toBe(c.tiempoConfeccionMin);
   });
   it("transiciones de la OT para el admin", () => {
-    expect(transicionesOtAdmin("pendiente", false)).toEqual(["cancelada"]);
-    expect(transicionesOtAdmin("en_produccion", true)).toEqual(["cancelada"]);
-    expect(transicionesOtAdmin("terminada", true)).toEqual(["en_produccion"]);
-    expect(transicionesOtAdmin("cancelada", false)).toEqual(["pendiente"]);
-    expect(transicionesOtAdmin("cancelada", true)).toEqual(["en_produccion"]);
+    const enCurso = [{ estado: "terminada" as const }, { estado: "en_curso" as const }];
+    expect(transicionesOtAdmin("pendiente", [])).toEqual(["cancelada"]);
+    expect(transicionesOtAdmin("en_produccion", enCurso)).toEqual(["cancelada"]);
+    expect(transicionesOtAdmin("cancelada", [])).toEqual(["pendiente"]);
+    expect(transicionesOtAdmin("cancelada", enCurso)).toEqual(["en_produccion"]);
+  });
+  it("nunca deja la OT en produccion con todas las etapas terminadas", () => {
+    const completas = [{ estado: "terminada" as const }, { estado: "terminada" as const }];
+    // Terminada con etapas: se reabre reabriendo una etapa, no con el boton de estado.
+    expect(transicionesOtAdmin("terminada", completas)).toEqual([]);
+    // Terminada sin etapas (importada): vuelve a pendiente para pasarla a produccion.
+    expect(transicionesOtAdmin("terminada", [])).toEqual(["pendiente"]);
+    // Cancelada con todo terminado vuelve a terminada.
+    expect(transicionesOtAdmin("cancelada", completas)).toEqual(["terminada"]);
+    // Si quedo trabada en produccion con todo terminado, se puede cerrar.
+    expect(transicionesOtAdmin("en_produccion", completas)).toEqual(["terminada", "cancelada"]);
+  });
+  it("las acciones de las etapas dependen del estado de la OT", () => {
+    const todas = ["iniciar", "pausar", "terminar", "reabrir"] as const;
+    expect(accionesSegunOt("en_produccion", [...todas])).toEqual([...todas]);
+    expect(accionesSegunOt("terminada", [...todas])).toEqual(["reabrir"]);
+    // Reabrir no revive una OT cancelada.
+    expect(accionesSegunOt("cancelada", [...todas])).toEqual([]);
+    expect(accionesSegunOt("pendiente", [...todas])).toEqual([]);
+  });
+  it("lineaObservacion: con hora, y nada si esta vacia", () => {
+    expect(lineaObservacion("  ", T0)).toBeNull();
+    expect(lineaObservacion(" corte ", T0)).toBe("07/12 12:00 — corte");
   });
 });
 
@@ -220,5 +261,14 @@ describe("sectorParaProduccion", () => {
     expect(sectorParaProduccion({ sector: null, supervisa: false }, "extrusion")).toBeNull();
     expect(sectorParaProduccion({ sector: null, supervisa: true }, "confeccion")).toBe("confeccion");
     expect(sectorParaProduccion({ sector: null, supervisa: true }, "otro")).toBeNull();
+  });
+});
+
+describe("tramoLargo", () => {
+  it("avisa si una etapa lleva mas de 12 h en curso sin pausar", () => {
+    const e = etapa({ sector: "extrusion", orden: 1, estado: "en_curso", ultimoInicioEn: T0 });
+    expect(tramoLargo(e, min(11 * 60))).toBe(false);
+    expect(tramoLargo(e, min(13 * 60))).toBe(true);
+    expect(tramoLargo({ ...e, estado: "pausada" }, min(13 * 60))).toBe(false);
   });
 });

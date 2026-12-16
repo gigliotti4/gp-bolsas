@@ -17,3 +17,17 @@ export function siguienteNumero(prefijo: string, ultimo: string | null): string 
   const n = ultimo ? Number(ultimo.split("-")[2]) + 1 : 1;
   return `${prefijo}-${String(n).padStart(3, "0")}`;
 }
+
+/** El mayor numero del mes comparando el correlativo como numero; null si no hay ninguno con formato AAAA-MM-NNN. */
+export function ultimoNumero(numeros: string[]): string | null {
+  let mejor: string | null = null;
+  let max = 0;
+  for (const n of numeros) {
+    const m = /^\d{4}-\d{2}-(\d+)$/.exec(n);
+    if (m && Number(m[1]) > max) {
+      max = Number(m[1]);
+      mejor = n;
+    }
+  }
+  return mejor;
+}

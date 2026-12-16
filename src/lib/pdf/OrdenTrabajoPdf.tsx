@@ -1,7 +1,7 @@
 import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
-import { colorFilmTexto, formatearMinutos, tintasTexto } from "@/lib/ot/formato";
+import { colorFilmTexto, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { EMPRESA } from "./condiciones";
 
 /** Datos que necesita el PDF de la OT; sin dependencias de la base ni de Next. */
@@ -32,6 +32,21 @@ const LINEA = "#B9CDB9";
 const TINTE = "#F1F7F1";
 const PUNTOS = "………………";
 
+/**
+ * Alto de la foto de muestra segun lo largo de nota, observaciones y muestra:
+ * cada renglon que crece una de esas cajas se lo saca a la foto, para que la OT
+ * siga entrando en una A4. Con textos cortos queda en ALTO_MUESTRA.
+ */
+export const ALTO_MUESTRA = 118;
+const ALTO_MUESTRA_MIN = 36;
+const CARACTERES_POR_RENGLON = 30;
+const ALTO_RENGLON = 8.5;
+export function altoMuestra(t: { nota: string; observaciones: string; muestra: string }): number {
+  const renglones = (x: string) => x.split("\n").reduce((acc, l) => acc + Math.max(1, Math.ceil(l.length / CARACTERES_POR_RENGLON)), 0);
+  const extra = Math.max(0, Math.max(renglones(t.nota), renglones(t.observaciones), renglones(t.muestra)) - 2);
+  return Math.max(ALTO_MUESTRA_MIN, ALTO_MUESTRA - extra * ALTO_RENGLON);
+}
+
 const s = StyleSheet.create({
   pagina: { padding: 20, paddingBottom: 56, fontSize: 7.5, color: GRIS, fontFamily: "Helvetica" },
   cabecera: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
@@ -59,7 +74,7 @@ const s = StyleSheet.create({
   td: { paddingVertical: 1.6, paddingHorizontal: 2, borderRightWidth: 0.5, borderRightColor: LINEA, fontSize: 6.5 },
   manual: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 3, paddingBottom: 3, gap: 8 },
   cajaTexto: { flex: 1, borderWidth: 1, borderColor: LINEA, minHeight: 34, padding: 3 },
-  muestra: { width: "100%", height: 118, objectFit: "contain", objectPosition: "center" },
+  muestra: { width: "100%", height: ALTO_MUESTRA, objectFit: "contain", objectPosition: "center" },
   pie: {
     position: "absolute",
     bottom: 18,
@@ -278,7 +293,7 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
             <Seccion titulo="EMBALAJE">
               <View style={s.pares}>
                 <Par k="Tipo" v={em.tipo === "Bob" ? "Bobina" : "Bolsa"} />
-                <Par k="Medida" v={c.largo === null ? `${n2.format(c.ancho)} cm` : `${n2.format(c.ancho)} x ${n2.format(c.largo)}`} />
+                <Par k="Medida" v={medidaTexto(datos, c)} />
                 <Par k="Imp" v={`${i.colores} col / ${i.caras} cara${i.caras === 2 ? "s" : ""}`} />
                 <Par k="Paq ind" v={`${n0.format(r.unidPaqueteInd)} u · ${n2.format(c.kgPorPaqueteEmbalaje)} kg`} />
                 <Par k="Paq grande" v={`${n0.format(r.unidPaqueteGde)} u · ${n2.format(c.kgPorPaqueteGde)} kg`} />
@@ -307,7 +322,7 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
               <Seccion titulo="MUESTRA · ASÍ TIENE QUE QUEDAR LA BOLSA">
                 <View style={{ padding: 3 }}>
                   {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
-                  <Image src={d.muestra} style={s.muestra} />
+                  <Image src={d.muestra} style={[s.muestra, { height: altoMuestra(datos) }]} />
                 </View>
               </Seccion>
             )}

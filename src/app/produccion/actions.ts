@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -9,16 +9,18 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import {
   ACCIONES_ETAPA,
   accionesDisponibles,
-  anexarObservacion,
+  accionesSegunOt,
   aplicarAccion,
   cierreSchemaParaSector,
   estadoOtDerivado,
   estaHabilitada,
+  lineaObservacion,
   type AccionEtapa,
   type Cierre,
 } from "@/lib/ot/etapas";
 import { ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
 import { registrarHistorial } from "@/lib/historial-datos";
+import { numeroDeTexto } from "@/lib/facturacion";
 
 const VERBO_ACCION: Record<AccionEtapa, string> = {
   iniciar: "inició",
@@ -32,10 +34,17 @@ const numeroAr = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 export type EtapaState = { error?: string; ok?: string } | undefined;
 
-const numero = (v: FormDataEntryValue | null) => {
-  const s = String(v ?? "").trim().replace(",", ".");
-  return s === "" ? undefined : Number(s);
-};
+/** Numero a la argentina ("1.500" = 1500, "12,5" = 12,5); vacio = undefined, ilegible = NaN (lo rechaza el schema). */
+const numero = (v: FormDataEntryValue | null) => numeroDeTexto(String(v ?? "")) ?? undefined;
+
+/**
+ * Agrega una linea a las observaciones en la misma sentencia SQL, sin leerlas
+ * antes: si dos tablets escriben a la vez no se pierde ninguna.
+ */
+const anexarEnSql = (linea: string) =>
+  sql`case when ${otEtapas.observaciones} is null or ${otEtapas.observaciones} = '' then ${linea} else ${otEtapas.observaciones} || ${"\n" + linea} end`;
+
+class OrdenCambio extends Error {}
 
 function revalidarTarea(etapaId: number, ordenId: number) {
   revalidatePath("/produccion");
@@ -63,8 +72,9 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
 
   const [ot] = await db.select({ estado: ordenesTrabajo.estado }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, etapa.ordenId)).limit(1);
   if (!ot) return { error: "La orden no existe." };
-  if (ot.estado !== "en_produccion" && !(esAdmin && accion === "reabrir")) {
-    return { error: "La orden no está en producción." };
+  // Pendiente o cancelada: nada. Terminada: solo reabrir (vuelve a produccion).
+  if (!accionesSegunOt(ot.estado, [accion]).includes(accion)) {
+    return { error: ot.estado === "terminada" ? "La orden está terminada: solo se puede reabrir una etapa." : "La orden no está en producción." };
   }
 
   const todas = await db.select().from(otEtapas).where(eq(otEtapas.ordenId, etapa.ordenId));
@@ -89,28 +99,44 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
   const r = aplicarAccion(etapa, accion, ahora, cierre);
   if (!r.ok) return { error: r.error };
 
-  const ok = await db.transaction(async (tx) => {
-    // Si otra tablet cambio la tarea mientras tanto, no se pisa.
-    const filas = await tx
-      .update(otEtapas)
-      .set({ ...r.cambios, actualizadoEn: ahora })
-      .where(and(eq(otEtapas.id, etapaId), eq(otEtapas.estado, etapa.estado)))
-      .returning({ id: otEtapas.id });
-    if (filas.length === 0) return false;
+  // Las observaciones del cierre se anexan en SQL (ver anexarEnSql), no con lo leido antes.
+  const { observaciones: _obs, ...cambios } = r.cambios;
+  void _obs;
+  const lineaCierre = cierre ? lineaObservacion(cierre.observaciones, ahora) : null;
+  let ok: boolean;
+  try {
+    ok = await db.transaction(async (tx) => {
+      // Si otra tablet cambio la tarea mientras tanto, no se pisa.
+      const filas = await tx
+        .update(otEtapas)
+        .set({ ...cambios, ...(lineaCierre ? { observaciones: anexarEnSql(lineaCierre) } : {}), actualizadoEn: ahora })
+        .where(and(eq(otEtapas.id, etapaId), eq(otEtapas.estado, etapa.estado)))
+        .returning({ id: otEtapas.id });
+      if (filas.length === 0) return false;
 
-    const actualizadas = todas.map((e) => (e.id === etapaId ? { ...e, ...r.cambios } : e));
-    const derivado = estadoOtDerivado(actualizadas);
-    if (derivado !== ot.estado) {
-      await tx.update(ordenesTrabajo).set({ estado: derivado, actualizadoEn: ahora }).where(eq(ordenesTrabajo.id, etapa.ordenId));
-    }
-    let resumen = `${ETIQUETA_SECTOR[etapa.sector]}: ${VERBO_ACCION[accion]} la etapa`;
-    if (cierre) {
-      resumen += ` (producido ${numeroAr.format(cierre.producido)} ${ETIQUETA_UNIDAD[cierre.unidad]}, merma ${numeroAr.format(cierre.merma)})`;
-    }
-    if (derivado !== ot.estado) resumen += `; la OT pasó a ${ETIQUETA_ESTADO_OT[derivado]}`;
-    await registrarHistorial(tx, { entidad: "ot", entidadId: etapa.ordenId, accion: "etapa", usuarioId: u.id, resumen, creadoEn: ahora });
-    return true;
-  });
+      const actualizadas = todas.map((e) => (e.id === etapaId ? { ...e, ...r.cambios } : e));
+      const derivado = estadoOtDerivado(actualizadas);
+      if (derivado !== ot.estado) {
+        // Si alguien cancelo la OT en el medio, no se la revive: se deshace todo.
+        const otFilas = await tx
+          .update(ordenesTrabajo)
+          .set({ estado: derivado, actualizadoEn: ahora })
+          .where(and(eq(ordenesTrabajo.id, etapa.ordenId), eq(ordenesTrabajo.estado, ot.estado)))
+          .returning({ id: ordenesTrabajo.id });
+        if (otFilas.length === 0) throw new OrdenCambio();
+      }
+      let resumen = `${ETIQUETA_SECTOR[etapa.sector]}: ${VERBO_ACCION[accion]} la etapa`;
+      if (cierre) {
+        resumen += ` (producido ${numeroAr.format(cierre.producido)} ${ETIQUETA_UNIDAD[cierre.unidad]}, merma ${numeroAr.format(cierre.merma)})`;
+      }
+      if (derivado !== ot.estado) resumen += `; la OT pasó a ${ETIQUETA_ESTADO_OT[derivado]}`;
+      await registrarHistorial(tx, { entidad: "ot", entidadId: etapa.ordenId, accion: "etapa", usuarioId: u.id, resumen, creadoEn: ahora });
+      return true;
+    });
+  } catch (e) {
+    if (e instanceof OrdenCambio) return { error: "La orden cambió de estado mientras tanto. Recargá la pantalla." };
+    throw e;
+  }
   if (!ok) return { error: "Otra tablet modificó esta tarea. Recargá la pantalla." };
 
   revalidarTarea(etapaId, etapa.ordenId);
@@ -148,7 +174,7 @@ export async function marcarProblema(_prev: EtapaState, formData: FormData): Pro
       .set({
         problema: true,
         problemaNota: nota.data,
-        observaciones: anexarObservacion(r.etapa.observaciones, `PROBLEMA: ${nota.data}`, ahora),
+        observaciones: anexarEnSql(lineaObservacion(`PROBLEMA: ${nota.data}`, ahora)!),
         actualizadoEn: ahora,
       })
       .where(eq(otEtapas.id, r.etapa.id));
@@ -175,7 +201,7 @@ export async function agregarObservacionEtapa(_prev: EtapaState, formData: FormD
   await db.transaction(async (tx) => {
     await tx
       .update(otEtapas)
-      .set({ observaciones: anexarObservacion(r.etapa.observaciones, nota.data, ahora), actualizadoEn: ahora })
+      .set({ observaciones: anexarEnSql(lineaObservacion(nota.data, ahora)!), actualizadoEn: ahora })
       .where(eq(otEtapas.id, r.etapa.id));
     await registrarHistorial(tx, {
       entidad: "ot",

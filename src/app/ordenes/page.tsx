@@ -15,6 +15,9 @@ import { Printer, TriangleAlert } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 import { BuscadorOrdenes } from "./BuscadorOrdenes";
 
+/** Tope de filas de la lista: con mas, se avisa y se pide filtrar. */
+const MAX_FILAS = 200;
+
 export default function OrdenesPage({ searchParams }: PageProps<"/ordenes">) {
   return (
     <AppShell
@@ -73,7 +76,10 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
       ),
     )
     .orderBy(desc(ordenesTrabajo.id))
-    .limit(200);
+    .limit(MAX_FILAS + 1);
+  // Se pide una de mas para saber si hay mas de las que se muestran.
+  const cortada = filas.length > MAX_FILAS;
+  if (cortada) filas.length = MAX_FILAS;
 
   const hayFiltros = Boolean(q || estado || mes);
   const ids = filas.map((f) => f.id);
@@ -82,6 +88,11 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
   return (
     <>
       <BuscadorOrdenes key={`${estado}|${mes}`} q={q} estado={estado} mes={mes} />
+      {cortada && (
+        <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
+          Se muestran las {MAX_FILAS} órdenes más nuevas. Para ver las anteriores, buscá o filtrá por mes o estado.
+        </p>
+      )}
 
       {filas.length === 0 ? (
         <p className="rounded-btn border border-line p-6 text-sm">
