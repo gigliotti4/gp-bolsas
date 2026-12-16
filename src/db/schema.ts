@@ -216,6 +216,8 @@ export const presupuestos = pgTable(
     estadoEn: timestamp("estado_en").notNull().defaultNow(),
     condicion: text("condicion").notNull().default("30 dias"),
     conFactura: boolean("con_factura").notNull().default(false),
+    /** Cobrar el polimero de impresion (por unica vez, en la primera compra o con un diseño nuevo). */
+    cobraPolimero: boolean("cobra_polimero").notNull().default(false),
     /** Dolar con el que se cotizo. */
     dolar: doublePrecision("dolar").notNull(),
     validezDias: integer("validez_dias").notNull().default(7),

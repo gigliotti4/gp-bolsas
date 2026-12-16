@@ -64,6 +64,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/presupuestos/[id]/p
       };
     }),
     total: pres.total,
+    polimero: pres.polimero,
     logo: await readFile(path.join(process.cwd(), "public", "brand", "logo-completo.png")),
   };
 

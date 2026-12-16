@@ -1,5 +1,6 @@
 import "server-only";
-import { asc, desc, eq } from "drizzle-orm";
+import { polimeroAPagar } from "./presupuesto-input";
+import { asc, desc, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clientes,
@@ -7,6 +8,7 @@ import {
   presupuestoItems,
   presupuestos,
   usuarios,
+  ventasIpn,
   type Cliente,
   type Presupuesto,
   type PresupuestoItem,
@@ -19,6 +21,10 @@ export type PresupuestoCompleto = {
   items: PresupuestoItem[];
   /** Suma de cantidad x precio de los items que tienen cantidad. Sin IVA. */
   total: number;
+  /** Polimero que se cobra (0 si no se cobra). */
+  polimero: number;
+  /** Total + polimero ("Total Completo" del Excel): lo que paga el cliente sin IVA. */
+  totalCompleto: number;
   /** Fecha hasta la que es valido el presupuesto. */
   vence: Date;
 };
@@ -41,8 +47,25 @@ export async function cargarPresupuesto(id: number): Promise<PresupuestoCompleto
     .orderBy(asc(presupuestoItems.orden));
 
   const total = items.reduce((acc, it) => acc + (it.cantidad ?? 0) * it.precio, 0);
+  const polimero = polimeroAPagar(items, fila.p.cobraPolimero);
   const vence = new Date(fila.p.creadoEn.getTime() + fila.p.validezDias * 86_400_000);
-  return { ...fila, items, total, vence };
+  return { ...fila, items, total, polimero, totalCompleto: total + polimero, vence };
+}
+
+/**
+ * Clientes que ya compraron: con un presupuesto aceptado, con ventas
+ * importadas de iPN o con fecha de ultima venta del sistema anterior. El
+ * polimero se cobra en la primera compra, asi que a estos no se les precarga.
+ */
+export async function clientesConCompras(): Promise<number[]> {
+  const [aceptados, conVentas, conUltimaVenta] = await Promise.all([
+    db.selectDistinct({ id: presupuestos.clienteId }).from(presupuestos).where(eq(presupuestos.estado, "aceptado")),
+    db.selectDistinct({ id: ventasIpn.clienteId }).from(ventasIpn).where(isNotNull(ventasIpn.clienteId)),
+    db.select({ id: clientes.id }).from(clientes).where(isNotNull(clientes.fechaUltimaVenta)),
+  ]);
+  const ids = new Set<number>();
+  for (const f of [...aceptados, ...conVentas, ...conUltimaVenta]) if (f.id !== null) ids.add(f.id);
+  return [...ids];
 }
 
 export type EventoPresupuesto = {

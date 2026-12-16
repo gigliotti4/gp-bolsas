@@ -85,7 +85,17 @@ export interface ItemEntrada {
   abiertoMedio?: boolean;
   /** Texto libre que se agrega al final de la descripcion armada ("(OCTOGONOS IMPRESION) NARANJA"). No entra en el calculo. */
   aclaracion?: string;
+  /** Metros de film a producir (el "1.000 Mts" del Excel); de ahi sale la cantidad sugerida. Sin dato = 1000. */
+  metros?: number;
+  /**
+   * Medida del diseño impreso en cm, para el polimero (hoja Polimero del Excel).
+   * Solo cuenta si el item se imprime; el polimero se cobra aparte y por unica vez.
+   */
+  polimero?: { ancho: number; largo: number };
 }
+
+/** Metros a producir cuando el item no los trae (el Excel arranca en 1.000 Mts). */
+export const METROS_POR_DEFECTO = 1000;
 
 /**
  * Adicionales del cotizador que suman los extras de confeccion (cada uno con
@@ -134,6 +144,8 @@ export interface Tarifas {
   /** Multiplicadores de condicion de venta. */
   multUnidad: Record<Condicion, number>;
   multKg: Record<Condicion, number>;
+  /** Polimero de impresion, pesos por cm2 (Datos!I45 x dolar). */
+  polimeroCm2: number;
 }
 
 export interface OpcionesCalculo {
@@ -166,6 +178,13 @@ export interface ResultadoItem {
   precioUnidad: Record<Condicion, number>;
   /** Precio por kg, segun condicion de venta. */
   precioKg: Record<Condicion, number>;
+  /**
+   * Cantidad aproximada para los metros a producir: unidades (enteras) o kg
+   * (un decimal), segun como se vende. Opcional en los items guardados antes del 2026-12-16.
+   */
+  cantidadSugerida?: number;
+  /** Costo del polimero en pesos (0 si no se imprime o no hay medida del diseño). No entra en el precio. */
+  polimero?: number;
 }
 
 /** Error de datos de entrada o de tarifas faltantes (equivale al #N/A del Excel). */

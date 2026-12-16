@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { calcularItem, precioVenta } from "./engine";
-import { PARAMETROS_USD_DEFECTO, tarifasDesdeUsd } from "./tarifas";
+import { calcularItem, costoPolimero, precioVenta } from "./engine";
+import { PARAMETROS_USD_DEFECTO, POLIMERO_CM2_DEFECTO, tarifasDesdeUsd } from "./tarifas";
 import { PricingError, type ItemEntrada } from "./types";
 
 /**
@@ -258,5 +258,52 @@ describe("reglas del motor", () => {
     expect(() => calcularItem({ ...base, confeccion: "Inexistente" }, t, SIN_FACTURA)).toThrow(
       PricingError,
     );
+  });
+});
+
+describe("cantidad desde metros y polimero (presupuesto de Brina)", () => {
+  const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1655);
+  const brina = item({
+    tipo: "Ab 1 Lado",
+    ancho: 40,
+    largo: 30,
+    micrones: 60,
+    colores: 1,
+    caras: 1,
+    confeccion: "Ab 1/Lado",
+    adicional: "Lateral",
+    rinon: true,
+  });
+
+  it("como el Excel: 1000 m de una 40x30 dan 3.333 bolsas (100000 / largo)", () => {
+    const r = calcularItem(brina, t, SIN_FACTURA);
+    expect(r.unidPor1000m).toBeCloseTo(3333.33, 1);
+    expect(r.cantidadSugerida).toBe(3333);
+  });
+
+  it("los metros a producir escalan la cantidad, por unidad y por kg", () => {
+    expect(calcularItem({ ...brina, metros: 1500 }, t, SIN_FACTURA).cantidadSugerida).toBe(5000);
+    const kg = calcularItem({ ...brina, unidadVenta: "Kg", metros: 2000 }, t, SIN_FACTURA);
+    expect(kg.cantidadSugerida).toBeCloseTo(Math.round(kg.kgPor1000m * 20) / 10, 6);
+  });
+
+  it("el polimero es (ancho + 3) x (largo + 3) x colores x caras x precio por cm2", () => {
+    expect(t.polimeroCm2).toBeCloseTo(0.055 * 1.32 * 1655, 8);
+    // Hoja Polimero del Excel: 28 x 28 cm2 x 1 color x 0,0726 USD x 1655 = 94.199,95
+    expect(costoPolimero({ ...brina, polimero: { ancho: 25, largo: 25 } }, t)).toBeCloseTo(94199.95, 1);
+    expect(calcularItem({ ...brina, polimero: { ancho: 25, largo: 25 } }, t, SIN_FACTURA).polimero).toBeCloseTo(94199.95, 1);
+    // Dos colores en las dos caras: cuatro juegos de polimero.
+    expect(costoPolimero({ colores: 2, caras: 2, polimero: { ancho: 25, largo: 25 } }, t)).toBeCloseTo(4 * 94199.95, 0);
+  });
+
+  it("sin impresion o sin medida del diseño no hay polimero", () => {
+    expect(costoPolimero({ colores: 0, caras: 1, polimero: { ancho: 25, largo: 25 } }, t)).toBe(0);
+    expect(costoPolimero({ colores: 1, caras: 1 }, t)).toBe(0);
+    expect(costoPolimero({ colores: 1, caras: 1, polimero: { ancho: 0, largo: 25 } }, t)).toBe(0);
+  });
+
+  it("los parametros guardados antes del polimero toman el precio por defecto", () => {
+    const viejos = { ...PARAMETROS_USD_DEFECTO, polimeroCm2: undefined };
+    expect(tarifasDesdeUsd(viejos, 1655).polimeroCm2).toBeCloseTo(POLIMERO_CM2_DEFECTO.usd * 1.32 * 1655, 8);
   });
 });

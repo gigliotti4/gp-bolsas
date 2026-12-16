@@ -4,6 +4,7 @@ import {
   calcularImportes,
   facturadoNeto,
   formatearNumeroComprobante,
+  numeroDeTexto,
   parsearComprobante,
   parsearNumeroComprobante,
   parsearRemito,
@@ -138,5 +139,20 @@ describe("remitos", () => {
         { cantidad: 4800, kg: 46.5, bultos: null },
       ]),
     ).toBe("2 remitos · 9.800 u · 86,5 kg · 2 bultos");
+  });
+});
+
+describe("numeroDeTexto (numeros a la argentina, tambien en el cotizador)", () => {
+  it("el punto es de miles y la coma decimal", () => {
+    expect(numeroDeTexto("3.333")).toBe(3333);
+    expect(numeroDeTexto("10.000")).toBe(10000);
+    expect(numeroDeTexto("1.500,5")).toBe(1500.5);
+    expect(numeroDeTexto("12,5")).toBe(12.5);
+    expect(numeroDeTexto("40")).toBe(40);
+  });
+  it("vacio es null y lo ilegible NaN", () => {
+    expect(numeroDeTexto("")).toBeNull();
+    expect(numeroDeTexto("  ")).toBeNull();
+    expect(numeroDeTexto("tres")).toBeNaN();
   });
 });

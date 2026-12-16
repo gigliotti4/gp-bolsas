@@ -68,14 +68,14 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
     notasDePresupuesto(n),
     historialDe("presupuesto", n),
   ]);
-  const { p, cliente, vendedor, items, total, vence } = pres;
+  const { p, cliente, vendedor, items, total, polimero, totalCompleto, vence } = pres;
   const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 }) : [];
   const otDelItem = (itemId: number) => ordenes.find((o) => o.presupuestoItemId === itemId);
   const itemsSinOt = creaOrdenes && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
   // Facturacion: con permiso, y solo con el presupuesto aceptado.
-  const facturacion = factura && p.estado === "aceptado" ? resumenFacturacion(total, comprobantes) : null;
+  const facturacion = factura && p.estado === "aceptado" ? resumenFacturacion(totalCompleto, comprobantes) : null;
   const borrador = facturacion
-    ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total, comprobantes })
+    ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total: totalCompleto, comprobantes })
     : null;
   // Comision del vendedor: la ve quien administra vendedores, sobre el presupuesto aceptado.
   const comision = veComision ? await comisionDelPresupuesto(pres) : null;
@@ -113,7 +113,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
       {facturacion && (facturacion.estado === "sin_facturar" || facturacion.estado === "parcial") && (
         <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
           Falta facturar <strong>{peso.format(facturacion.saldo)}</strong>
-          {facturacion.estado === "parcial" ? ` (ya se facturaron ${peso.format(facturacion.facturado)} de ${peso.format(total)})` : ` (de ${peso.format(total)})`}.
+          {facturacion.estado === "parcial" ? ` (ya se facturaron ${peso.format(facturacion.facturado)} de ${peso.format(totalCompleto)})` : ` (de ${peso.format(totalCompleto)})`}.
           {!p.conFactura && " El presupuesto se cotizó sin factura."} Registrá el comprobante en la sección Facturación.
         </p>
       )}
@@ -206,6 +206,20 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
               <td colSpan={7} className="px-4 py-3 text-right font-semibold">Total (no incluye IVA)</td>
               <td className="px-4 py-3 text-right text-lg font-bold text-brand">{peso.format(total)}</td>
             </tr>
+            {polimero > 0 && (
+              <>
+                <tr className="border-t border-line text-sm">
+                  <td colSpan={7} className="px-4 py-2 text-right">
+                    Polímero (por única vez{p.cobraPolimero ? ", primera compra" : ""})
+                  </td>
+                  <td className="px-4 py-2 text-right font-semibold">{peso.format(polimero)}</td>
+                </tr>
+                <tr className="border-t border-line bg-tint">
+                  <td colSpan={7} className="px-4 py-3 text-right font-semibold">Total completo (no incluye IVA)</td>
+                  <td className="px-4 py-3 text-right text-lg font-bold text-brand">{peso.format(totalCompleto)}</td>
+                </tr>
+              </>
+            )}
             {comision && (
               <tr className="border-t border-line text-sm">
                 <td colSpan={7} className="px-4 py-2 text-right">

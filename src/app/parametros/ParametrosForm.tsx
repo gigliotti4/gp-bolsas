@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import type { ParametrosUsd } from "@/lib/pricing/tarifas";
+import { POLIMERO_CM2_DEFECTO, type ParametrosUsd } from "@/lib/pricing/tarifas";
 import { CONDICIONES } from "@/lib/pricing/types";
 import { porcentajeATexto } from "@/lib/parametros-form";
 import { guardarParametros, type ParametrosState } from "./actions";
@@ -181,6 +181,14 @@ export function ParametrosForm({ datos, dolarModo, dolarManual }: Props) {
       <Tabla titulo="Pegas" cabeceras={["Tipo", "USD", "Recargo"]}>
         {fila("Pega común (P01)", usdRec("pega.comun", datos.pegaComunUsd))}
         {fila("Pega inviolable (P02)", usdRec("pega.inv", datos.pegaInviolableUsd))}
+      </Tabla>
+
+      <Tabla
+        titulo="Polímero"
+        ayuda="USD por cm² de polímero (hoja Polimero del Excel). Se cobra aparte en la primera compra: (ancho del diseño + 3) × (largo + 3) × colores × caras."
+        cabeceras={["Concepto", "USD/cm²", "Recargo"]}
+      >
+        {fila("Polímero por cm²", usdRec("polimero", datos.polimeroCm2 ?? POLIMERO_CM2_DEFECTO))}
       </Tabla>
 
       <Tabla titulo="Confección" ayuda="Pesos cada 1000 unidades. Una tarifa en $0 no suma costo a la cotización: confirmá los valores con el dueño." cabeceras={["Tipo", "$ cada 1000 u", ""]}>

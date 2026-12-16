@@ -89,7 +89,8 @@ export function descripcionSugerida(entrada: ItemEntrada, descripcion: string | 
 
 /** Renglon precargado desde un item del presupuesto. */
 export type RenglonBorrador = {
-  presupuestoItemId: number;
+  /** null en renglones que no salen de un item (el polimero). */
+  presupuestoItemId: number | null;
   codigo: string;
   descripcion: string;
   cantidad: number | null;
@@ -113,6 +114,11 @@ export function renglonDesdeItem(it: {
     unidad: it.entrada.unidadVenta,
     precio: redondear2(it.precio),
   };
+}
+
+/** Renglon del polimero del diseño, que el cliente paga una sola vez (primera compra). */
+export function renglonPolimero(monto: number): RenglonBorrador {
+  return { presupuestoItemId: null, codigo: "", descripcion: "Polímero", cantidad: 1, unidad: "Unid", precio: redondear2(monto) };
 }
 
 /** Subtotal del renglon redondeado a centavos, como lo imprime iPN (18.333 x 10 = 183.330,00). */

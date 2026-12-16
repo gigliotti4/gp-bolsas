@@ -8,7 +8,7 @@ import { articulosParaEditor, codigosUsadosEnPresupuestos } from "@/lib/articulo
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
-import { cargarPresupuesto } from "@/lib/presupuestos";
+import { cargarPresupuesto, clientesConCompras } from "@/lib/presupuestos";
 import { aInicialEditor } from "../../inicial-editor";
 import { EditorPresupuesto } from "../../nuevo/EditorPresupuesto";
 
@@ -38,7 +38,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
   // Solo los borradores se editan; los demas se duplican.
   if (pres.p.estado !== "borrador") redirect(`/presupuestos/${n}`);
 
-  const [ctx, filas, articulos, codigosUsados] = await Promise.all([
+  const [ctx, filas, articulos, codigosUsados, conCompras] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -54,6 +54,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
       .orderBy(asc(clientes.razonSocial)),
     articulosParaEditor(),
     codigosUsadosEnPresupuestos(),
+    clientesConCompras(),
   ]);
 
   return (
@@ -64,6 +65,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/edi
       <EditorPresupuesto
         articulos={articulos}
         codigosUsados={codigosUsados}
+        clientesConCompras={conCompras}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={aInicialEditor(pres, true)}

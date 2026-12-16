@@ -128,6 +128,7 @@ export type PresupuestoParaHistorial = {
   cliente: string;
   condicion: string;
   conFactura: boolean;
+  cobraPolimero: boolean;
   validezDias: number;
   notas: string | null;
   dolar: number;
@@ -144,6 +145,10 @@ const ETIQUETAS_PRESUPUESTO: Record<string, string> = {
   cliente: "Cliente",
   condicion: "Condición",
   conFactura: "Con factura",
+  cobraPolimero: "Cobrar polímero",
+  metros: "Metros a producir",
+  "polimero.ancho": "Polímero · Ancho del diseño",
+  "polimero.largo": "Polímero · Largo del diseño",
   validezDias: "Validez (días)",
   notas: "Notas",
   dolar: "Dólar",

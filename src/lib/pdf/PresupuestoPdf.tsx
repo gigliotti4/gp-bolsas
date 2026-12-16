@@ -42,6 +42,8 @@ export type PresupuestoPdfData = {
     precio: number;
   }[];
   total: number;
+  /** Polimero del diseño que se cobra aparte, por unica vez (0 si no se cobra). */
+  polimero: number;
   /** Contenido del logo en PNG (react-pdf no lee webp ni rutas de Windows). */
   logo: Buffer;
 };
@@ -193,6 +195,18 @@ export function PresupuestoPdf({ d }: { d: PresupuestoPdfData }) {
           <View style={s.total} wrap={false}>
             <Text>Total (no incluye IVA)</Text>
             <Text style={s.totalValor}>{fmtMoneda(d.total, "$")}</Text>
+          </View>
+        )}
+        {d.polimero > 0 && (
+          <View wrap={false}>
+            <View style={s.total}>
+              <Text>Polímero (por única vez)</Text>
+              <Text style={s.totalValor}>{fmtMoneda(d.polimero, "$")}</Text>
+            </View>
+            <View style={s.total}>
+              <Text>Total completo (no incluye IVA)</Text>
+              <Text style={s.totalValor}>{fmtMoneda(d.total + d.polimero, "$")}</Text>
+            </View>
           </View>
         )}
 

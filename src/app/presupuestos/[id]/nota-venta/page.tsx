@@ -12,6 +12,7 @@ import {
   domicilioCliente,
   formatearNumeroNotaVenta,
   renglonDesdeItem,
+  renglonPolimero,
 } from "@/lib/nota-venta";
 import { notasDePresupuesto, proximoNumeroNotaVenta, vendedorParaNota } from "@/lib/notas-venta";
 import { presupuestoAlAlcance } from "@/lib/permisos";
@@ -114,7 +115,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/not
 
       <EditorNotaVenta
         presupuestoId={p.id}
-        renglones={items.map(renglonDesdeItem)}
+        renglones={[...items.map(renglonDesdeItem), ...(pres.polimero > 0 ? [renglonPolimero(pres.polimero)] : [])]}
         condicionVenta={condicionVentaSugerida(p.condicion, cliente.condicionVenta)}
         hoy={hoyIso()}
       />

@@ -26,6 +26,7 @@ function formularioActual(): Record<string, string> {
   par("fasonMas20", P.fasonMas20);
   par("pega.comun", P.pegaComunUsd);
   par("pega.inv", P.pegaInviolableUsd);
+  par("polimero", P.polimeroCm2!);
   for (const [k, v] of Object.entries(P.confeccionPor1000u)) f[`conf.${k}`] = String(v);
   for (const [k, v] of Object.entries(P.adicionalPesos)) f[`adic.${k}`] = String(v);
   for (const c of CONDICIONES) {
@@ -47,6 +48,8 @@ describe("formulario de parametros", () => {
     expect(r.datos.recicladoVsBD["Rec Tuti"]).toBeCloseTo(-0.45, 10);
     expect(r.datos.multUnidad["30 dias"]).toBe(1.34);
     expect(r.datos.confeccionPor1000u).toEqual(P.confeccionPor1000u);
+    expect(r.datos.polimeroCm2?.usd).toBe(0.055);
+    expect(r.datos.polimeroCm2?.recargo).toBeCloseTo(0.32, 10);
   });
 
   it("acepta coma decimal y carga una confeccion nueva", () => {

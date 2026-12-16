@@ -47,6 +47,7 @@ const presupuesto = (cambios: Partial<PresupuestoParaHistorial> = {}): Presupues
   cliente: "Ludo",
   condicion: "Contado",
   conFactura: true,
+  cobraPolimero: false,
   validezDias: 7,
   notas: null,
   dolar: 1450.004,
@@ -57,6 +58,26 @@ const presupuesto = (cambios: Partial<PresupuestoParaHistorial> = {}): Presupues
 describe("cambiosPresupuesto", () => {
   it("sin cambios no devuelve nada (el dolar se compara a centavos)", () => {
     expect(cambiosPresupuesto(presupuesto(), presupuesto({ dolar: 1450.001 }))).toEqual([]);
+  });
+  it("anota el polimero: cobro, metros y medida del diseño", () => {
+    const despues = presupuesto({
+      cobraPolimero: true,
+      items: [
+        {
+          descripcion: "Bolsa 30x40",
+          codigoInterno: "486-01",
+          cantidad: 5000,
+          precio: 114.904,
+          entrada: { ancho: 30, largo: 40, metros: 1500, polimero: { ancho: 25, largo: 25 } },
+        },
+      ],
+    });
+    expect(cambiosPresupuesto(presupuesto(), despues)).toEqual([
+      { campo: "Cobrar polímero", antes: "No", despues: "Sí" },
+      { campo: "Ítem 1 · Metros a producir", antes: "—", despues: "1.500" },
+      { campo: "Ítem 1 · Polímero · Ancho del diseño", antes: "—", despues: "25" },
+      { campo: "Ítem 1 · Polímero · Largo del diseño", antes: "—", despues: "25" },
+    ]);
   });
   it("muestra cambios de cabecera y de cada item", () => {
     const despues = presupuesto({

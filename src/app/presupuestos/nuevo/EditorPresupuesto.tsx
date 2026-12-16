@@ -8,8 +8,10 @@ import { ModalNuevoCliente } from "@/components/ModalNuevoCliente";
 import type { ClienteCreado } from "@/app/clientes/actions";
 import { calcularItem, precioVenta } from "@/lib/pricing/engine";
 import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
+import { numeroDeTexto } from "@/lib/facturacion";
 import {
   CONDICIONES,
+  METROS_POR_DEFECTO,
   PricingError,
   categoriaDe,
   PEGAS_ITEM,
@@ -57,6 +59,10 @@ type ItemForm = {
   descripcion: string;
   codigoInterno: string;
   cantidad: string;
+  /** false = la cantidad sale sola de los metros a producir; true = la escribio el usuario. */
+  cantidadManual: boolean;
+  /** Metros de film a producir (el "1.000 Mts" del Excel). */
+  metros: string;
   unidadVenta: "Unid" | "Kg";
   categoria: CategoriaItem;
   tipo: TipoItem | "";
@@ -82,6 +88,9 @@ type ItemForm = {
   aclaracion: string;
   extra: string;
   margen: string; // en %
+  /** Medida del diseño impreso, para el polimero. */
+  polimeroAncho: string;
+  polimeroLargo: string;
 };
 
 const nuevoItem = (key: number): ItemForm => ({
@@ -90,6 +99,8 @@ const nuevoItem = (key: number): ItemForm => ({
   descripcion: "",
   codigoInterno: "",
   cantidad: "",
+  cantidadManual: false,
+  metros: String(METROS_POR_DEFECTO),
   unidadVenta: "Unid",
   categoria: "bolsa",
   tipo: "",
@@ -114,12 +125,31 @@ const nuevoItem = (key: number): ItemForm => ({
   aclaracion: "",
   extra: "0",
   margen: "15",
+  polimeroAncho: "",
+  polimeroLargo: "",
 });
 
-/** "12,5" o "12.5" -> 12.5; vacio -> NaN. */
+/** Numero escrito a la argentina: "12,5", "12.5", "3.333" (= 3333), "1.500,5"; vacio o ilegible -> NaN. */
 function num(t: string): number {
-  const s = t.trim().replace(",", ".");
-  return s === "" ? NaN : Number(s);
+  return numeroDeTexto(t) ?? NaN;
+}
+
+/** Bolsa lateral: en la medida va primero el ancho del film (alto de la bolsa) y despues el ancho de la bolsa, como en el Excel. */
+const esLateralForm = (f: Pick<ItemForm, "categoria" | "tipo" | "adicional">) =>
+  f.categoria === "bolsa" && (f.adicional === "Lateral" || (f.tipo === "Ab 1 Lado" && f.adicional !== "Fondo"));
+
+/** Campos con texto que no se entiende como numero (para avisar en vez de ignorarlos). */
+function camposIlegibles(f: ItemForm): string[] {
+  const campos: [string, string][] = [
+    ["la cantidad", f.cantidadManual ? f.cantidad : ""],
+    ["los metros a producir", f.metros],
+    ["el extra", f.extra],
+    ["el margen", f.margen],
+    ["el % de master", f.masterPct],
+    ["la medida del diseño", f.polimeroAncho],
+    ["la medida del diseño", f.polimeroLargo],
+  ];
+  return [...new Set(campos.filter(([, t]) => t.trim() !== "" && Number.isNaN(num(t))).map(([n]) => n))];
 }
 
 /** Numero opcional: vacio -> undefined. */
@@ -155,6 +185,11 @@ function entradaDe(f: ItemForm) {
     aclaracion: f.aclaracion.trim() || undefined,
     extra: Number.isNaN(num(f.extra)) ? 0 : num(f.extra),
     margen: (Number.isNaN(num(f.margen)) ? 0 : num(f.margen)) / 100,
+    metros: opcional(f.metros),
+    polimero:
+      f.colores !== "0" && num(f.polimeroAncho) > 0 && num(f.polimeroLargo) > 0
+        ? { ancho: num(f.polimeroAncho), largo: num(f.polimeroLargo) }
+        : undefined,
   };
 }
 
@@ -169,7 +204,8 @@ function aPayload(f: ItemForm): unknown {
   return {
     descripcion: f.descripcionAuto ? descripcionArmada(f) : f.descripcion,
     codigoInterno: f.codigoInterno,
-    cantidad: Number.isNaN(num(f.cantidad)) ? null : num(f.cantidad),
+    // La cantidad automatica se completa despues de calcular (sale de los metros).
+    cantidad: f.cantidadManual && !Number.isNaN(num(f.cantidad)) ? num(f.cantidad) : null,
     entrada: entradaDe(f),
   };
 }
@@ -181,6 +217,7 @@ type Calculado =
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS", minimumFractionDigits: 2 });
 const dos = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cantidadTexto = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 
 function Campo({ etiqueta, children, ancho }: { etiqueta: string; children: React.ReactNode; ancho?: string }) {
   return (
@@ -237,6 +274,7 @@ export type InicialEditor = {
   conFactura: boolean;
   validezDias: number;
   notas: string;
+  cobraPolimero: boolean;
   items: { descripcion: string; codigoInterno: string; cantidad: number | null; entrada: ItemEntrada }[];
 };
 
@@ -252,6 +290,9 @@ function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
     descripcion: it.descripcion,
     codigoInterno: it.codigoInterno,
     cantidad: aTexto(it.cantidad ?? undefined),
+    // La cantidad guardada se respeta; sin cantidad, se calcula de los metros.
+    cantidadManual: it.cantidad !== null,
+    metros: aTexto(e.metros ?? METROS_POR_DEFECTO),
     unidadVenta: e.unidadVenta,
     categoria: categoriaDe(e),
     tipo: tipoDe(e) ?? "",
@@ -276,6 +317,8 @@ function itemAForm(key: number, it: InicialEditor["items"][number]): ItemForm {
     aclaracion: e.aclaracion ?? "",
     extra: aTexto(e.extra),
     margen: pctTexto(e.margen),
+    polimeroAncho: aTexto(e.polimero?.ancho),
+    polimeroLargo: aTexto(e.polimero?.largo),
   };
 }
 
@@ -286,8 +329,11 @@ export function EditorPresupuesto({
   articulos = [],
   codigosUsados = [],
   puedeCrearCliente = false,
+  clientesConCompras = [],
 }: {
   clientes: ClienteOpcion[];
+  /** Clientes que ya compraron (presupuesto aceptado o ventas en iPN): no pagan el polimero de nuevo. */
+  clientesConCompras?: number[];
   /** Muestra el "+" para dar de alta un cliente sin salir del cotizador (permiso clientes.editar). */
   puedeCrearCliente?: boolean;
   contexto: ContextoPublico;
@@ -303,6 +349,22 @@ export function EditorPresupuesto({
   const { tarifas } = ctx;
 
   const [clienteId, setClienteId] = useState(inicial ? String(inicial.clienteId) : "");
+  // El polimero se precarga segun el cliente (primera compra) hasta que el usuario lo toca.
+  // Al editar se respeta lo guardado; al duplicar se vuelve a mirar si el cliente ya compro.
+  const editando = inicial?.presupuestoId !== undefined;
+  const [cobraPolimero, setCobraPolimero] = useState(() =>
+    editando ? (inicial?.cobraPolimero ?? false) : inicial ? !clientesConCompras.includes(inicial.clienteId) : false,
+  );
+  const [polimeroTocado, setPolimeroTocado] = useState(editando);
+  const conCompras = useMemo(() => new Set(clientesConCompras), [clientesConCompras]);
+  /** Elige el cliente y, si el usuario no lo toco, precarga el polimero: se cobra en la primera compra. */
+  const elegirCliente = useCallback(
+    (id: string) => {
+      setClienteId(id);
+      if (!polimeroTocado && id !== "") setCobraPolimero(!conCompras.has(Number(id)));
+    },
+    [polimeroTocado, conCompras],
+  );
   const [listaClientes, setListaClientes] = useState(clientes);
   // Texto con que se abrio el alta de cliente; null = modal cerrado.
   const [altaCliente, setAltaCliente] = useState<string | null>(null);
@@ -311,10 +373,10 @@ export function EditorPresupuesto({
   const cerrarAlta = useCallback(() => setAltaCliente(null), []);
   const clienteCreado = useCallback((c: ClienteCreado) => {
     setListaClientes((prev) => [...prev, c].sort((a, b) => a.razonSocial.localeCompare(b.razonSocial, "es")));
-    setClienteId(String(c.id));
+    elegirCliente(String(c.id));
     setVersionSelector((v) => v + 1);
     setAltaCliente(null);
-  }, []);
+  }, [elegirCliente]);
   const [condicion, setCondicion] = useState<Condicion>(inicial?.condicion ?? "30 dias");
   const [conFactura, setConFactura] = useState(inicial?.conFactura ?? false);
   const [validezDias, setValidezDias] = useState(String(inicial?.validezDias ?? 7));
@@ -333,7 +395,7 @@ export function EditorPresupuesto({
   );
   /** Pone el cliente del presupuesto (remonta el buscador para que muestre el nombre). */
   const usarCliente = (id: number) => {
-    setClienteId(String(id));
+    elegirCliente(String(id));
     setVersionSelector((v) => v + 1);
   };
 
@@ -363,15 +425,22 @@ export function EditorPresupuesto({
   const calculados: Calculado[] = useMemo(
     () =>
       items.map((f): Calculado => {
+        const ilegibles = camposIlegibles(f);
+        if (ilegibles.length > 0) {
+          return { estado: "error", mensaje: `No se entiende ${ilegibles.join(", ")}. Escribí solo números, por ejemplo 3.333 o 12,5.` };
+        }
         const parsed = itemSchema.safeParse(aPayload(f));
         if (!parsed.success) {
           return { estado: "incompleto", mensaje: parsed.error.issues[0]?.message ?? "Completá los datos del ítem." };
         }
         try {
           const resultado = calcularItem(parsed.data.entrada as ItemEntrada, tarifas, { conFactura });
+          // Sin cantidad escrita a mano, la cantidad es la que sale de los metros a producir.
+          const sugerida = resultado.cantidadSugerida ?? 0;
+          const payload = f.cantidadManual ? parsed.data : { ...parsed.data, cantidad: sugerida > 0 ? sugerida : null };
           return {
             estado: "ok",
-            payload: parsed.data,
+            payload,
             resultado,
             precio: precioVenta(resultado, parsed.data.entrada.unidadVenta, condicion),
           };
@@ -387,6 +456,8 @@ export function EditorPresupuesto({
     (acc, c) => (c.estado === "ok" ? acc + (c.payload.cantidad ?? 0) * c.precio : acc),
     0,
   );
+  const polimeroItems = calculados.reduce((acc, c) => (c.estado === "ok" ? acc + (c.resultado.polimero ?? 0) : acc), 0);
+  const polimero = cobraPolimero ? polimeroItems : 0;
   const todosOk = calculados.every((c) => c.estado === "ok");
   const listo = todosOk && clienteId !== "";
 
@@ -400,9 +471,10 @@ export function EditorPresupuesto({
         notas,
         parametrosId: ctx.parametrosId,
         dolar: ctx.dolar.venta,
+        cobraPolimero,
         items: calculados.flatMap((c) => (c.estado === "ok" ? [c.payload] : [])),
       }),
-    [clienteId, condicion, conFactura, validezDias, notas, ctx, calculados],
+    [clienteId, condicion, conFactura, validezDias, notas, ctx, calculados, cobraPolimero],
   );
 
   const cambiar = (key: number, patch: Partial<ItemForm>) =>
@@ -498,7 +570,7 @@ export function EditorPresupuesto({
             key={versionSelector}
             clientes={listaClientes}
             value={clienteId}
-            onChange={setClienteId}
+            onChange={elegirCliente}
             required
             onNuevo={puedeCrearCliente ? setAltaCliente : undefined}
           />
@@ -518,6 +590,20 @@ export function EditorPresupuesto({
         <label className="flex items-center gap-2 text-sm font-semibold text-strong">
           <input type="checkbox" checked={conFactura} onChange={(e) => setConFactura(e.target.checked)} />
           Con factura (el material no suma IVA)
+        </label>
+        <label className="flex items-center gap-2 text-sm font-semibold text-strong">
+          <input
+            type="checkbox"
+            checked={cobraPolimero}
+            onChange={(e) => {
+              setCobraPolimero(e.target.checked);
+              setPolimeroTocado(true);
+            }}
+          />
+          Cobrar polímero
+          <span className="font-normal text-foreground/70">
+            {clienteId === "" ? "" : conCompras.has(Number(clienteId)) ? "(el cliente ya compró)" : "(primera compra)"}
+          </span>
         </label>
         <Campo etiqueta="Notas para el presupuesto" ancho="sm:col-span-2 lg:col-span-3">
           <input value={notas} onChange={(e) => setNotas(e.target.value)} className="input" />
@@ -678,10 +764,20 @@ export function EditorPresupuesto({
               </Campo>
 
               {/* 2. Medidas: ancho x largo / micrones. */}
-              <Campo etiqueta={it.tipo === "Lamina" ? "Ancho de la lámina (cm) *" : it.abiertoMedio ? "Ancho del film (cm) *" : "Ancho (cm) *"}>
+              <Campo
+                etiqueta={
+                  it.tipo === "Lamina"
+                    ? "Ancho de la lámina (cm) *"
+                    : esLateralForm(it)
+                      ? "Ancho del film = alto de la bolsa (cm) *"
+                      : it.abiertoMedio
+                        ? "Ancho del film (cm) *"
+                        : "Ancho (cm) *"
+                }
+              >
                 <input value={it.ancho} onChange={(e) => cambiar(it.key, { ancho: e.target.value })} inputMode="decimal" className="input" />
               </Campo>
-              <Campo etiqueta={it.categoria === "bobina" ? "Largo (cm, opcional)" : "Largo (cm) *"}>
+              <Campo etiqueta={it.categoria === "bobina" ? "Largo (cm, opcional)" : esLateralForm(it) ? "Ancho de la bolsa (cm) *" : "Largo (cm) *"}>
                 <input value={it.largo} onChange={(e) => cambiar(it.key, { largo: e.target.value })} inputMode="decimal" className="input" />
               </Campo>
               <Campo etiqueta="Micrones *">
@@ -714,6 +810,16 @@ export function EditorPresupuesto({
                   <option value="2">2</option>
                 </select>
               </Campo>
+              {it.colores !== "0" && (
+                <>
+                  <Campo etiqueta="Diseño p/ polímero: ancho (cm)">
+                    <input value={it.polimeroAncho} onChange={(e) => cambiar(it.key, { polimeroAncho: e.target.value })} inputMode="decimal" className="input" />
+                  </Campo>
+                  <Campo etiqueta="Diseño p/ polímero: largo (cm)">
+                    <input value={it.polimeroLargo} onChange={(e) => cambiar(it.key, { polimeroLargo: e.target.value })} inputMode="decimal" className="input" />
+                  </Campo>
+                </>
+              )}
 
               {/* 4. Confección. */}
               <Campo etiqueta="Confección">
@@ -795,8 +901,33 @@ export function EditorPresupuesto({
                   <option value="Kg">Kilo</option>
                 </select>
               </Campo>
-              <Campo etiqueta={`Cantidad (${it.unidadVenta === "Kg" ? "kg" : it.categoria === "bobina" ? "bobinas" : "unidades"})`}>
-                <input value={it.cantidad} onChange={(e) => cambiar(it.key, { cantidad: e.target.value })} inputMode="decimal" className="input" />
+              <Campo etiqueta="Metros a producir">
+                <input value={it.metros} onChange={(e) => cambiar(it.key, { metros: e.target.value })} inputMode="decimal" className="input" />
+              </Campo>
+              <Campo etiqueta={`Cantidad (${it.unidadVenta === "Kg" ? "kg" : it.categoria === "bobina" ? "bobinas" : "unidades"})${it.cantidadManual ? "" : " aprox."}`}>
+                <div className="flex items-center gap-1">
+                  <input
+                    value={
+                      it.cantidadManual
+                        ? it.cantidad
+                        : c.estado === "ok" && c.payload.cantidad !== null
+                          ? cantidadTexto.format(c.payload.cantidad)
+                          : ""
+                    }
+                    placeholder={it.cantidadManual ? undefined : "Sale de los metros"}
+                    onChange={(e) => cambiar(it.key, { cantidad: e.target.value, cantidadManual: true })}
+                    inputMode="decimal"
+                    className="input w-full"
+                  />
+                  {it.cantidadManual && (
+                    <BotonIcono
+                      onClick={() => cambiar(it.key, { cantidadManual: false, cantidad: "" })}
+                      icono={RotateCcw}
+                      titulo="Volver a calcular la cantidad con los metros"
+                      tono="brand"
+                    />
+                  )}
+                </div>
               </Campo>
               <Campo etiqueta="Extra ($)">
                 <input value={it.extra} onChange={(e) => cambiar(it.key, { extra: e.target.value })} inputMode="decimal" className="input" />
@@ -827,6 +958,12 @@ export function EditorPresupuesto({
                     }
                     return null;
                   })()}
+                  {(c.resultado.polimero ?? 0) > 0 && (
+                    <p className="mt-1 text-xs">
+                      Polímero del diseño: {peso.format(c.resultado.polimero ?? 0)}
+                      {cobraPolimero ? " (se cobra aparte)" : " (no se cobra: destildado arriba)"}
+                    </p>
+                  )}
                   <Desglose r={c.resultado} unidadVenta={it.unidadVenta} />
                 </>
               ) : (
@@ -845,8 +982,18 @@ export function EditorPresupuesto({
 
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-btn border border-line bg-tint p-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Total del presupuesto (sin IVA)</p>
-          <p className="text-3xl font-bold text-brand">{peso.format(total)}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">
+            {polimero > 0 ? "Total completo (sin IVA)" : "Total del presupuesto (sin IVA)"}
+          </p>
+          <p className="text-3xl font-bold text-brand">{peso.format(total + polimero)}</p>
+          {polimero > 0 && (
+            <p className="text-xs">
+              Cotización {peso.format(total)} + polímero {peso.format(polimero)}
+            </p>
+          )}
+          {cobraPolimero && polimeroItems === 0 && items.some((x) => x.colores !== "0") && (
+            <p className="text-xs">Para cobrar el polímero cargá la medida del diseño en los ítems impresos.</p>
+          )}
           {items.some((_, i) => calculados[i].estado === "ok" && (calculados[i] as { payload: ItemPayload }).payload.cantidad === null) && (
             <p className="text-xs">Los ítems sin cantidad no suman al total.</p>
           )}

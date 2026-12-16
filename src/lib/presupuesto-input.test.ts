@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcularPresupuesto, presupuestoSchema, type PresupuestoPayload } from "./presupuesto-input";
+import { calcularPresupuesto, polimeroAPagar, presupuestoSchema, type PresupuestoPayload } from "./presupuesto-input";
 import { PARAMETROS_USD_DEFECTO, tarifasDesdeUsd } from "./pricing/tarifas";
 
 const tarifas = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1630);
@@ -35,6 +35,7 @@ const base: PresupuestoPayload = {
   notas: "",
   parametrosId: 1,
   dolar: 1630,
+  cobraPolimero: false,
   items: [itemFarmacia],
 };
 
@@ -45,6 +46,19 @@ describe("calcularPresupuesto", () => {
     if (!r.ok) return;
     expect(r.items[0].precio).toBeCloseTo(33.35067255728209, 6);
     expect(r.total).toBeCloseTo(10000 * 33.35067255728209, 3);
+  });
+
+  it("el polimero se suma aparte solo si se cobra (Total completo)", () => {
+    const conDiseno = { ...itemFarmacia, entrada: { ...itemFarmacia.entrada, polimero: { ancho: 25, largo: 25 } } };
+    const sinCobro = calcularPresupuesto({ ...base, items: [conDiseno] }, tarifas);
+    const conCobro = calcularPresupuesto({ ...base, cobraPolimero: true, items: [conDiseno] }, tarifas);
+    expect(sinCobro.ok && sinCobro.polimero).toBe(0);
+    expect(conCobro.ok).toBe(true);
+    if (!conCobro.ok || !sinCobro.ok) return;
+    expect(conCobro.polimero).toBeCloseTo(28 * 28 * 0.055 * 1.32 * 1630, 4);
+    expect(conCobro.total).toBeCloseTo(sinCobro.total, 6);
+    expect(conCobro.totalCompleto).toBeCloseTo(conCobro.total + conCobro.polimero, 6);
+    expect(polimeroAPagar(conCobro.items, false)).toBe(0);
   });
 
   it("items sin cantidad no suman al total", () => {

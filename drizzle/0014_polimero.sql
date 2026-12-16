@@ -1,0 +1,1 @@
+ALTER TABLE "presupuestos" ADD COLUMN "cobra_polimero" boolean DEFAULT false NOT NULL;

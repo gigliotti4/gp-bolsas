@@ -117,6 +117,7 @@ export function parametrosDesdeFormulario(
     masterUsd,
     pegaComunUsd: usd("pega.comun", "Pega común"),
     pegaInviolableUsd: usd("pega.inv", "Pega inviolable"),
+    polimeroCm2: usd("polimero", "Polímero por cm²"),
     confeccionPor1000u: filasPesos("conf", anterior.confeccionPor1000u, "Confección"),
     adicionalPesos: filasPesos("adic", anterior.adicionalPesos, "Adicional"),
     multUnidad,

@@ -11,6 +11,8 @@ export function aInicialEditor(pres: PresupuestoCompleto, editar: boolean): Inic
     conFactura: pres.p.conFactura,
     validezDias: pres.p.validezDias,
     notas: pres.p.notas ?? "",
+    // Al duplicar no se vuelve a cobrar el polimero: el diseño ya existe.
+    cobraPolimero: editar ? pres.p.cobraPolimero : false,
     items: pres.items.map((it) => ({
       descripcion: it.descripcion ?? "",
       codigoInterno: it.codigoInterno ?? "",

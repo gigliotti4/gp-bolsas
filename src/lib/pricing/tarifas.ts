@@ -34,7 +34,12 @@ export interface ParametrosUsd {
   adicionalPesos: Record<string, number>;
   multUnidad: Record<Condicion, number>;
   multKg: Record<Condicion, number>;
+  /** Polimero de impresion en USD por cm2 (Datos!G45:H45). Los parametros guardados antes del 2026-12-16 no lo traen: va el de defecto. */
+  polimeroCm2?: UsdConRecargo;
 }
+
+/** Polimero del Excel: U$S 0,055 el cm2 con 32% de recargo (Datos!G45:I45). */
+export const POLIMERO_CM2_DEFECTO: UsdConRecargo = { usd: 0.055, recargo: 0.32 };
 
 const conRecargo = (p: UsdConRecargo) => p.usd * (1 + p.recargo);
 
@@ -130,6 +135,7 @@ export const PARAMETROS_USD_DEFECTO: ParametrosUsd = {
     "60 dias": 1.153,
     "90 dias": 1.195,
   },
+  polimeroCm2: POLIMERO_CM2_DEFECTO,
 };
 
 /** Convierte los parametros en dolares a las tarifas en pesos que usa el motor. */
@@ -179,5 +185,6 @@ export function tarifasDesdeUsd(p: ParametrosUsd, dolar: number): Tarifas {
     adicional,
     multUnidad: p.multUnidad,
     multKg: p.multKg,
+    polimeroCm2: conRecargo(p.polimeroCm2 ?? POLIMERO_CM2_DEFECTO) * dolar,
   };
 }

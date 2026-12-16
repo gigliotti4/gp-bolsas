@@ -2,6 +2,7 @@ import {
   CONDICIONES,
   adicionalesExtra,
   categoriaDe,
+  METROS_POR_DEFECTO,
   PricingError,
   type Condicion,
   type ItemEntrada,
@@ -128,6 +129,11 @@ export function calcularItem(
   const costoUnidad = unid === 0 ? 0 : total / unid;
   const costoKg = costoConMargen / kg;
 
+  // Cantidad para los metros a producir, como la columna "Aprox" del Excel.
+  const metros = item.metros !== undefined && item.metros > 0 ? item.metros : METROS_POR_DEFECTO;
+  const cantidadSugerida =
+    item.unidadVenta === "Unid" ? Math.round((unid * metros) / 1000) : Math.round((kg * metros) / 100) / 10;
+
   return {
     kgPor1000m: kg,
     unidPor1000m: unid,
@@ -137,7 +143,24 @@ export function calcularItem(
     total,
     precioUnidad: porCondicion(costoUnidad, t.multUnidad),
     precioKg: porCondicion(costoKg, t.multKg),
+    cantidadSugerida,
+    polimero: costoPolimero(item, t),
   };
+}
+
+/** Desperdicio del polimero: 1,5 cm de cada lado (hoja Polimero, "+3" en ancho y largo). */
+const DESPERDICIO_POLIMERO_CM = 3;
+
+/**
+ * Polimero de impresion (hoja Polimero del Excel): (ancho + 3) x (largo + 3)
+ * cm2 del diseño, un polimero por color y por cara, al precio del cm2. Se
+ * cobra aparte del precio y por unica vez. 0 si no se imprime o no hay medida.
+ */
+export function costoPolimero(item: Pick<ItemEntrada, "colores" | "caras" | "polimero">, t: Pick<Tarifas, "polimeroCm2">): number {
+  const d = item.polimero;
+  if (!d || item.colores <= 0 || !(d.ancho > 0) || !(d.largo > 0)) return 0;
+  const cm2 = (d.ancho + DESPERDICIO_POLIMERO_CM) * (d.largo + DESPERDICIO_POLIMERO_CM);
+  return cm2 * item.colores * Math.max(1, item.caras) * t.polimeroCm2;
 }
 
 /** Precio de venta de un item segun como se vende (unidad o kg) y condicion. */

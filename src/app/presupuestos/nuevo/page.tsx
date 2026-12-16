@@ -10,7 +10,7 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
 import { presupuestoAlAlcance } from "@/lib/permisos";
-import { cargarPresupuesto } from "@/lib/presupuestos";
+import { cargarPresupuesto, clientesConCompras } from "@/lib/presupuestos";
 import { aInicialEditor } from "../inicial-editor";
 import { EditorPresupuesto } from "./EditorPresupuesto";
 
@@ -31,7 +31,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
   const sp = await searchParams;
   const idDuplicar = typeof sp.duplicar === "string" ? Number(sp.duplicar) : NaN;
 
-  const [ctx, filas, origen, articulos, codigosUsados] = await Promise.all([
+  const [ctx, filas, origen, articulos, codigosUsados, conCompras] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -48,6 +48,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
     Number.isInteger(idDuplicar) ? cargarPresupuesto(idDuplicar) : Promise.resolve(null),
     articulosParaEditor(),
     codigosUsadosEnPresupuestos(),
+    clientesConCompras(),
   ]);
 
   // Solo se duplica un presupuesto que el usuario puede ver.
@@ -76,6 +77,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
       <EditorPresupuesto
         articulos={articulos}
         codigosUsados={codigosUsados}
+        clientesConCompras={conCompras}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
         inicial={origen ? aInicialEditor(origen, false) : undefined}

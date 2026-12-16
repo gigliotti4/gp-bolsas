@@ -45,6 +45,13 @@ const entradaSchema = z
     refilado: z.boolean().optional(),
     abiertoMedio: z.boolean().optional(),
     aclaracion: z.string().trim().max(120, "La aclaración admite hasta 120 caracteres.").optional(),
+    metros: z.number().positive("Los metros a producir deben ser mayores a 0.").max(1_000_000, "Como máximo 1.000.000 de metros.").optional(),
+    polimero: z
+      .object({
+        ancho: z.number().positive("El ancho del diseño debe ser mayor a 0.").max(300, "El ancho del diseño es como máximo 300 cm."),
+        largo: z.number().positive("El largo del diseño debe ser mayor a 0.").max(1000, "El largo del diseño es como máximo 1000 cm."),
+      })
+      .optional(),
   })
   .superRefine((e, ctx) => {
     if (e.categoria === "bolsa" && e.largo === 0) {
@@ -72,6 +79,8 @@ export const presupuestoSchema = z.object({
   /** Version de parametros y dolar con los que el usuario vio los precios. */
   parametrosId: z.number().int(),
   dolar: z.number().positive(),
+  /** Cobrar el polimero de impresion (por unica vez; se precarga en la primera compra del cliente). */
+  cobraPolimero: z.boolean().default(false),
   items: z.array(itemSchema).min(1, "Agregá al menos un ítem.").max(100),
 });
 
@@ -89,12 +98,21 @@ export type ItemCalculado = {
 };
 
 export type CalculoPresupuesto =
-  | { ok: true; items: ItemCalculado[]; total: number }
+  | {
+      ok: true;
+      items: ItemCalculado[];
+      /** Suma de cantidad x precio de los items. */
+      total: number;
+      /** Polimero a cobrar (0 si no se cobra). */
+      polimero: number;
+      /** Total + polimero ("Total Completo" del Excel). */
+      totalCompleto: number;
+    }
   | { ok: false; errores: { item: number; mensaje: string }[] };
 
 /** Calcula todos los items. Si alguno falla, informa cual y por que. */
 export function calcularPresupuesto(
-  p: Pick<PresupuestoPayload, "items" | "condicion" | "conFactura">,
+  p: Pick<PresupuestoPayload, "items" | "condicion" | "conFactura"> & { cobraPolimero?: boolean },
   tarifas: Tarifas,
 ): CalculoPresupuesto {
   const items: ItemCalculado[] = [];
@@ -121,5 +139,11 @@ export function calcularPresupuesto(
 
   if (errores.length > 0) return { ok: false, errores };
   const total = items.reduce((acc, it) => acc + (it.cantidad ?? 0) * it.precio, 0);
-  return { ok: true, items, total };
+  const polimero = polimeroAPagar(items, p.cobraPolimero ?? false);
+  return { ok: true, items, total, polimero, totalCompleto: total + polimero };
+}
+
+/** Polimero del presupuesto: la suma del de cada item impreso, si se cobra. Sirve para items guardados (sin el campo = 0). */
+export function polimeroAPagar(items: readonly { resultado: Pick<ResultadoItem, "polimero"> }[], cobra: boolean): number {
+  return cobra ? items.reduce((acc, it) => acc + (it.resultado.polimero ?? 0), 0) : 0;
 }

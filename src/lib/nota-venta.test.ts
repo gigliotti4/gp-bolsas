@@ -10,6 +10,7 @@ import {
   notaVentaSchema,
   numeroDeTextoNv,
   renglonDesdeItem,
+  renglonPolimero,
   siguienteNumeroNotaVenta,
   subtotalRenglon,
   totalNotaVenta,
@@ -62,6 +63,9 @@ describe("borrador desde el presupuesto", () => {
   it("precarga codigo, cantidad, unidad y precio a centavos", () => {
     const r = renglonDesdeItem({ id: 7, codigoInterno: "634-Javier-03", descripcion: null, cantidad: 14667, precio: 15.051740028956466, entrada });
     expect(r).toMatchObject({ presupuestoItemId: 7, codigo: "634-Javier-03", cantidad: 14667, unidad: "Unid", precio: 15.05 });
+  });
+  it("arma el renglon del polimero a centavos", () => {
+    expect(renglonPolimero(94199.954)).toEqual({ presupuestoItemId: null, codigo: "", descripcion: "Polímero", cantidad: 1, unidad: "Unid", precio: 94199.95 });
   });
   it("sugiere la condicion de venta", () => {
     expect(condicionVentaSugerida("Contado")).toBe("Contado");
