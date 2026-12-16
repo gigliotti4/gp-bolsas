@@ -8,7 +8,7 @@ import { formatearCuit } from "@/lib/cuit";
 import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { ordenesDePresupuesto } from "@/lib/ordenes";
 import { ETIQUETA_ESTADO_PRESUPUESTO, transicionesPermitidas } from "@/lib/presupuesto-estados";
-import { cargarPresupuesto, eventosDePresupuesto } from "@/lib/presupuestos";
+import { cargarPresupuesto, eventosDePresupuesto, vinculosDePresupuesto } from "@/lib/presupuestos";
 import { historialDe } from "@/lib/historial-datos";
 import { Historial } from "@/components/Historial";
 import { comprobantesDePresupuesto, ultimoPuntoVenta } from "@/lib/comprobantes";
@@ -60,16 +60,17 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   const veComision = tienePermiso(usuario, "vendedores");
   // Volver un aceptado a enviado lo hace solo el duenio.
   const esAdmin = usuario.rol === "admin";
-  const [ordenes, eventos, comprobantes, puntoVenta, notasVenta, historial] = await Promise.all([
+  const [ordenes, eventos, comprobantes, puntoVenta, notasVenta, historial, vinculos] = await Promise.all([
     veOrdenes ? ordenesDePresupuesto(n) : [],
     eventosDePresupuesto(n),
     factura ? comprobantesDePresupuesto(n) : [],
     factura ? ultimoPuntoVenta() : null,
     notasDePresupuesto(n),
     historialDe("presupuesto", n),
+    vinculosDePresupuesto(n),
   ]);
   const { p, cliente, vendedor, items, total, polimero, totalCompleto, vence } = pres;
-  const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 }) : [];
+  const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, ...vinculos }) : [];
   const otDelItem = (itemId: number) => ordenes.find((o) => o.presupuestoItemId === itemId);
   const itemsSinOt = creaOrdenes && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
   // Facturacion: con permiso, y solo con el presupuesto aceptado.

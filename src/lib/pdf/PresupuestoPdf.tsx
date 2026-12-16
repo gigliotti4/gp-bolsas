@@ -157,8 +157,8 @@ export function PresupuestoPdf({ d }: { d: PresupuestoPdfData }) {
             <Text style={[s.th, { width: COL.impresion }]}>Impresión</Text>
             <Text style={[s.th, { width: COL.tipo }]}>Tipo</Text>
             <Text style={[s.th, { width: COL.cant, textAlign: "right" }]}>Cant. aprox</Text>
-            <Text style={[s.th, { width: COL.usd, textAlign: "right" }]}>U$S x unid</Text>
-            <Text style={[s.th, { width: COL.ars, textAlign: "right" }]}>$ x unid</Text>
+            <Text style={[s.th, { width: COL.usd, textAlign: "right" }]}>Precio U$S</Text>
+            <Text style={[s.th, { width: COL.ars, textAlign: "right" }]}>Precio $</Text>
           </View>
           {d.items.map((it) => {
             const por = it.unidadVenta === "Kg" ? "kg" : it.bobina ? "bob." : "unid";
@@ -180,12 +180,14 @@ export function PresupuestoPdf({ d }: { d: PresupuestoPdfData }) {
                 <Text style={[s.td, { width: COL.cant, textAlign: "right" }]}>
                   {it.cantidad !== null ? `${fmtCant(it.cantidad)} ${por}` : ""}
                 </Text>
-                <Text style={[s.td, { width: COL.usd, textAlign: "right" }]}>
-                  {fmtMoneda(it.precio / d.dolar, "U$S", it.precio / d.dolar < 1 ? 4 : 2)}
-                </Text>
-                <Text style={[s.td, { width: COL.ars, textAlign: "right", fontFamily: "Helvetica-Bold" }]}>
-                  {fmtMoneda(it.precio, "$")}
-                </Text>
+                <View style={[s.td, { width: COL.usd, alignItems: "flex-end" }]}>
+                  <Text>{fmtMoneda(it.precio / d.dolar, "U$S", it.precio / d.dolar < 1 ? 4 : 2)}</Text>
+                  <Text style={{ fontSize: 7 }}>x {por}</Text>
+                </View>
+                <View style={[s.td, { width: COL.ars, alignItems: "flex-end" }]}>
+                  <Text style={{ fontFamily: "Helvetica-Bold" }}>{fmtMoneda(it.precio, "$")}</Text>
+                  <Text style={{ fontSize: 7 }}>x {por}</Text>
+                </View>
               </View>
             );
           })}

@@ -197,6 +197,11 @@ describe("reglas del motor", () => {
     expect(() => calcularItem({ ...base, ancho: -1 }, t, SIN_FACTURA)).toThrow(PricingError);
   });
 
+  it("un material con nombre de propiedad del objeto no lee el prototipo", () => {
+    expect(() => calcularItem({ ...base, material: "constructor" }, t, SIN_FACTURA)).toThrow(/no tiene precio cargado/);
+    expect(() => calcularItem({ ...base, material: "toString" }, t, SIN_FACTURA)).toThrow(PricingError);
+  });
+
   it("bobina sin largo: se vende por kilo, no tiene unidades ni confeccion por bolsa", () => {
     const bob = { ...base, categoria: "bobina" as const, largo: 0, unidadVenta: "Kg" as const, confeccion: "Bobina" };
     const r = calcularItem(bob, t, SIN_FACTURA);

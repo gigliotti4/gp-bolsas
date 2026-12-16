@@ -5,6 +5,7 @@ import {
   descripcionSugerida,
   domicilioCliente,
   enteroEnLetras,
+  esFechaReal,
   formatearNumeroNotaVenta,
   importeEnLetras,
   datosClienteNvSchema,
@@ -162,5 +163,16 @@ describe("datos del cliente para la nota de venta", () => {
       expect(s.safeParse({ ...base, ...doc, [campo]: "  " }).success, campo).toBe(false);
     }
     expect(s.safeParse({ ...base, ...doc }).success).toBe(true);
+  });
+});
+
+describe("esFechaReal", () => {
+  it("acepta fechas del calendario y rechaza las imposibles", () => {
+    expect(esFechaReal("2026-12-16")).toBe(true);
+    expect(esFechaReal("2028-02-29")).toBe(true);
+    expect(esFechaReal("2026-02-29")).toBe(false);
+    expect(esFechaReal("2026-13-01")).toBe(false);
+    expect(esFechaReal("2026-04-31")).toBe(false);
+    expect(esFechaReal("1999-12-31")).toBe(false);
   });
 });

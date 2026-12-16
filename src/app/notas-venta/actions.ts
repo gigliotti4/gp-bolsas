@@ -25,6 +25,9 @@ import { presupuestoAlAlcance } from "@/lib/permisos";
 
 export type NotaVentaState = { error?: string } | undefined;
 
+/** Corta la transaccion si el presupuesto cambio de estado mientras se armaba la nota. */
+class PresupuestoCambio extends Error {}
+
 /**
  * Emite la nota de venta de un presupuesto (lo que antes se hacia en iPN).
  * Numero correlativo con reintento si dos usuarios guardan a la vez. Si el
@@ -104,6 +107,14 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
         .where(eq(notasVenta.puntoVenta, PUNTO_VENTA_NOTA_VENTA));
       numero = siguienteNumeroNotaVenta(u?.ultimo ?? null);
       notaId = await db.transaction(async (tx) => {
+        // 0. El presupuesto sigue en el estado que se leyo (y queda bloqueado hasta el final).
+        const [vigente] = await tx
+          .select({ estado: presupuestos.estado })
+          .from(presupuestos)
+          .where(eq(presupuestos.id, d.presupuestoId))
+          .for("update");
+        if (!vigente || vigente.estado !== p.estado) throw new PresupuestoCambio();
+
         // 1. Ficha del cliente con los datos que se completaron.
         await tx.update(clientes).set(fichaCliente).where(eq(clientes.id, p.clienteId));
 
@@ -179,22 +190,24 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
             .set({ estado: "aceptado", estadoEn: ahora, actualizadoEn: ahora })
             .where(and(eq(presupuestos.id, d.presupuestoId), eq(presupuestos.estado, p.estado)))
             .returning({ id: presupuestos.id });
-          if (filas.length > 0) {
-            await tx.insert(presupuestoEventos).values({
-              presupuestoId: d.presupuestoId,
-              tipo: "estado",
-              de: p.estado,
-              a: "aceptado",
-              nota: `Nota de venta ${formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero)}`,
-              usuarioId: usuario.id,
-              creadoEn: ahora,
-            });
-          }
+          if (filas.length === 0) throw new PresupuestoCambio();
+          await tx.insert(presupuestoEventos).values({
+            presupuestoId: d.presupuestoId,
+            tipo: "estado",
+            de: p.estado,
+            a: "aceptado",
+            nota: `Nota de venta ${formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero)}`,
+            usuarioId: usuario.id,
+            creadoEn: ahora,
+          });
         }
         return nota.id;
       });
       break;
     } catch (e) {
+      if (e instanceof PresupuestoCambio) {
+        return { error: "El presupuesto cambió de estado mientras armabas la nota de venta. Recargá la página." };
+      }
       // Dos usuarios emitiendo a la vez pueden pedir el mismo numero: se reintenta.
       if (!esViolacionUnica(e) || intento === 3) throw e;
     }

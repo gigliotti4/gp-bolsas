@@ -34,13 +34,23 @@ export type ContextoTransicion = {
   esAdmin: boolean;
   /** Si ya se generaron ordenes de trabajo a partir del presupuesto. */
   tieneOrdenes: boolean;
+  /** Si tiene una nota de venta emitida (las anuladas no cuentan). */
+  tieneNotaVenta: boolean;
+  /** Si tiene facturas o notas de credito registradas. */
+  tieneComprobantes: boolean;
 };
+
+/** Ya hay algo colgado del presupuesto (OT, nota de venta o factura): no se puede volver atras. */
+function tieneVinculos(ctx: ContextoTransicion): boolean {
+  return ctx.tieneOrdenes || ctx.tieneNotaVenta || ctx.tieneComprobantes;
+}
 
 /** Estados a los que se puede pasar desde `estado`. */
 export function transicionesPermitidas(estado: EstadoPresupuesto, ctx: ContextoTransicion): EstadoPresupuesto[] {
-  const base = [...TRANSICIONES[estado]];
-  // Solo el admin puede deshacer una aceptacion, y solo si no se arranco a producir.
-  if (estado === "aceptado" && ctx.esAdmin && !ctx.tieneOrdenes) base.push("enviado");
+  // Volver a borrador permite editar los items: no si ya hay algo que apunta a ellos.
+  const base = TRANSICIONES[estado].filter((a) => a !== "borrador" || !tieneVinculos(ctx));
+  // Solo el admin puede deshacer una aceptacion, y solo si no se arranco a producir, vender ni facturar.
+  if (estado === "aceptado" && ctx.esAdmin && !tieneVinculos(ctx)) base.push("enviado");
   return base;
 }
 

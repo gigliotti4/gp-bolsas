@@ -4,7 +4,8 @@ import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoItems, remitos } from "@/db/schema";
+import { clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoItems, presupuestos, remitos } from "@/db/schema";
+import { presupuestoAlAlcance } from "@/lib/permisos";
 import { requerirPermiso } from "@/lib/auth";
 import { ordenesConRemito } from "@/lib/comprobantes";
 import { parsearRemito } from "@/lib/facturacion";
@@ -45,16 +46,23 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
     if (previa?.clienteId !== p.clienteId) return { error: "El cliente elegido está inactivo." };
   }
 
-  // El vinculo con el presupuesto es informativo: si no cierra, se guarda sin vinculo.
+  // El vinculo con el presupuesto es informativo: si no cierra (otro presupuesto, no
+  // aceptado o fuera del alcance del usuario), se guarda sin vinculo.
   let presupuestoId = p.presupuestoId;
   let presupuestoItemId = p.presupuestoItemId;
   if (presupuestoItemId !== null) {
     const [item] = await db
-      .select({ presupuestoId: presupuestoItems.presupuestoId })
+      .select({ presupuestoId: presupuestoItems.presupuestoId, estado: presupuestos.estado, vendedorId: presupuestos.vendedorId })
       .from(presupuestoItems)
+      .innerJoin(presupuestos, eq(presupuestoItems.presupuestoId, presupuestos.id))
       .where(eq(presupuestoItems.id, presupuestoItemId))
       .limit(1);
-    if (!item || (presupuestoId !== null && item.presupuestoId !== presupuestoId)) {
+    if (
+      !item ||
+      (presupuestoId !== null && item.presupuestoId !== presupuestoId) ||
+      item.estado !== "aceptado" ||
+      !presupuestoAlAlcance(usuario, item.vendedorId)
+    ) {
       presupuestoId = null;
       presupuestoItemId = null;
     } else {

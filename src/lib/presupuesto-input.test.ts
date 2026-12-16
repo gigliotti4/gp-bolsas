@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calcularPresupuesto, polimeroAPagar, presupuestoSchema, type PresupuestoPayload } from "./presupuesto-input";
+import { calcularPresupuesto, polimeroAPagar, presupuestoSchema, totalItems, type PresupuestoPayload } from "./presupuesto-input";
 import { PARAMETROS_USD_DEFECTO, tarifasDesdeUsd } from "./pricing/tarifas";
 
 const tarifas = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1630);
@@ -44,8 +44,15 @@ describe("calcularPresupuesto", () => {
     const r = calcularPresupuesto(base, tarifas);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.items[0].precio).toBeCloseTo(33.35067255728209, 6);
-    expect(r.total).toBeCloseTo(10000 * 33.35067255728209, 3);
+    // El precio que se cobra va a centavos, como en la nota de venta y la factura.
+    expect(r.items[0].precio).toBe(33.35);
+    expect(r.items[0].resultado.precioUnidad["30 dias"]).toBeCloseTo(33.35067255728209, 6);
+    expect(r.total).toBe(333500);
+  });
+
+  it("el total es la suma de los renglones redondeados (Brina: 3.333 x 184,72)", () => {
+    expect(totalItems([{ cantidad: 3333, precio: 184.72 }])).toBe(615671.76);
+    expect(totalItems([{ cantidad: 2.5, precio: 0.333 }, { cantidad: null, precio: 10 }])).toBe(0.83);
   });
 
   it("el polimero se suma aparte solo si se cobra (Total completo)", () => {
@@ -55,7 +62,7 @@ describe("calcularPresupuesto", () => {
     expect(sinCobro.ok && sinCobro.polimero).toBe(0);
     expect(conCobro.ok).toBe(true);
     if (!conCobro.ok || !sinCobro.ok) return;
-    expect(conCobro.polimero).toBeCloseTo(28 * 28 * 0.055 * 1.32 * 1630, 4);
+    expect(conCobro.polimero).toBeCloseTo(28 * 28 * 0.055 * 1.32 * 1630, 2);
     expect(conCobro.total).toBeCloseTo(sinCobro.total, 6);
     expect(conCobro.totalCompleto).toBeCloseTo(conCobro.total + conCobro.polimero, 6);
     expect(polimeroAPagar(conCobro.items, false)).toBe(0);

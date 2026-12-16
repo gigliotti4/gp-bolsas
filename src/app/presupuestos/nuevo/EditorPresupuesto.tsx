@@ -6,8 +6,8 @@ import { aliasDeCliente, numeroClienteIpn, sugerirCodigoArticulo } from "@/lib/a
 import { SelectorCliente } from "@/components/SelectorCliente";
 import { ModalNuevoCliente } from "@/components/ModalNuevoCliente";
 import type { ClienteCreado } from "@/app/clientes/actions";
-import { calcularItem, precioVenta } from "@/lib/pricing/engine";
-import { itemSchema, type ItemPayload } from "@/lib/presupuesto-input";
+import { calcularItem } from "@/lib/pricing/engine";
+import { itemSchema, polimeroAPagar, precioCobrado, totalItems, type ItemPayload } from "@/lib/presupuesto-input";
 import { numeroDeTexto } from "@/lib/facturacion";
 import {
   CONDICIONES,
@@ -344,8 +344,10 @@ export function EditorPresupuesto({
   codigosUsados?: string[];
 }) {
   const [state, action, pending] = useActionState<GuardarState, FormData>(guardarPresupuesto, undefined);
-  // Si el servidor avisa que cambio el dolar o los parametros, se usan los nuevos.
-  const ctx = state?.contextoNuevo ?? contexto;
+  // Si el servidor avisa que cambio el dolar o los parametros, se usan los nuevos y
+  // se conservan aunque la respuesta siguiente (otro error) ya no los traiga.
+  const [ctx, setCtx] = useState(contexto);
+  if (state?.contextoNuevo && state.contextoNuevo !== ctx) setCtx(state.contextoNuevo);
   const { tarifas } = ctx;
 
   const [clienteId, setClienteId] = useState(inicial ? String(inicial.clienteId) : "");
@@ -442,7 +444,7 @@ export function EditorPresupuesto({
             estado: "ok",
             payload,
             resultado,
-            precio: precioVenta(resultado, parsed.data.entrada.unidadVenta, condicion),
+            precio: precioCobrado(resultado, parsed.data.entrada.unidadVenta, condicion),
           };
         } catch (e) {
           if (e instanceof PricingError) return { estado: "error", mensaje: e.message };
@@ -452,11 +454,8 @@ export function EditorPresupuesto({
     [items, tarifas, conFactura, condicion],
   );
 
-  const total = calculados.reduce(
-    (acc, c) => (c.estado === "ok" ? acc + (c.payload.cantidad ?? 0) * c.precio : acc),
-    0,
-  );
-  const polimeroItems = calculados.reduce((acc, c) => (c.estado === "ok" ? acc + (c.resultado.polimero ?? 0) : acc), 0);
+  const total = totalItems(calculados.flatMap((c) => (c.estado === "ok" ? [{ cantidad: c.payload.cantidad, precio: c.precio }] : [])));
+  const polimeroItems = polimeroAPagar(calculados.flatMap((c) => (c.estado === "ok" ? [c] : [])), true);
   const polimero = cobraPolimero ? polimeroItems : 0;
   const todosOk = calculados.every((c) => c.estado === "ok");
   const listo = todosOk && clienteId !== "";
@@ -929,7 +928,7 @@ export function EditorPresupuesto({
                   )}
                 </div>
               </Campo>
-              <Campo etiqueta="Extra ($)">
+              <Campo etiqueta="Extra ($ cada 1000 m)">
                 <input value={it.extra} onChange={(e) => cambiar(it.key, { extra: e.target.value })} inputMode="decimal" className="input" />
               </Campo>
             </div>

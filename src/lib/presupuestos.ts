@@ -1,9 +1,13 @@
 import "server-only";
-import { polimeroAPagar } from "./presupuesto-input";
-import { asc, desc, eq, isNotNull } from "drizzle-orm";
+import { redondear2 } from "./facturacion";
+import { polimeroAPagar, totalItems } from "./presupuesto-input";
+import { and, asc, desc, eq, isNotNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clientes,
+  comprobantes,
+  notasVenta,
+  ordenesTrabajo,
   presupuestoEventos,
   presupuestoItems,
   presupuestos,
@@ -46,10 +50,28 @@ export async function cargarPresupuesto(id: number): Promise<PresupuestoCompleto
     .where(eq(presupuestoItems.presupuestoId, id))
     .orderBy(asc(presupuestoItems.orden));
 
-  const total = items.reduce((acc, it) => acc + (it.cantidad ?? 0) * it.precio, 0);
+  const total = totalItems(items);
   const polimero = polimeroAPagar(items, fila.p.cobraPolimero);
   const vence = new Date(fila.p.creadoEn.getTime() + fila.p.validezDias * 86_400_000);
-  return { ...fila, items, total, polimero, totalCompleto: total + polimero, vence };
+  return { ...fila, items, total, polimero, totalCompleto: redondear2(total + polimero), vence };
+}
+
+/**
+ * Lo que ya cuelga del presupuesto: OT, notas de venta no anuladas y
+ * facturas. Con algo de eso no se vuelve atras de estado (ver
+ * `transicionesPermitidas`). No depende de los permisos de quien lo mira.
+ */
+export async function vinculosDePresupuesto(id: number): Promise<{ tieneOrdenes: boolean; tieneNotaVenta: boolean; tieneComprobantes: boolean }> {
+  const [ot, nv, comp] = await Promise.all([
+    db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.presupuestoId, id)).limit(1),
+    db
+      .select({ id: notasVenta.id })
+      .from(notasVenta)
+      .where(and(eq(notasVenta.presupuestoId, id), ne(notasVenta.estado, "anulada")))
+      .limit(1),
+    db.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, id)).limit(1),
+  ]);
+  return { tieneOrdenes: ot.length > 0, tieneNotaVenta: nv.length > 0, tieneComprobantes: comp.length > 0 };
 }
 
 /**

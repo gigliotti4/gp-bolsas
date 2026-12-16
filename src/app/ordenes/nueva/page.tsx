@@ -36,8 +36,9 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(itemId) ? cargarOrigenPresupuesto(itemId) : Promise.resolve(null),
   ]);
-  // Solo se precarga desde un presupuesto que el usuario puede ver.
-  const origen = origenCargado && presupuestoAlAlcance(usuario, origenCargado.presupuestoVendedorId) ? origenCargado : null;
+  // Solo se precarga desde un presupuesto que el usuario puede ver y que ya esta aceptado.
+  const visible = origenCargado && presupuestoAlAlcance(usuario, origenCargado.presupuestoVendedorId) ? origenCargado : null;
+  const origen = visible?.presupuestoEstado === "aceptado" ? visible : null;
 
   if (filas.length === 0) {
     return (
@@ -53,14 +54,15 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
   const hoy = new Date();
   return (
     <>
-      {Number.isInteger(itemId) && !origen && (
+      {Number.isInteger(itemId) && !visible && (
         <p className="mb-4 rounded-btn aviso-atencion px-4 py-3 text-sm">
           No se encontró el ítem de presupuesto indicado. Se arma la orden desde cero.
         </p>
       )}
-      {origen && origen.presupuestoEstado !== "aceptado" && (
+      {visible && !origen && (
         <p className="mb-4 rounded-btn aviso-atencion px-4 py-3 text-sm">
-          El presupuesto {origen.presupuestoNumero} todavía no está aceptado.
+          El presupuesto {visible.presupuestoNumero} todavía no está aceptado: la OT se genera desde un presupuesto
+          aceptado. Se arma la orden desde cero, sin vínculo.
         </p>
       )}
       <EditorOrden

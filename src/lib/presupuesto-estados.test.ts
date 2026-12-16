@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { describirEvento, puedeTransicionar, transicionesPermitidas } from "./presupuesto-estados";
 
-const vendedor = { esAdmin: false, tieneOrdenes: false };
-const admin = { esAdmin: true, tieneOrdenes: false };
+const sinVinculos = { tieneOrdenes: false, tieneNotaVenta: false, tieneComprobantes: false };
+const vendedor = { esAdmin: false, ...sinVinculos };
+const admin = { esAdmin: true, ...sinVinculos };
 
 describe("transiciones del presupuesto", () => {
   it("borrador solo puede pasar a enviado", () => {
@@ -20,6 +21,16 @@ describe("transiciones del presupuesto", () => {
   it("el admin puede deshacer la aceptacion solo si no hay OT", () => {
     expect(transicionesPermitidas("aceptado", admin)).toEqual(["enviado"]);
     expect(transicionesPermitidas("aceptado", { ...admin, tieneOrdenes: true })).toEqual([]);
+  });
+
+  it("con nota de venta o factura no se deshace la aceptacion", () => {
+    expect(transicionesPermitidas("aceptado", { ...admin, tieneNotaVenta: true })).toEqual([]);
+    expect(transicionesPermitidas("aceptado", { ...admin, tieneComprobantes: true })).toEqual([]);
+  });
+
+  it("enviado no vuelve a borrador si ya tiene OT, nota de venta o factura", () => {
+    expect(transicionesPermitidas("enviado", { ...vendedor, tieneOrdenes: true })).toEqual(["aceptado", "rechazado"]);
+    expect(transicionesPermitidas("enviado", { ...admin, tieneNotaVenta: true })).toEqual(["aceptado", "rechazado"]);
   });
 
   it("rechazado puede reenviarse", () => {

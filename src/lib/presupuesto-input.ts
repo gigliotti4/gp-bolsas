@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { redondear2 } from "./facturacion";
 import { calcularItem, precioVenta } from "./pricing/engine";
 import {
   CONDICIONES,
@@ -129,7 +130,7 @@ export function calcularPresupuesto(
         cantidad: it.cantidad,
         entrada: it.entrada as ItemEntrada,
         resultado,
-        precio: precioVenta(resultado, it.entrada.unidadVenta, p.condicion as Condicion),
+        precio: precioCobrado(resultado, it.entrada.unidadVenta, p.condicion as Condicion),
       });
     } catch (e) {
       if (e instanceof PricingError) errores.push({ item: i, mensaje: e.message });
@@ -138,12 +139,29 @@ export function calcularPresupuesto(
   });
 
   if (errores.length > 0) return { ok: false, errores };
-  const total = items.reduce((acc, it) => acc + (it.cantidad ?? 0) * it.precio, 0);
+  const total = totalItems(items);
   const polimero = polimeroAPagar(items, p.cobraPolimero ?? false);
-  return { ok: true, items, total, polimero, totalCompleto: total + polimero };
+  if (!Number.isFinite(total) || !Number.isFinite(polimero)) {
+    return { ok: false, errores: [{ item: 0, mensaje: "El precio no se pudo calcular: revisá las medidas y los parámetros." }] };
+  }
+  return { ok: true, items, total, polimero, totalCompleto: redondear2(total + polimero) };
+}
+
+/**
+ * Precio que se cobra: el del motor redondeado a centavos. Es el que se guarda
+ * en el item y pasa a la nota de venta y a la factura, asi el total del
+ * presupuesto coincide con el de esos comprobantes.
+ */
+export function precioCobrado(r: ResultadoItem, unidadVenta: "Unid" | "Kg", condicion: Condicion): number {
+  return redondear2(precioVenta(r, unidadVenta, condicion));
+}
+
+/** Suma de cantidad x precio, cada renglon redondeado a centavos como en la nota de venta. */
+export function totalItems(items: readonly { cantidad: number | null; precio: number }[]): number {
+  return redondear2(items.reduce((acc, it) => acc + redondear2((it.cantidad ?? 0) * it.precio), 0));
 }
 
 /** Polimero del presupuesto: la suma del de cada item impreso, si se cobra. Sirve para items guardados (sin el campo = 0). */
 export function polimeroAPagar(items: readonly { resultado: Pick<ResultadoItem, "polimero"> }[], cobra: boolean): number {
-  return cobra ? items.reduce((acc, it) => acc + (it.resultado.polimero ?? 0), 0) : 0;
+  return cobra ? redondear2(items.reduce((acc, it) => acc + (it.resultado.polimero ?? 0), 0)) : 0;
 }

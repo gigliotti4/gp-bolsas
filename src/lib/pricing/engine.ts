@@ -17,8 +17,9 @@ function buscar(
   clave: string,
   que: string,
 ): number {
-  const v = tabla[clave];
-  if (v === undefined) {
+  // hasOwn: una clave como "constructor" no debe leer el prototipo del objeto.
+  const v = Object.hasOwn(tabla, clave) ? tabla[clave] : undefined;
+  if (v === undefined || !Number.isFinite(v)) {
     throw new PricingError(`${que} "${clave}" no tiene precio cargado.`);
   }
   return v;
@@ -44,8 +45,9 @@ function porCondicion(
  *
  * Replica la hoja "Calculo" del Excel (columnas AQ..AV y AE..AN de la tabla
  * de totales). Diferencias deliberadas con el Excel:
- *  - El "extra" se suma una sola vez, en todos los items. En el Excel solo
- *    la fila 1 lo sumaba al total.
+ *  - El "extra" (pesos) se suma al costo con margen de cada 1000 m de film,
+ *    como en el Excel, en todos los items: el precio por unidad o kg lo
+ *    reparte. No es un importe que se sume una sola vez al total.
  *  - Los datos invalidos o las tarifas inexistentes lanzan PricingError en
  *    lugar de devolver "0" o #N/A.
  */

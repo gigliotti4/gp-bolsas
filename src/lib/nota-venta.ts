@@ -211,9 +211,20 @@ export const CAMPOS_CLIENTE_NV = [
 ] as const;
 export type CampoClienteNv = (typeof CAMPOS_CLIENTE_NV)[number];
 
+/** "aaaa-mm-dd" que existe en el calendario (no 2026-02-30), entre 2000 y 2100. */
+export function esFechaReal(iso: string): boolean {
+  const [a, m, d] = iso.split("-").map(Number);
+  if (!(a >= 2000 && a <= 2100)) return false;
+  const f = new Date(Date.UTC(a, m - 1, d));
+  return f.getUTCFullYear() === a && f.getUTCMonth() === m - 1 && f.getUTCDate() === d;
+}
+
 export const notaVentaSchema = z.object({
   presupuestoId: z.number().int().positive(),
-  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida."),
+  fecha: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida.")
+    .refine(esFechaReal, "Fecha inválida."),
   condicionVenta: z.string().trim().min(1, "Falta la condición de venta.").max(60),
   condicionEntrega: z.string().trim().min(1, "Falta la condición de entrega.").max(80),
   observaciones: z.string().trim().max(500, "Las observaciones pueden tener hasta 500 caracteres."),

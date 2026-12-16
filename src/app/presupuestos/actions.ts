@@ -4,7 +4,7 @@ import { and, desc, eq, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { ESTADOS_PRESUPUESTO, clientes, comprobantes, ordenesTrabajo, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { ESTADOS_PRESUPUESTO, clientes, comprobantes, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
 import { requerirPermiso, type UsuarioSesion } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { ETIQUETA_TIPO_COMPROBANTE, calcularImportes, formatearNumeroComprobante, parsearComprobante } from "@/lib/facturacion";
@@ -12,6 +12,8 @@ import { clienteAlAlcance, presupuestoAlAlcance } from "@/lib/permisos";
 import { ETIQUETA_ESTADO_PRESUPUESTO, notaSchema, puedeTransicionar, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { calcularPresupuesto, presupuestoSchema, type ItemCalculado } from "@/lib/presupuesto-input";
 import { aContextoPublico, contextoCotizacion, type ContextoPublico } from "@/lib/parametros";
+import { vinculosDePresupuesto } from "@/lib/presupuestos";
+import { fechaIso } from "@/lib/ot/formato";
 import { cambiosPresupuesto, resumenEdicion, type PresupuestoParaHistorial } from "@/lib/historial";
 import { registrarHistorial } from "@/lib/historial-datos";
 
@@ -19,6 +21,9 @@ import { registrarHistorial } from "@/lib/historial-datos";
 function esPropio(usuario: UsuarioSesion, vendedorId: number): boolean {
   return presupuestoAlAlcance(usuario, vendedorId);
 }
+
+/** Corta la transaccion de edicion si el presupuesto ya no esta en borrador. */
+class PresupuestoCambio extends Error {}
 
 export type GuardarState =
   | {
@@ -148,38 +153,55 @@ export async function guardarPresupuesto(
       })),
     };
     const cambios = cambiosPresupuesto(antes, despues);
-    await db.transaction(async (tx) => {
-      await tx
-        .update(presupuestos)
-        .set({
-          clienteId: p.clienteId,
-          parametrosId: ctx.parametros.id,
-          condicion: p.condicion,
-          conFactura: p.conFactura,
-          cobraPolimero: p.cobraPolimero,
-          dolar: ctx.dolar.venta,
-          validezDias: p.validezDias,
-          notas: p.notas === "" ? null : p.notas,
-          actualizadoEn: new Date(),
-        })
-        .where(eq(presupuestos.id, id));
-      await tx.delete(presupuestoItems).where(eq(presupuestoItems.presupuestoId, id));
-      await tx.insert(presupuestoItems).values(filasItems(id, calculo.items));
-      await registrarHistorial(tx, {
-        entidad: "presupuesto",
-        entidadId: id,
-        accion: "editar",
-        usuarioId: usuario.id,
-        resumen: resumenEdicion(`el presupuesto ${actual.numero}`, cambios),
-        cambios,
+    // Los items se reemplazan enteros: solo un borrador sin OT, nota de venta ni
+    // facturas (las transiciones no dejan volver a borrador a uno que las tenga).
+    const vinculos = await vinculosDePresupuesto(id);
+    if (vinculos.tieneOrdenes || vinculos.tieneNotaVenta || vinculos.tieneComprobantes) {
+      return { error: "Este presupuesto ya tiene OT, nota de venta o facturas: no se puede editar. Usá Duplicar para crear uno nuevo." };
+    }
+    try {
+      await db.transaction(async (tx) => {
+        const editado = await tx
+          .update(presupuestos)
+          .set({
+            clienteId: p.clienteId,
+            parametrosId: ctx.parametros.id,
+            condicion: p.condicion,
+            conFactura: p.conFactura,
+            cobraPolimero: p.cobraPolimero,
+            dolar: ctx.dolar.venta,
+            validezDias: p.validezDias,
+            notas: p.notas === "" ? null : p.notas,
+            actualizadoEn: new Date(),
+          })
+          // Si mientras tanto lo enviaron o aceptaron, no se pisa.
+          .where(and(eq(presupuestos.id, id), eq(presupuestos.estado, "borrador")))
+          .returning({ id: presupuestos.id });
+        if (editado.length === 0) throw new PresupuestoCambio();
+        await tx.delete(presupuestoItems).where(eq(presupuestoItems.presupuestoId, id));
+        await tx.insert(presupuestoItems).values(filasItems(id, calculo.items));
+        await registrarHistorial(tx, {
+          entidad: "presupuesto",
+          entidadId: id,
+          accion: "editar",
+          usuarioId: usuario.id,
+          resumen: resumenEdicion(`el presupuesto ${actual.numero}`, cambios),
+          cambios,
+        });
       });
-    });
+    } catch (e) {
+      if (e instanceof PresupuestoCambio) {
+        return { error: "El presupuesto dejó de estar en borrador mientras lo editabas. Recargá la página." };
+      }
+      throw e;
+    }
     revalidatePath("/presupuestos");
     revalidatePath(`/presupuestos/${id}`);
     redirect(`/presupuestos/${id}`);
   }
 
-  const anio = new Date().getFullYear();
+  // El año de la fabrica: el 31/12 a la noche en Argentina ya es 1/1 en UTC.
+  const anio = fechaIso(new Date()).slice(0, 4);
   let nuevoId: number | null = null;
 
   for (let intento = 0; intento < 4 && nuevoId === null; intento++) {
@@ -253,10 +275,14 @@ export async function cambiarEstadoPresupuesto(_prev: SeguimientoState, formData
     .limit(1);
   if (!actual) return { error: "El presupuesto no existe." };
   if (!esPropio(usuario, actual.vendedorId)) return { error: "Ese presupuesto no es tuyo." };
-  const [ot] = await db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.presupuestoId, id)).limit(1);
+  const vinculos = await vinculosDePresupuesto(id);
   const a = estado as EstadoPresupuesto;
-  if (!puedeTransicionar(actual.estado, a, { esAdmin: usuario.rol === "admin", tieneOrdenes: ot !== undefined })) {
-    return { error: `No se puede pasar de "${actual.estado}" a "${a}".` };
+  if (!puedeTransicionar(actual.estado, a, { esAdmin: usuario.rol === "admin", ...vinculos })) {
+    const motivo =
+      vinculos.tieneOrdenes || vinculos.tieneNotaVenta || vinculos.tieneComprobantes
+        ? " Ya tiene OT, nota de venta o facturas cargadas."
+        : "";
+    return { error: `No se puede pasar de "${ETIQUETA_ESTADO_PRESUPUESTO[actual.estado]}" a "${ETIQUETA_ESTADO_PRESUPUESTO[a]}".${motivo}` };
   }
 
   const ahora = new Date();
@@ -338,11 +364,12 @@ export async function registrarComprobante(_prev: ComprobanteState, formData: Fo
   const d = r.datos;
 
   const [p] = await db
-    .select({ estado: presupuestos.estado, clienteId: presupuestos.clienteId })
+    .select({ estado: presupuestos.estado, clienteId: presupuestos.clienteId, vendedorId: presupuestos.vendedorId })
     .from(presupuestos)
     .where(eq(presupuestos.id, presupuestoId))
     .limit(1);
   if (!p) return { error: "El presupuesto no existe." };
+  if (!esPropio(usuario, p.vendedorId)) return { error: "Ese presupuesto no es tuyo." };
   if (p.estado !== "aceptado") return { error: "Solo se factura un presupuesto aceptado." };
 
   const importes = calcularImportes(d.neto, d.alicuota);
@@ -391,11 +418,18 @@ export async function eliminarComprobante(formData: FormData) {
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
   const [c] = await db
-    .select({ presupuestoId: comprobantes.presupuestoId, tipo: comprobantes.tipo, puntoVenta: comprobantes.puntoVenta, numero: comprobantes.numero })
+    .select({
+      presupuestoId: comprobantes.presupuestoId,
+      tipo: comprobantes.tipo,
+      puntoVenta: comprobantes.puntoVenta,
+      numero: comprobantes.numero,
+      vendedorId: presupuestos.vendedorId,
+    })
     .from(comprobantes)
+    .innerJoin(presupuestos, eq(comprobantes.presupuestoId, presupuestos.id))
     .where(eq(comprobantes.id, id))
     .limit(1);
-  if (!c) return;
+  if (!c || !esPropio(usuario, c.vendedorId)) return;
   await db.transaction(async (tx) => {
     await tx.delete(comprobantes).where(eq(comprobantes.id, id));
     await registrarHistorial(tx, {

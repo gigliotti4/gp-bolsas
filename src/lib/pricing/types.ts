@@ -69,7 +69,7 @@ export interface ItemEntrada {
   confeccion: string;
   /** Adicional: "Lateral", "Camiseta", "P01 (Comun)", etc. Vacio = ninguno. */
   adicional: string;
-  /** Extra en pesos, se suma una sola vez al total. */
+  /** Extra en pesos cada 1000 m de film (se suma al costo con margen, como en el Excel). */
   extra: number;
   /** Rentabilidad por item (0.15 = 15%). */
   margen: number;
