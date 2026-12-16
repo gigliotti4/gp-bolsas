@@ -198,6 +198,12 @@ Pendientes (actualizadas el 2026-12-14):
 **Tiempo de confección**
 
 14. **Cómo se calcula el tiempo de confección.** En 114 de las 738 OT de 2026 no coincide con el sistema. El Excel usa bolsas ÷ unidades por minuto en la mayoría, metros ÷ 15 en 19 (01-004, 01-005) y en unas 74 valores fijos repetidos entre OT distintas (269 min en 02-049, 03-021, 03-047; 227 min en 02-032, 02-033, 05-016). ¿Cuál es la cuenta? ¿Cambia por máquina, confección o largo? ¿Se corrige a mano?
+**Costos y datos para cerrar la carga**
+
+15. **Tarifas de confección.** En el Excel y en /parametros están en $0 salvo Man-01 ($750) y Man-02 ($900): la confección no suma costo al presupuesto. ¿Cuánto cuesta cada una cada 1000 bolsas?
+16. **Clientes que no encontramos.** Los 12 creados al cargar las OT en `pruebas` (nota "Creado al cargar las OT 2026"): Ecommers, Sebastián 063 (Ghiplast), Emprendedoras, 3 Aguilas, Gerd-Plast, Enirsa, "Almohadas", GP Bolsas, Nicolás Dobro 623, Nicolás 632, Javier 634, Matías 636. ¿Existen en iPN y con qué código?
+17. **Ventas a nombre de otro cliente.** Ferva (056) → Fundiciones San Justo (042); Mayre (116) → Matías Julián San Cristóbal (436); Gastón (594) → Lo de Carlitos (595); Cristian (351) → Los Especialistas en Filtros (627). En `pruebas` las OT quedaron con el cliente de la venta.
+18. **Bolsas de más.** Ludo Empanadas, diciembre: 5.086 entregadas contra 4.667 de la OT 11-045 y 2.905 contra 2.667 de la 12-008 (+9 %). ¿Se fabrica de más a propósito, cuánto y cómo se decide?
 
 ### Revisión de las OT de 2026 (2026-12-14)
 

@@ -71,7 +71,7 @@ export function BuscadorPresupuestos({ q, estado, estados }: Props) {
         name="q"
         value={texto}
         onChange={(e) => onTexto(e.target.value)}
-        placeholder="Buscar por cliente o número"
+        placeholder="Buscar por cliente, número o vendedor"
         className="input max-w-xs"
         autoComplete="off"
         aria-label="Buscar presupuestos"

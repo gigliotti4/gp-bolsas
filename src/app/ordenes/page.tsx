@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { and, desc, eq, ilike, like, or } from "drizzle-orm";
 import { AccionConPermiso, AppShell } from "@/components/AppShell";
 import { db } from "@/db";
-import { clientes, ordenesTrabajo } from "@/db/schema";
+import { clientes, ordenesTrabajo, usuarios } from "@/db/schema";
 import { requerirPermiso } from "@/lib/auth";
 import { resumenAvance } from "@/lib/ot/etapas";
 import { fechaCorta } from "@/lib/ot/formato";
@@ -52,9 +52,11 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
       fechaEntrega: ordenesTrabajo.fechaEntrega,
       calculo: ordenesTrabajo.calculo,
       cliente: clientes.razonSocial,
+      cargadaPor: usuarios.nombre,
     })
     .from(ordenesTrabajo)
     .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
+    .innerJoin(usuarios, eq(ordenesTrabajo.creadoPor, usuarios.id))
     .where(
       and(
         q
@@ -63,6 +65,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
               ilike(ordenesTrabajo.numero, patron),
               ilike(ordenesTrabajo.trabajo, patron),
               ilike(ordenesTrabajo.codigoInterno, patron),
+              ilike(usuarios.nombre, patron),
             )
           : undefined,
         estado ? eq(ordenesTrabajo.estado, estado) : undefined,
@@ -99,6 +102,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
                 <th className="px-4 py-3">Estado</th>
                 <th className="px-4 py-3">Producción</th>
                 <th className="px-4 py-3">Entregado</th>
+                <th className="px-4 py-3">Cargada por</th>
                 <th className="px-4 py-3">
                   <span className="sr-only">Acciones</span>
                 </th>
@@ -129,6 +133,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
                     {etapas.length > 0 ? resumenAvance(etapas) : "—"}
                   </td>
                   <td className="px-4 py-3 text-xs">{resumenRemitos(remitosPor.get(f.id) ?? [])}</td>
+                  <td className="px-4 py-3 text-xs">{f.cargadaPor}</td>
                   <td className="px-2 py-1 text-right">
                     <BotonIcono href={`/ordenes/${f.id}/pdf`} target="_blank" icono={Printer} titulo={`Imprimir OT ${f.numero} (PDF)`} tono="brand" />
                   </td>

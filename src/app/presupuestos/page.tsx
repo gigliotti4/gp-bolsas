@@ -55,7 +55,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .where(
       and(
         propios,
-        q ? or(ilike(clientes.razonSocial, patron), ilike(presupuestos.numero, patron)) : undefined,
+        q ? or(ilike(clientes.razonSocial, patron), ilike(presupuestos.numero, patron), ilike(usuarios.nombre, patron)) : undefined,
         estado ? eq(presupuestos.estado, estado as (typeof ESTADOS_PRESUPUESTO)[number]) : undefined,
       ),
     )

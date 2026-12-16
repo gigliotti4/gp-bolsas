@@ -74,7 +74,7 @@ export function BuscadorOrdenes({ q, estado, mes }: Props) {
         name="q"
         value={texto}
         onChange={(e) => onTexto(e.target.value)}
-        placeholder="Buscar por cliente, número, trabajo o código"
+        placeholder="Buscar por cliente, número, trabajo, código o quien la cargó"
         className="input max-w-xs"
         autoComplete="off"
         aria-label="Buscar órdenes de trabajo"
