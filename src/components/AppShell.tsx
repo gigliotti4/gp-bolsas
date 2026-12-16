@@ -18,6 +18,7 @@ const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean
   { href: "/ventas", label: "Ventas (iPN)", permiso: "ventas" },
   { href: "/vendedores", label: "Vendedores", permiso: "vendedores" },
   { href: "/parametros", label: "Parámetros y costos", permiso: "parametros" },
+  { href: "/actividad", label: "Actividad", permiso: "actividad" },
   { href: "/usuarios", label: "Usuarios", soloAdmin: true },
   { href: "/produccion", label: "Producción (tablet)", permiso: "produccion.tablet" },
 ];

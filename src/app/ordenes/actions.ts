@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, like } from "drizzle-orm";
+import { and, desc, eq, inArray, like } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -14,7 +14,9 @@ import { calcularOt } from "@/lib/ot/calculo";
 import { diferenciaEtapas, etapasNuevas, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { ordenSchema, transporteSchema } from "@/lib/ot/input";
 import { prefijoMes, siguienteNumero } from "@/lib/ot/numero";
-import { ESTADOS_OT, ESTADOS_OT_EDITABLES, type EstadoOt } from "@/lib/ot/opciones";
+import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, type EstadoOt } from "@/lib/ot/opciones";
+import { cambiosOt, diferencias, resumenEdicion } from "@/lib/historial";
+import { registrarHistorial } from "@/lib/historial-datos";
 
 export type GuardarOrdenState = { error?: string } | undefined;
 
@@ -70,16 +72,40 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
     if (!ESTADOS_OT_EDITABLES.includes(actual.estado)) {
       return { error: "Una orden terminada o cancelada no se puede editar." };
     }
+    // La etiqueta de transporte se carga aparte: no se pierde al editar la OT.
+    const datosNuevos = { ...p.datos, transporte: p.datos.transporte ?? actual.datos.transporte };
+    const nombres = new Map(
+      (
+        await db
+          .select({ id: clientes.id, razonSocial: clientes.razonSocial })
+          .from(clientes)
+          .where(inArray(clientes.id, [actual.clienteId, p.clienteId]))
+      ).map((c) => [c.id, c.razonSocial]),
+    );
+    const cambios = cambiosOt(
+      {
+        cliente: nombres.get(actual.clienteId) ?? "—",
+        oc: actual.oc,
+        trabajo: actual.trabajo,
+        codigoInterno: actual.codigoInterno,
+        fechaEntrega: actual.fechaEntrega,
+        datos: actual.datos,
+      },
+      {
+        cliente: nombres.get(p.clienteId) ?? "—",
+        oc: cabecera.oc,
+        trabajo: cabecera.trabajo,
+        codigoInterno: cabecera.codigoInterno,
+        fechaEntrega: cabecera.fechaEntrega,
+        datos: datosNuevos,
+      },
+    );
     await db.transaction(async (tx) => {
       await tx
         .update(ordenesTrabajo)
-        .set({
-          ...cabecera,
-          // La etiqueta de transporte se carga aparte: no se pierde al editar la OT.
-          datos: { ...p.datos, transporte: p.datos.transporte ?? actual.datos.transporte },
-          actualizadoEn: new Date(),
-        })
+        .set({ ...cabecera, datos: datosNuevos, actualizadoEn: new Date() })
         .where(eq(ordenesTrabajo.id, id));
+      let etapas = "";
       // Si ya esta en produccion, las etapas pendientes se ajustan a los datos nuevos.
       if (actual.estado === "en_produccion") {
         const existentes = await tx.select({ sector: otEtapas.sector, estado: otEtapas.estado }).from(otEtapas).where(eq(otEtapas.ordenId, id));
@@ -88,7 +114,20 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
         for (const sector of dif.borrar) {
           await tx.delete(otEtapas).where(and(eq(otEtapas.ordenId, id), eq(otEtapas.sector, sector), eq(otEtapas.estado, "pendiente")));
         }
+        const partes = [
+          dif.crear.length > 0 ? `agregó ${dif.crear.map((e) => ETIQUETA_SECTOR[e.sector]).join(", ")}` : "",
+          dif.borrar.length > 0 ? `quitó ${dif.borrar.map((x) => ETIQUETA_SECTOR[x]).join(", ")}` : "",
+        ].filter(Boolean);
+        if (partes.length > 0) etapas = `; etapas: ${partes.join(" y ")}`;
       }
+      await registrarHistorial(tx, {
+        entidad: "ot",
+        entidadId: id,
+        accion: "editar",
+        usuarioId: usuario.id,
+        resumen: resumenEdicion(`la OT ${actual.numero}`, cambios) + etapas,
+        cambios,
+      });
     });
     revalidatePath("/ordenes");
     revalidatePath(`/ordenes/${id}`);
@@ -118,7 +157,14 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
             creadoPor: usuario.id,
             datos: p.datos,
           })
-          .returning({ id: ordenesTrabajo.id });
+          .returning({ id: ordenesTrabajo.id, numero: ordenesTrabajo.numero });
+        await registrarHistorial(tx, {
+          entidad: "ot",
+          entidadId: fila.id,
+          accion: "crear",
+          usuarioId: usuario.id,
+          resumen: `Creó la OT ${fila.numero}: ${cabecera.trabajo}` + (presupuestoId !== null ? " (desde un presupuesto)" : ""),
+        });
         return fila.id;
       });
     } catch (e) {
@@ -139,7 +185,7 @@ export type ProduccionState = { error?: string } | undefined;
  * (extrusion y, si aplican, impresion y confeccion) y cambia el estado.
  */
 export async function pasarAProduccion(_prev: ProduccionState, formData: FormData): Promise<ProduccionState> {
-  await requerirPermiso("ordenes.editar");
+  const usuario = await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return { error: "Orden inválida." };
   const [o] = await db.select().from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
@@ -156,7 +202,16 @@ export async function pasarAProduccion(_prev: ProduccionState, formData: FormDat
       .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, "pendiente")))
       .returning({ id: ordenesTrabajo.id });
     if (filas.length === 0) return false;
-    await tx.insert(otEtapas).values(etapasNuevas(o.datos).map((e) => ({ ...e, ordenId: id })));
+    const nuevas = etapasNuevas(o.datos);
+    await tx.insert(otEtapas).values(nuevas.map((e) => ({ ...e, ordenId: id })));
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: id,
+      accion: "produccion",
+      usuarioId: usuario.id,
+      resumen: `Pasó la OT a producción (${nuevas.map((e) => ETIQUETA_SECTOR[e.sector]).join(", ")})`,
+      creadoEn: ahora,
+    });
     return true;
   });
   if (!ok) return { error: "La orden cambió de estado mientras tanto. Recargá la página." };
@@ -170,7 +225,7 @@ export async function pasarAProduccion(_prev: ProduccionState, formData: FormDat
 
 /** Cancelar / reabrir / volver a pendiente, solo por las transiciones del admin. */
 export async function cambiarEstadoOrden(formData: FormData) {
-  await requerirPermiso("ordenes.editar");
+  const usuario = await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("id"));
   const estado = String(formData.get("estado"));
   if (!Number.isInteger(id)) return;
@@ -179,11 +234,23 @@ export async function cambiarEstadoOrden(formData: FormData) {
   if (!actual) return;
   const [etapa] = await db.select({ id: otEtapas.id }).from(otEtapas).where(eq(otEtapas.ordenId, id)).limit(1);
   if (!transicionesOtAdmin(actual.estado, etapa !== undefined).includes(estado as EstadoOt)) return;
-  const [fila] = await db
-    .update(ordenesTrabajo)
-    .set({ estado: estado as EstadoOt, actualizadoEn: new Date() })
-    .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
-    .returning({ presupuestoId: ordenesTrabajo.presupuestoId });
+  const fila = await db.transaction(async (tx) => {
+    const [f] = await tx
+      .update(ordenesTrabajo)
+      .set({ estado: estado as EstadoOt, actualizadoEn: new Date() })
+      .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
+      .returning({ presupuestoId: ordenesTrabajo.presupuestoId });
+    if (f) {
+      await registrarHistorial(tx, {
+        entidad: "ot",
+        entidadId: id,
+        accion: "estado",
+        usuarioId: usuario.id,
+        resumen: `Cambió el estado de ${ETIQUETA_ESTADO_OT[actual.estado]} a ${ETIQUETA_ESTADO_OT[estado as EstadoOt]}`,
+      });
+    }
+    return f;
+  });
   revalidatePath("/ordenes");
   revalidatePath(`/ordenes/${id}`);
   revalidatePath("/produccion");
@@ -194,7 +261,7 @@ export type TransporteState = { error?: string; ok?: boolean } | undefined;
 
 /** Guarda los datos de la etiqueta de transporte dentro de la OT (datos.transporte). */
 export async function guardarTransporteOrden(_prev: TransporteState, formData: FormData): Promise<TransporteState> {
-  await requerirPermiso("ordenes.editar");
+  const usuario = await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("ordenId"));
   if (!Number.isInteger(id)) return { error: "Orden inválida." };
   const t = (k: string) => String(formData.get(k) ?? "");
@@ -215,10 +282,21 @@ export async function guardarTransporteOrden(_prev: TransporteState, formData: F
 
   const [actual] = await db.select({ datos: ordenesTrabajo.datos }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
   if (!actual) return { error: "La orden no existe." };
-  await db
-    .update(ordenesTrabajo)
-    .set({ datos: { ...actual.datos, transporte: r.data }, actualizadoEn: new Date() })
-    .where(eq(ordenesTrabajo.id, id));
+  const cambios = diferencias(actual.datos.transporte ?? {}, r.data, { prefijo: "Transporte" });
+  await db.transaction(async (tx) => {
+    await tx
+      .update(ordenesTrabajo)
+      .set({ datos: { ...actual.datos, transporte: r.data }, actualizadoEn: new Date() })
+      .where(eq(ordenesTrabajo.id, id));
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: id,
+      accion: "transporte",
+      usuarioId: usuario.id,
+      resumen: resumenEdicion("la etiqueta de transporte", cambios),
+      cambios,
+    });
+  });
   revalidatePath(`/ordenes/${id}`);
   revalidatePath(`/ordenes/${id}/etiqueta`);
   return { ok: true };
@@ -248,17 +326,26 @@ export async function registrarRemito(_prev: RemitoState, formData: FormData): P
   if (o.estado === "cancelada") return { error: "La orden está cancelada." };
 
   const repetidas = await ordenesConRemito(d.numero, ordenId);
-  await db.insert(remitos).values({
-    ordenId,
-    clienteId: o.clienteId,
-    numero: d.numero,
-    fecha: d.fecha,
-    cantidad: d.cantidad,
-    kg: d.kg,
-    bultos: d.bultos,
-    transporte: d.transporte === "" ? null : d.transporte,
-    observaciones: d.observaciones === "" ? null : d.observaciones,
-    creadoPor: usuario.id,
+  await db.transaction(async (tx) => {
+    await tx.insert(remitos).values({
+      ordenId,
+      clienteId: o.clienteId,
+      numero: d.numero,
+      fecha: d.fecha,
+      cantidad: d.cantidad,
+      kg: d.kg,
+      bultos: d.bultos,
+      transporte: d.transporte === "" ? null : d.transporte,
+      observaciones: d.observaciones === "" ? null : d.observaciones,
+      creadoPor: usuario.id,
+    });
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: ordenId,
+      accion: "remito",
+      usuarioId: usuario.id,
+      resumen: `Registró el remito ${d.numero}`,
+    });
   });
   revalidatePath("/ordenes");
   revalidatePath(`/ordenes/${ordenId}`);
@@ -271,12 +358,15 @@ export async function registrarRemito(_prev: RemitoState, formData: FormData): P
 }
 
 export async function eliminarRemito(formData: FormData) {
-  await requerirPermiso("facturacion");
+  const usuario = await requerirPermiso("facturacion");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
-  const [r] = await db.select({ ordenId: remitos.ordenId }).from(remitos).where(eq(remitos.id, id)).limit(1);
+  const [r] = await db.select({ ordenId: remitos.ordenId, numero: remitos.numero }).from(remitos).where(eq(remitos.id, id)).limit(1);
   if (!r) return;
-  await db.delete(remitos).where(eq(remitos.id, id));
+  await db.transaction(async (tx) => {
+    await tx.delete(remitos).where(eq(remitos.id, id));
+    await registrarHistorial(tx, { entidad: "ot", entidadId: r.ordenId, accion: "remito", usuarioId: usuario.id, resumen: `Eliminó el remito ${r.numero}` });
+  });
   revalidatePath("/ordenes");
   revalidatePath(`/ordenes/${r.ordenId}`);
 }
@@ -308,7 +398,10 @@ export async function subirImagenOrden(_prev: ImagenState, formData: FormData): 
     creadoPor: usuario.id,
     creadoEn: new Date(),
   };
-  await db.insert(otImagenes).values(fila).onConflictDoUpdate({ target: otImagenes.ordenId, set: fila });
+  await db.transaction(async (tx) => {
+    await tx.insert(otImagenes).values(fila).onConflictDoUpdate({ target: otImagenes.ordenId, set: fila });
+    await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "imagen", usuarioId: usuario.id, resumen: `Subió la muestra ${fila.nombre}` });
+  });
 
   revalidatePath(`/ordenes/${ordenId}`);
   revalidatePath("/produccion", "layout");
@@ -316,12 +409,15 @@ export async function subirImagenOrden(_prev: ImagenState, formData: FormData): 
 }
 
 export async function quitarImagenOrden(formData: FormData) {
-  await requerirPermiso("ordenes.editar");
+  const usuario = await requerirPermiso("ordenes.editar");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
   const [img] = await db.select({ ordenId: otImagenes.ordenId }).from(otImagenes).where(eq(otImagenes.id, id)).limit(1);
   if (!img) return;
-  await db.delete(otImagenes).where(eq(otImagenes.id, id));
+  await db.transaction(async (tx) => {
+    await tx.delete(otImagenes).where(eq(otImagenes.id, id));
+    await registrarHistorial(tx, { entidad: "ot", entidadId: img.ordenId, accion: "imagen", usuarioId: usuario.id, resumen: "Quitó la muestra" });
+  });
   revalidatePath(`/ordenes/${img.ordenId}`);
   revalidatePath("/produccion", "layout");
 }

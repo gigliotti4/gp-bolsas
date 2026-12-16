@@ -17,6 +17,18 @@ import {
   type AccionEtapa,
   type Cierre,
 } from "@/lib/ot/etapas";
+import { ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
+import { registrarHistorial } from "@/lib/historial-datos";
+
+const VERBO_ACCION: Record<AccionEtapa, string> = {
+  iniciar: "inició",
+  pausar: "pausó",
+  reanudar: "reanudó",
+  terminar: "terminó",
+  reabrir: "reabrió",
+};
+
+const numeroAr = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 export type EtapaState = { error?: string; ok?: string } | undefined;
 
@@ -91,6 +103,12 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
     if (derivado !== ot.estado) {
       await tx.update(ordenesTrabajo).set({ estado: derivado, actualizadoEn: ahora }).where(eq(ordenesTrabajo.id, etapa.ordenId));
     }
+    let resumen = `${ETIQUETA_SECTOR[etapa.sector]}: ${VERBO_ACCION[accion]} la etapa`;
+    if (cierre) {
+      resumen += ` (producido ${numeroAr.format(cierre.producido)} ${ETIQUETA_UNIDAD[cierre.unidad]}, merma ${numeroAr.format(cierre.merma)})`;
+    }
+    if (derivado !== ot.estado) resumen += `; la OT pasó a ${ETIQUETA_ESTADO_OT[derivado]}`;
+    await registrarHistorial(tx, { entidad: "ot", entidadId: etapa.ordenId, accion: "etapa", usuarioId: u.id, resumen, creadoEn: ahora });
     return true;
   });
   if (!ok) return { error: "Otra tablet modificó esta tarea. Recargá la pantalla." };
@@ -124,15 +142,25 @@ export async function marcarProblema(_prev: EtapaState, formData: FormData): Pro
   const nota = notaProblema.safeParse(formData.get("nota"));
   if (!nota.success) return { error: nota.error.issues[0].message };
   const ahora = new Date();
-  await db
-    .update(otEtapas)
-    .set({
-      problema: true,
-      problemaNota: nota.data,
-      observaciones: anexarObservacion(r.etapa.observaciones, `PROBLEMA: ${nota.data}`, ahora),
-      actualizadoEn: ahora,
-    })
-    .where(eq(otEtapas.id, r.etapa.id));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(otEtapas)
+      .set({
+        problema: true,
+        problemaNota: nota.data,
+        observaciones: anexarObservacion(r.etapa.observaciones, `PROBLEMA: ${nota.data}`, ahora),
+        actualizadoEn: ahora,
+      })
+      .where(eq(otEtapas.id, r.etapa.id));
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: r.etapa.ordenId,
+      accion: "etapa",
+      usuarioId: r.u.id,
+      resumen: `${ETIQUETA_SECTOR[r.etapa.sector]}: avisó un problema: ${nota.data}`,
+      creadoEn: ahora,
+    });
+  });
   revalidarTarea(r.etapa.id, r.etapa.ordenId);
   return { ok: "Se avisó al encargado." };
 }
@@ -144,23 +172,45 @@ export async function agregarObservacionEtapa(_prev: EtapaState, formData: FormD
   const nota = notaProblema.safeParse(formData.get("nota"));
   if (!nota.success) return { error: nota.error.issues[0].message };
   const ahora = new Date();
-  await db
-    .update(otEtapas)
-    .set({ observaciones: anexarObservacion(r.etapa.observaciones, nota.data, ahora), actualizadoEn: ahora })
-    .where(eq(otEtapas.id, r.etapa.id));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(otEtapas)
+      .set({ observaciones: anexarObservacion(r.etapa.observaciones, nota.data, ahora), actualizadoEn: ahora })
+      .where(eq(otEtapas.id, r.etapa.id));
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: r.etapa.ordenId,
+      accion: "etapa",
+      usuarioId: r.u.id,
+      resumen: `${ETIQUETA_SECTOR[r.etapa.sector]}: observación: ${nota.data}`,
+      creadoEn: ahora,
+    });
+  });
   revalidarTarea(r.etapa.id, r.etapa.ordenId);
   return { ok: "Observación guardada." };
 }
 
 /** El admin da por resuelto el problema; la nota queda en las observaciones. */
 export async function resolverProblema(formData: FormData) {
-  await requerirPermiso("ordenes.editar");
+  const usuario = await requerirPermiso("ordenes.editar");
   const etapaId = Number(formData.get("etapaId"));
   if (!Number.isInteger(etapaId)) return;
-  const [fila] = await db
-    .update(otEtapas)
-    .set({ problema: false, actualizadoEn: new Date() })
-    .where(eq(otEtapas.id, etapaId))
-    .returning({ ordenId: otEtapas.ordenId });
+  const fila = await db.transaction(async (tx) => {
+    const [f] = await tx
+      .update(otEtapas)
+      .set({ problema: false, actualizadoEn: new Date() })
+      .where(and(eq(otEtapas.id, etapaId), eq(otEtapas.problema, true)))
+      .returning({ ordenId: otEtapas.ordenId, sector: otEtapas.sector });
+    if (f) {
+      await registrarHistorial(tx, {
+        entidad: "ot",
+        entidadId: f.ordenId,
+        accion: "etapa",
+        usuarioId: usuario.id,
+        resumen: `${ETIQUETA_SECTOR[f.sector]}: dio por resuelto el problema`,
+      });
+    }
+    return f;
+  });
   if (fila) revalidarTarea(etapaId, fila.ordenId);
 }

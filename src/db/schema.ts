@@ -20,6 +20,7 @@ import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE
 import { CANALES_VENTA } from "../lib/canales";
 import { ESTADOS_NOTA_VENTA, UNIDADES_NOTA_VENTA } from "../lib/nota-venta";
 import type { Permiso } from "../lib/permisos";
+import { ACCIONES_HISTORIAL, ENTIDADES_HISTORIAL, type CambioHistorial } from "../lib/historial";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
 export const ROLES = ["admin", "vendedor", "operario"] as const;
@@ -316,6 +317,32 @@ export const presupuestoEventos = pgTable(
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
   },
   (t) => [index("presupuesto_eventos_presupuesto_idx").on(t.presupuestoId, t.creadoEn)],
+);
+
+/**
+ * Historial de presupuestos y OT: quien creo, edito, cambio de estado o trabajo
+ * cada uno, y en las ediciones que campos cambiaron. `entidad_id` apunta al
+ * presupuesto o a la OT segun `entidad` (sin FK: es una sola tabla para los dos).
+ */
+export const historial = pgTable(
+  "historial",
+  {
+    id: serial("id").primaryKey(),
+    entidad: text("entidad", { enum: ENTIDADES_HISTORIAL }).notNull(),
+    entidadId: integer("entidad_id").notNull(),
+    accion: text("accion", { enum: ACCIONES_HISTORIAL }).notNull(),
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id),
+    resumen: text("resumen").notNull(),
+    cambios: jsonb("cambios").$type<CambioHistorial[]>(),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [
+    index("historial_entidad_idx").on(t.entidad, t.entidadId, t.creadoEn),
+    index("historial_usuario_idx").on(t.usuarioId, t.creadoEn),
+    index("historial_creado_idx").on(t.creadoEn),
+  ],
 );
 
 /**
@@ -672,3 +699,4 @@ export type VentaIpnFila = typeof ventasIpn.$inferSelect;
 export type VentaIpnItemFila = typeof ventasIpnItems.$inferSelect;
 export type NotaVenta = typeof notasVenta.$inferSelect;
 export type NotaVentaItem = typeof notasVentaItems.$inferSelect;
+export type HistorialFila = typeof historial.$inferSelect;

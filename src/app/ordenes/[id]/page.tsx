@@ -15,6 +15,8 @@ import { cambiarEstadoOrden } from "../actions";
 import { BotonPasarAProduccion } from "./BotonPasarAProduccion";
 import { PanelEtapas } from "./PanelEtapas";
 import { PanelImagen } from "./PanelImagen";
+import { historialDe } from "@/lib/historial-datos";
+import { Historial } from "@/components/Historial";
 import { PanelRemitos } from "./PanelRemitos";
 import { Pencil, Printer, Tag, Truck } from "lucide-react";
 
@@ -59,7 +61,13 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const [orden, etapas, remitos, imagen] = await Promise.all([cargarOrden(n), etapasDeOrden(n), remitosDeOrden(n), imagenDeOrden(n)]);
+  const [orden, etapas, remitos, imagen, historial] = await Promise.all([
+    cargarOrden(n),
+    etapasDeOrden(n),
+    remitosDeOrden(n),
+    imagenDeOrden(n),
+    historialDe("ot", n),
+  ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
   const hayProblema = etapas.some((e) => e.problema);
@@ -227,6 +235,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
         cancelada={o.estado === "cancelada"}
         soloLectura={!puedeFacturar}
       />
+
+      <Historial entradas={historial} />
 
       <section className="flex flex-wrap items-end gap-4 rounded-btn border border-line bg-tint p-4">
         <a href={`/ordenes/${o.id}/pdf`} target="_blank" rel="noopener" className="btn btn-primary">

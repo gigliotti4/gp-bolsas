@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clientes, notasVenta, notasVentaItems, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { registrarHistorial } from "@/lib/historial-datos";
 import { requerirPermiso } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import {
@@ -104,6 +105,13 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
             subtotal: subtotalRenglon(x.cantidad, x.precio),
           })),
         );
+        await registrarHistorial(tx, {
+          entidad: "presupuesto",
+          entidadId: d.presupuestoId,
+          accion: "nota_venta",
+          usuarioId: usuario.id,
+          resumen: `Emitió la nota de venta ${formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero)} por $ ${total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        });
         // Emitir la nota de venta es la aceptacion del cliente.
         if (p.estado !== "aceptado") {
           const ahora = new Date();
@@ -146,16 +154,32 @@ export async function anularNotaVenta(formData: FormData) {
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
   const [n] = await db
-    .select({ presupuestoId: notasVenta.presupuestoId, vendedorId: presupuestos.vendedorId })
+    .select({
+      presupuestoId: notasVenta.presupuestoId,
+      vendedorId: presupuestos.vendedorId,
+      puntoVenta: notasVenta.puntoVenta,
+      numero: notasVenta.numero,
+    })
     .from(notasVenta)
     .innerJoin(presupuestos, eq(notasVenta.presupuestoId, presupuestos.id))
     .where(eq(notasVenta.id, id))
     .limit(1);
   if (!n || !presupuestoAlAlcance(usuario, n.vendedorId)) return;
-  await db
-    .update(notasVenta)
-    .set({ estado: "anulada", anuladaEn: new Date() })
-    .where(and(eq(notasVenta.id, id), eq(notasVenta.estado, "emitida")));
+  await db.transaction(async (tx) => {
+    const filas = await tx
+      .update(notasVenta)
+      .set({ estado: "anulada", anuladaEn: new Date() })
+      .where(and(eq(notasVenta.id, id), eq(notasVenta.estado, "emitida")))
+      .returning({ id: notasVenta.id });
+    if (filas.length === 0) return;
+    await registrarHistorial(tx, {
+      entidad: "presupuesto",
+      entidadId: n.presupuestoId,
+      accion: "nota_venta",
+      usuarioId: usuario.id,
+      resumen: `Anuló la nota de venta ${formatearNumeroNotaVenta(n.puntoVenta, n.numero)}`,
+    });
+  });
   revalidatePath("/notas-venta");
   revalidatePath(`/notas-venta/${id}`);
   revalidatePath(`/presupuestos/${n.presupuestoId}`);

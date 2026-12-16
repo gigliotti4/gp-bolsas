@@ -9,9 +9,11 @@ import { requerirPermiso, type UsuarioSesion } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { ETIQUETA_TIPO_COMPROBANTE, calcularImportes, formatearNumeroComprobante, parsearComprobante } from "@/lib/facturacion";
 import { clienteAlAlcance, presupuestoAlAlcance } from "@/lib/permisos";
-import { notaSchema, puedeTransicionar, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
+import { ETIQUETA_ESTADO_PRESUPUESTO, notaSchema, puedeTransicionar, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { calcularPresupuesto, presupuestoSchema, type ItemCalculado } from "@/lib/presupuesto-input";
 import { aContextoPublico, contextoCotizacion, type ContextoPublico } from "@/lib/parametros";
+import { cambiosPresupuesto, resumenEdicion, type PresupuestoParaHistorial } from "@/lib/historial";
+import { registrarHistorial } from "@/lib/historial-datos";
 
 /** Sin "presupuestos.todos" solo se tocan los presupuestos propios (los que creo el mismo usuario). */
 function esPropio(usuario: UsuarioSesion, vendedorId: number): boolean {
@@ -102,6 +104,48 @@ export async function guardarPresupuesto(
     if (actual.estado !== "borrador") {
       return { error: "Solo se pueden editar presupuestos en borrador. Usá Duplicar para crear uno nuevo." };
     }
+    // Foto de antes y despues para el historial.
+    const [itemsAntes, clienteAntes] = await Promise.all([
+      db
+        .select({
+          descripcion: presupuestoItems.descripcion,
+          codigoInterno: presupuestoItems.codigoInterno,
+          cantidad: presupuestoItems.cantidad,
+          precio: presupuestoItems.precio,
+          entrada: presupuestoItems.entrada,
+        })
+        .from(presupuestoItems)
+        .where(eq(presupuestoItems.presupuestoId, id))
+        .orderBy(presupuestoItems.orden),
+      actual.clienteId === cliente.id
+        ? Promise.resolve([{ razonSocial: cliente.razonSocial }])
+        : db.select({ razonSocial: clientes.razonSocial }).from(clientes).where(eq(clientes.id, actual.clienteId)).limit(1),
+    ]);
+    const antes: PresupuestoParaHistorial = {
+      cliente: clienteAntes[0]?.razonSocial ?? "—",
+      condicion: actual.condicion,
+      conFactura: actual.conFactura,
+      validezDias: actual.validezDias,
+      notas: actual.notas,
+      dolar: actual.dolar,
+      items: itemsAntes,
+    };
+    const despues: PresupuestoParaHistorial = {
+      cliente: cliente.razonSocial,
+      condicion: p.condicion,
+      conFactura: p.conFactura,
+      validezDias: p.validezDias,
+      notas: p.notas === "" ? null : p.notas,
+      dolar: ctx.dolar.venta,
+      items: calculo.items.map((it) => ({
+        descripcion: it.descripcion === "" ? null : it.descripcion,
+        codigoInterno: it.codigoInterno === "" ? null : it.codigoInterno,
+        cantidad: it.cantidad,
+        precio: it.precio,
+        entrada: it.entrada,
+      })),
+    };
+    const cambios = cambiosPresupuesto(antes, despues);
     await db.transaction(async (tx) => {
       await tx
         .update(presupuestos)
@@ -118,6 +162,14 @@ export async function guardarPresupuesto(
         .where(eq(presupuestos.id, id));
       await tx.delete(presupuestoItems).where(eq(presupuestoItems.presupuestoId, id));
       await tx.insert(presupuestoItems).values(filasItems(id, calculo.items));
+      await registrarHistorial(tx, {
+        entidad: "presupuesto",
+        entidadId: id,
+        accion: "editar",
+        usuarioId: usuario.id,
+        resumen: resumenEdicion(`el presupuesto ${actual.numero}`, cambios),
+        cambios,
+      });
     });
     revalidatePath("/presupuestos");
     revalidatePath(`/presupuestos/${id}`);
@@ -155,6 +207,14 @@ export async function guardarPresupuesto(
           .returning({ id: presupuestos.id });
 
         await tx.insert(presupuestoItems).values(filasItems(pres.id, calculo.items));
+        const n = calculo.items.length;
+        await registrarHistorial(tx, {
+          entidad: "presupuesto",
+          entidadId: pres.id,
+          accion: "crear",
+          usuarioId: usuario.id,
+          resumen: `Creó el presupuesto ${numero} para ${cliente.razonSocial} (${n} ${n === 1 ? "ítem" : "ítems"})`,
+        });
         return pres.id;
       });
     } catch (e) {
@@ -213,6 +273,16 @@ export async function cambiarEstadoPresupuesto(_prev: SeguimientoState, formData
       usuarioId: usuario.id,
       creadoEn: ahora,
     });
+    await registrarHistorial(tx, {
+      entidad: "presupuesto",
+      entidadId: id,
+      accion: "estado",
+      usuarioId: usuario.id,
+      resumen:
+        `Cambió el estado de ${ETIQUETA_ESTADO_PRESUPUESTO[actual.estado]} a ${ETIQUETA_ESTADO_PRESUPUESTO[a]}` +
+        (nota.data === "" ? "" : `: ${nota.data}`),
+      creadoEn: ahora,
+    });
     return true;
   });
   if (!cambiado) return { error: "El presupuesto cambió de estado mientras tanto. Recargá la página." };
@@ -233,7 +303,10 @@ export async function agregarNotaPresupuesto(_prev: SeguimientoState, formData: 
   const [existe] = await db.select({ vendedorId: presupuestos.vendedorId }).from(presupuestos).where(eq(presupuestos.id, id)).limit(1);
   if (!existe) return { error: "El presupuesto no existe." };
   if (!esPropio(usuario, existe.vendedorId)) return { error: "Ese presupuesto no es tuyo." };
-  await db.insert(presupuestoEventos).values({ presupuestoId: id, tipo: "nota", nota: nota.data, usuarioId: usuario.id });
+  await db.transaction(async (tx) => {
+    await tx.insert(presupuestoEventos).values({ presupuestoId: id, tipo: "nota", nota: nota.data, usuarioId: usuario.id });
+    await registrarHistorial(tx, { entidad: "presupuesto", entidadId: id, accion: "nota", usuarioId: usuario.id, resumen: `Nota: ${nota.data}` });
+  });
   revalidatePath(`/presupuestos/${id}`);
   return { ok: "Nota agregada." };
 }
@@ -270,22 +343,31 @@ export async function registrarComprobante(_prev: ComprobanteState, formData: Fo
 
   const importes = calcularImportes(d.neto, d.alicuota);
   try {
-    await db.insert(comprobantes).values({
-      presupuestoId,
-      clienteId: p.clienteId,
-      tipo: d.tipo,
-      puntoVenta: d.puntoVenta,
-      numero: d.numero,
-      fecha: d.fecha,
-      neto: importes.neto,
-      alicuota: d.alicuota,
-      iva: importes.iva,
-      total: importes.total,
-      cae: d.cae === "" ? null : d.cae,
-      caeVence: d.caeVence === "" ? null : d.caeVence,
-      detalle: d.detalle === "" ? null : d.detalle,
-      origen: "ipn",
-      creadoPor: usuario.id,
+    await db.transaction(async (tx) => {
+      await tx.insert(comprobantes).values({
+        presupuestoId,
+        clienteId: p.clienteId,
+        tipo: d.tipo,
+        puntoVenta: d.puntoVenta,
+        numero: d.numero,
+        fecha: d.fecha,
+        neto: importes.neto,
+        alicuota: d.alicuota,
+        iva: importes.iva,
+        total: importes.total,
+        cae: d.cae === "" ? null : d.cae,
+        caeVence: d.caeVence === "" ? null : d.caeVence,
+        detalle: d.detalle === "" ? null : d.detalle,
+        origen: "ipn",
+        creadoPor: usuario.id,
+      });
+      await registrarHistorial(tx, {
+        entidad: "presupuesto",
+        entidadId: presupuestoId,
+        accion: "factura",
+        usuarioId: usuario.id,
+        resumen: `Registró ${ETIQUETA_TIPO_COMPROBANTE[d.tipo]} ${formatearNumeroComprobante(d.puntoVenta, d.numero)} por $ ${importes.total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      });
     });
   } catch (e) {
     if (esViolacionUnica(e)) {
@@ -301,12 +383,25 @@ export async function registrarComprobante(_prev: ComprobanteState, formData: Fo
 
 /** Borra un registro cargado por error. No es una anulacion fiscal: para eso va una nota de credito. */
 export async function eliminarComprobante(formData: FormData) {
-  await requerirPermiso("facturacion");
+  const usuario = await requerirPermiso("facturacion");
   const id = Number(formData.get("id"));
   if (!Number.isInteger(id)) return;
-  const [c] = await db.select({ presupuestoId: comprobantes.presupuestoId }).from(comprobantes).where(eq(comprobantes.id, id)).limit(1);
+  const [c] = await db
+    .select({ presupuestoId: comprobantes.presupuestoId, tipo: comprobantes.tipo, puntoVenta: comprobantes.puntoVenta, numero: comprobantes.numero })
+    .from(comprobantes)
+    .where(eq(comprobantes.id, id))
+    .limit(1);
   if (!c) return;
-  await db.delete(comprobantes).where(eq(comprobantes.id, id));
+  await db.transaction(async (tx) => {
+    await tx.delete(comprobantes).where(eq(comprobantes.id, id));
+    await registrarHistorial(tx, {
+      entidad: "presupuesto",
+      entidadId: c.presupuestoId,
+      accion: "factura",
+      usuarioId: usuario.id,
+      resumen: `Eliminó el registro de ${ETIQUETA_TIPO_COMPROBANTE[c.tipo]} ${formatearNumeroComprobante(c.puntoVenta, c.numero)}`,
+    });
+  });
   revalidatePath("/presupuestos");
   revalidatePath(`/presupuestos/${c.presupuestoId}`);
   revalidatePath("/");

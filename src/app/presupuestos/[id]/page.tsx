@@ -9,6 +9,8 @@ import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { ordenesDePresupuesto } from "@/lib/ordenes";
 import { ETIQUETA_ESTADO_PRESUPUESTO, transicionesPermitidas } from "@/lib/presupuesto-estados";
 import { cargarPresupuesto, eventosDePresupuesto } from "@/lib/presupuestos";
+import { historialDe } from "@/lib/historial-datos";
+import { Historial } from "@/components/Historial";
 import { comprobantesDePresupuesto, ultimoPuntoVenta } from "@/lib/comprobantes";
 import { borradorFactura, hoyIso, resumenFacturacion } from "@/lib/facturacion";
 import { comisionDelPresupuesto } from "@/lib/comisiones-datos";
@@ -58,12 +60,13 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   const veComision = tienePermiso(usuario, "vendedores");
   // Volver un aceptado a enviado lo hace solo el duenio.
   const esAdmin = usuario.rol === "admin";
-  const [ordenes, eventos, comprobantes, puntoVenta, notasVenta] = await Promise.all([
+  const [ordenes, eventos, comprobantes, puntoVenta, notasVenta, historial] = await Promise.all([
     veOrdenes ? ordenesDePresupuesto(n) : [],
     eventosDePresupuesto(n),
     factura ? comprobantesDePresupuesto(n) : [],
     factura ? ultimoPuntoVenta() : null,
     notasDePresupuesto(n),
+    historialDe("presupuesto", n),
   ]);
   const { p, cliente, vendedor, items, total, vence } = pres;
   const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, tieneOrdenes: ordenes.length > 0 }) : [];
@@ -260,6 +263,11 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
       )}
 
       <SeguimientoPresupuesto presupuestoId={p.id} transiciones={transiciones} eventos={eventos} puedeEditar={puedeEditar} />
+
+      <Historial
+        entradas={historial.filter((h) => h.accion !== "estado" && h.accion !== "nota")}
+        nota="Quién lo creó, editó, facturó o emitió la nota de venta. Los cambios de estado y las notas están en el seguimiento."
+      />
 
       {borrador && (
         <PanelFacturacion
