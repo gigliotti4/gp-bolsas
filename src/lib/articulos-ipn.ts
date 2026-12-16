@@ -43,6 +43,52 @@ export function aliasDeCliente(c: { nombreFantasia?: string | null; razonSocial:
   return corto[0].toUpperCase() + corto.slice(1);
 }
 
+/**
+ * Numero para un cliente nuevo que todavia no tiene el de iPN: el mayor de los
+ * numeros de cliente comunes (1 a 999) mas uno. Los especiales (1000 "Cliente
+ * particular", 1100) y los codigos largos de otro origen no cuentan.
+ */
+export function siguienteNumeroCliente(codigos: readonly (string | null)[]): number {
+  let max = 0;
+  for (const c of codigos) {
+    const n = numeroClienteIpn(c);
+    if (n !== null && n >= 1 && n <= 999 && n > max) max = n;
+  }
+  return max + 1;
+}
+
+/** Formato del numero de cliente en los codigos: 3 digitos ("82" -> "082"). */
+export const numeroClienteTexto = (n: number) => String(n).padStart(3, "0");
+
+/**
+ * Codigo de articulo de cada renglon de una nota de venta. Los renglones que
+ * salen de un item del presupuesto llevan articulo: si ya traen un codigo del
+ * catalogo o uno con el numero de este cliente ("637-Brina-01"), se respeta
+ * (es un diseno que se repite o el que se sugirio); si no, se genera el
+ * siguiente diseno del cliente, contando los que ya se asignaron en la misma
+ * nota (01, 02...). Los renglones sin item (polimero, sueltos) quedan como estan.
+ */
+export function codigosParaRenglones(
+  ctx: { numeroCliente: number; alias: string; catalogo: ReadonlySet<string>; usados: readonly string[] },
+  renglones: readonly { codigo: string; conArticulo: boolean }[],
+): { codigo: string | null; nuevo: boolean }[] {
+  const usados = [...ctx.usados];
+  const asignados = new Set<string>();
+  return renglones.map((r) => {
+    const c = r.codigo.trim();
+    if (!r.conArticulo) return { codigo: c === "" ? null : c, nuevo: false };
+    const p = c === "" ? null : parsearCodigoArticulo(c);
+    const propio = p !== null && p.numeroCliente === ctx.numeroCliente && p.diseno !== null;
+    let codigo: string;
+    if (c !== "" && (ctx.catalogo.has(c) || propio)) codigo = c;
+    else codigo = sugerirCodigoArticulo(ctx.numeroCliente, ctx.alias, usados).codigo;
+    usados.push(codigo);
+    const nuevo = !ctx.catalogo.has(codigo) && !asignados.has(codigo);
+    asignados.add(codigo);
+    return { codigo, nuevo };
+  });
+}
+
 export type SugerenciaCodigo = { codigo: string; alias: string; diseno: number; aliasExistente: boolean };
 
 /**

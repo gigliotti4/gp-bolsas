@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { armarDescripcion } from "./descripcion-item";
+import { normalizarCuit, TIPOS_DOCUMENTO, validarCuit } from "./cuit";
+import { CONDICIONES_IVA } from "./facturacion";
 import type { ItemEntrada } from "./pricing/types";
 
 /**
@@ -96,6 +98,8 @@ export type RenglonBorrador = {
   cantidad: number | null;
   unidad: (typeof UNIDADES_NOTA_VENTA)[number];
   precio: number;
+  /** El codigo todavia no esta en el catalogo: el articulo se crea al emitir. */
+  articuloNuevo?: boolean;
 };
 
 export function renglonDesdeItem(it: {
@@ -154,6 +158,59 @@ const renglonSchema = z.object({
   precio: numero(z.number({ error: "Precio inválido." }).min(0, "El precio no puede ser negativo.")),
 });
 
+// --- Datos del cliente que pide la nota de venta ---------------------------
+
+const requerido = (falta: string, max: number) => z.string().trim().min(1, falta).max(max, `Máximo ${max} caracteres.`);
+
+/**
+ * Datos del cliente obligatorios para emitir la nota de venta (se guardan en
+ * la ficha). Con factura hacen falta CUIT valido y condicion frente al IVA (de
+ * eso sale FA o FB); sin factura, tipo y numero de documento.
+ */
+export function datosClienteNvSchema(conFactura: boolean) {
+  const base = {
+    direccion: requerido("Falta la dirección del cliente.", 200),
+    localidad: requerido("Falta la localidad del cliente.", 100),
+    codigoPostal: requerido("Falta el código postal del cliente.", 10),
+    provincia: z.string().trim().max(60, "Máximo 60 caracteres."),
+    telefono: requerido("Falta el teléfono del cliente.", 40),
+  };
+  if (conFactura) {
+    return z.object({
+      ...base,
+      cuit: z
+        .string()
+        .trim()
+        .refine(validarCuit, "El CUIT del cliente no es válido: revisá los 11 números.")
+        .transform(normalizarCuit),
+      condicionIva: z.enum(CONDICIONES_IVA, { error: "Elegí la condición frente al IVA del cliente." }),
+    });
+  }
+  return z.object({
+    ...base,
+    tipoDocumento: z.enum(TIPOS_DOCUMENTO, { error: "Elegí el tipo de documento del cliente." }),
+    numeroDocumento: z
+      .string()
+      .transform((t) => t.replace(/\D/g, ""))
+      .pipe(z.string().regex(/^\d{7,11}$/, "El documento del cliente tiene que tener entre 7 y 11 números.")),
+  });
+}
+export type DatosClienteNv = z.output<ReturnType<typeof datosClienteNvSchema>>;
+
+/** Campos del cliente que muestra el formulario, como texto (precargados de la ficha). */
+export const CAMPOS_CLIENTE_NV = [
+  "direccion",
+  "localidad",
+  "codigoPostal",
+  "provincia",
+  "telefono",
+  "cuit",
+  "condicionIva",
+  "tipoDocumento",
+  "numeroDocumento",
+] as const;
+export type CampoClienteNv = (typeof CAMPOS_CLIENTE_NV)[number];
+
 export const notaVentaSchema = z.object({
   presupuestoId: z.number().int().positive(),
   fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida."),
@@ -161,6 +218,8 @@ export const notaVentaSchema = z.object({
   condicionEntrega: z.string().trim().min(1, "Falta la condición de entrega.").max(80),
   observaciones: z.string().trim().max(500, "Las observaciones pueden tener hasta 500 caracteres."),
   renglones: z.array(renglonSchema).min(1, "Incluí al menos un renglón.").max(50),
+  /** Datos del cliente tal cual los cargo el usuario; el servidor los valida con `datosClienteNvSchema`. */
+  cliente: z.record(z.string(), z.string()),
 });
 export type NotaVentaPayload = z.input<typeof notaVentaSchema>;
 export type NotaVentaDatos = z.output<typeof notaVentaSchema>;

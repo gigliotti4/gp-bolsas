@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   aliasDeCliente,
+  codigosParaRenglones,
+  siguienteNumeroCliente,
   numeroClienteIpn,
   sugerirCodigoArticulo,
   fechaSerialExcel,
@@ -164,5 +166,41 @@ describe("sugerirCodigoArticulo", () => {
     expect(numeroClienteIpn(" 033 ")).toBe(33);
     expect(numeroClienteIpn("C-12")).toBeNull();
     expect(numeroClienteIpn(null)).toBeNull();
+  });
+});
+
+describe("numero de cliente nuevo", () => {
+  it("sigue al mayor numero comun, sin los especiales ni los codigos largos", () => {
+    expect(siguienteNumeroCliente(["634", "636", "082", "1000", "1100", "0001933642", null, "abc"])).toBe(637);
+    expect(siguienteNumeroCliente([])).toBe(1);
+  });
+});
+
+describe("codigos de articulo de la nota de venta", () => {
+  const brina = { numeroCliente: 637, alias: "Brina", catalogo: new Set<string>(), usados: [] as string[] };
+  it("primer diseño del cliente: 01; dos diseños nuevos: 01 y 02", () => {
+    expect(codigosParaRenglones(brina, [{ codigo: "", conArticulo: true }])).toEqual([{ codigo: "637-Brina-01", nuevo: true }]);
+    expect(codigosParaRenglones(brina, [{ codigo: "", conArticulo: true }, { codigo: "", conArticulo: true }]).map((r) => r.codigo)).toEqual([
+      "637-Brina-01",
+      "637-Brina-02",
+    ]);
+  });
+  it("un cliente con diseños sigue su numeracion y su apodo", () => {
+    const ctx = { numeroCliente: 82, alias: "La", catalogo: new Set(["082-Lbologna-06", "082-Lbologna-02"]), usados: ["082-Lbologna-06", "082-Lbologna-02"] };
+    expect(codigosParaRenglones(ctx, [{ codigo: "", conArticulo: true }])).toEqual([{ codigo: "082-Lbologna-07", nuevo: true }]);
+  });
+  it("un codigo del catalogo se reusa (diseño repetido) y no se crea de nuevo", () => {
+    const ctx = { numeroCliente: 82, alias: "La", catalogo: new Set(["082-Lbologna-06"]), usados: ["082-Lbologna-06"] };
+    expect(codigosParaRenglones(ctx, [{ codigo: "082-Lbologna-06", conArticulo: true }])).toEqual([{ codigo: "082-Lbologna-06", nuevo: false }]);
+  });
+  it("respeta el codigo sugerido con el numero del cliente; uno ajeno se reemplaza", () => {
+    expect(codigosParaRenglones(brina, [{ codigo: "637-Brina-03", conArticulo: true }])).toEqual([{ codigo: "637-Brina-03", nuevo: true }]);
+    expect(codigosParaRenglones(brina, [{ codigo: "999-Otro-01", conArticulo: true }])).toEqual([{ codigo: "637-Brina-01", nuevo: true }]);
+  });
+  it("el polimero y los renglones sueltos no llevan articulo", () => {
+    expect(codigosParaRenglones(brina, [{ codigo: "", conArticulo: false }, { codigo: "X1", conArticulo: false }])).toEqual([
+      { codigo: null, nuevo: false },
+      { codigo: "X1", nuevo: false },
+    ]);
   });
 });

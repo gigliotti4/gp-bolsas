@@ -1,6 +1,6 @@
 import { CONDICIONES_IVA, type Cliente, type NuevoCliente } from "@/db/schema";
 import { CANALES_VENTA } from "./canales";
-import { normalizarCuit, validarCuit } from "./cuit";
+import { normalizarCuit, TIPOS_DOCUMENTO, validarCuit } from "./cuit";
 
 /**
  * Campos editables del cliente. De esta lista salen el formulario, la
@@ -39,7 +39,7 @@ export interface Seccion {
   campos: Campo[];
 }
 
-export const TIPOS_DOCUMENTO = ["CUIT", "CUIL", "DNI"] as const;
+export { TIPOS_DOCUMENTO };
 
 export const SECCIONES: Seccion[] = [
   {

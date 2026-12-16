@@ -3,6 +3,9 @@
  * Necesaria para facturar en ARCA: un CUIT mal cargado rechaza la factura.
  */
 
+/** Tipos de documento del cliente (el CUIT/CUIL tambien sirve de documento). */
+export const TIPOS_DOCUMENTO = ["CUIT", "CUIL", "DNI"] as const;
+
 const PESOS = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
 
 /** Deja solo los digitos ("30-12345678-1" -> "30123456781"). */

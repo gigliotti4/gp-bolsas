@@ -6,10 +6,14 @@ import { BotonIcono } from "@/components/BotonIcono";
 import {
   CONDICIONES_ENTREGA_NV,
   CONDICIONES_VENTA_NV,
+  datosClienteNvSchema,
   numeroDeTextoNv,
   subtotalRenglon,
+  type CampoClienteNv,
   type RenglonBorrador,
 } from "@/lib/nota-venta";
+import { CONDICIONES_IVA } from "@/lib/facturacion";
+import { TIPOS_DOCUMENTO } from "@/lib/cuit";
 import { crearNotaVenta, type NotaVentaState } from "@/app/notas-venta/actions";
 
 const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
@@ -24,6 +28,9 @@ type Renglon = {
   cantidad: string;
   unidad: "Unid" | "Kg";
   precio: string;
+  /** Codigo con que llego precargado y si ese articulo es nuevo, para el aviso del renglon. */
+  codigoOriginal: string;
+  articuloNuevo: boolean;
 };
 
 /**
@@ -36,17 +43,32 @@ export function EditorNotaVenta({
   renglones,
   condicionVenta,
   hoy,
+  conFactura,
+  cliente: clienteInicial,
+  numeroClienteNuevo,
 }: {
   presupuestoId: number;
   renglones: RenglonBorrador[];
   condicionVenta: string;
   hoy: string;
+  /** Con factura se piden CUIT y condicion frente al IVA; sin factura, el documento. */
+  conFactura: boolean;
+  /** Datos actuales de la ficha del cliente; al emitir se guardan los que se completen. */
+  cliente: Record<CampoClienteNv, string>;
+  /** Numero que se le asigna al cliente al emitir si no tenia ("637"), o null. */
+  numeroClienteNuevo: string | null;
 }) {
   const [state, action, pendiente] = useActionState<NotaVentaState, FormData>(crearNotaVenta, undefined);
   const [fecha, setFecha] = useState(hoy);
   const [condVenta, setCondVenta] = useState(condicionVenta);
   const [condEntrega, setCondEntrega] = useState<string>(CONDICIONES_ENTREGA_NV[0]);
   const [observaciones, setObservaciones] = useState("Cantidades mas/menos");
+  const [cliente, setCliente] = useState(clienteInicial);
+  const campo = (k: CampoClienteNv, v: string) => setCliente((prev) => ({ ...prev, [k]: v }));
+  // Avisos en vivo con el mismo schema que usa el servidor; los vacios los marca el navegador (required).
+  const validacion = datosClienteNvSchema(conFactura).safeParse(cliente);
+  const errorDe = (k: CampoClienteNv) =>
+    cliente[k].trim() === "" || validacion.success ? null : (validacion.error.issues.find((i) => i.path[0] === k)?.message ?? null);
   const [filas, setFilas] = useState<Renglon[]>(() =>
     renglones.map((r, i) => ({
       key: i,
@@ -57,6 +79,8 @@ export function EditorNotaVenta({
       cantidad: r.cantidad === null ? "" : numeroAr(r.cantidad),
       unidad: r.unidad,
       precio: numeroAr(r.precio),
+      codigoOriginal: r.codigo,
+      articuloNuevo: r.articuloNuevo ?? false,
     })),
   );
 
@@ -64,7 +88,18 @@ export function EditorNotaVenta({
   const agregar = () =>
     setFilas((prev) => [
       ...prev,
-      { key: Math.max(-1, ...prev.map((f) => f.key)) + 1, incluir: true, presupuestoItemId: null, codigo: "", descripcion: "", cantidad: "", unidad: "Unid", precio: "" },
+      {
+        key: Math.max(-1, ...prev.map((f) => f.key)) + 1,
+        incluir: true,
+        presupuestoItemId: null,
+        codigo: "",
+        descripcion: "",
+        cantidad: "",
+        unidad: "Unid",
+        precio: "",
+        codigoOriginal: "",
+        articuloNuevo: false,
+      },
     ]);
   const quitar = (key: number) => setFilas((prev) => prev.filter((f) => f.key !== key));
 
@@ -90,6 +125,7 @@ export function EditorNotaVenta({
       unidad: f.unidad,
       precio: f.precio,
     })),
+    cliente,
   });
 
   return (
@@ -125,6 +161,61 @@ export function EditorNotaVenta({
         </label>
       </div>
 
+      <section className="flex flex-col gap-3 rounded-btn border border-line p-4">
+        <div>
+          <h3 className="text-lg">Datos del cliente</h3>
+          <p className="text-sm text-foreground/70">
+            Obligatorios para emitir. Se guardan en la ficha del cliente.
+            {conFactura ? " Se factura: hacen falta CUIT y condición frente al IVA." : " Sin factura: hace falta el documento."}
+            {numeroClienteNuevo && ` El cliente no tiene número: al emitir se le asigna el ${numeroClienteNuevo}.`}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <CampoCliente etiqueta="Dirección *" valor={cliente.direccion} onChange={(v) => campo("direccion", v)} error={errorDe("direccion")} requerido />
+          <CampoCliente etiqueta="Localidad *" valor={cliente.localidad} onChange={(v) => campo("localidad", v)} error={errorDe("localidad")} requerido />
+          <CampoCliente etiqueta="Código postal *" valor={cliente.codigoPostal} onChange={(v) => campo("codigoPostal", v)} error={errorDe("codigoPostal")} requerido />
+          <CampoCliente etiqueta="Provincia" valor={cliente.provincia} onChange={(v) => campo("provincia", v)} error={errorDe("provincia")} />
+          <CampoCliente etiqueta="Teléfono *" valor={cliente.telefono} onChange={(v) => campo("telefono", v)} error={errorDe("telefono")} requerido tipo="tel" />
+          {conFactura ? (
+            <>
+              <CampoCliente etiqueta="CUIT *" valor={cliente.cuit} onChange={(v) => campo("cuit", v)} error={errorDe("cuit")} requerido />
+              <label className="etiqueta">
+                Condición frente al IVA *
+                <select value={cliente.condicionIva} onChange={(e) => campo("condicionIva", e.target.value)} required className="input">
+                  <option value="">Elegí…</option>
+                  {CONDICIONES_IVA.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="etiqueta">
+                Tipo de documento *
+                <select value={cliente.tipoDocumento} onChange={(e) => campo("tipoDocumento", e.target.value)} required className="input">
+                  <option value="">Elegí…</option>
+                  {TIPOS_DOCUMENTO.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <CampoCliente
+                etiqueta="Número de documento *"
+                valor={cliente.numeroDocumento}
+                onChange={(v) => campo("numeroDocumento", v)}
+                error={errorDe("numeroDocumento")}
+                requerido
+              />
+            </>
+          )}
+        </div>
+      </section>
+
       <div className="overflow-x-auto rounded-btn border border-line">
         <table className="w-full text-left text-sm">
           <thead className="bg-tint text-xs uppercase tracking-wide">
@@ -153,7 +244,16 @@ export function EditorNotaVenta({
                     />
                   </td>
                   <td className="px-3 py-2">
-                    <input value={f.codigo} onChange={(e) => cambiar(f.key, { codigo: e.target.value })} aria-label="Código" className="input w-36" />
+                    <input value={f.codigo} onChange={(e) => cambiar(f.key, { codigo: e.target.value })} aria-label="Código" className="input w-48" />
+                    {f.presupuestoItemId !== null && (
+                      <p className="mt-1 text-xs text-foreground/70">
+                        {f.codigo.trim() !== f.codigoOriginal
+                          ? "Se revisa al emitir"
+                          : f.articuloNuevo
+                            ? "Artículo nuevo: se crea al emitir"
+                            : "Artículo existente"}
+                      </p>
+                    )}
                   </td>
                   <td className="px-3 py-2">
                     <textarea
@@ -222,5 +322,29 @@ export function EditorNotaVenta({
         )}
       </div>
     </form>
+  );
+}
+
+function CampoCliente({
+  etiqueta,
+  valor,
+  onChange,
+  error,
+  requerido = false,
+  tipo = "text",
+}: {
+  etiqueta: string;
+  valor: string;
+  onChange: (v: string) => void;
+  error: string | null;
+  requerido?: boolean;
+  tipo?: "text" | "tel";
+}) {
+  return (
+    <label className="etiqueta">
+      {etiqueta}
+      <input type={tipo} value={valor} onChange={(e) => onChange(e.target.value)} required={requerido} aria-invalid={error ? true : undefined} className="input" />
+      {error && <span className="error-campo">{error}</span>}
+    </label>
   );
 }

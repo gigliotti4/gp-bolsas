@@ -1,16 +1,19 @@
 "use server";
 
-import { and, eq, max } from "drizzle-orm";
+import { and, eq, max, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { clientes, notasVenta, notasVentaItems, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { articulos, clientes, notasVenta, notasVentaItems, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { codigosParaRenglones, numeroClienteTexto } from "@/lib/articulos-ipn";
+import { contextoCodigos } from "@/lib/articulos";
 import { registrarHistorial } from "@/lib/historial-datos";
 import { requerirPermiso } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import {
   ESTADOS_PRESUPUESTO_CON_NV,
   PUNTO_VENTA_NOTA_VENTA,
+  datosClienteNvSchema,
   formatearNumeroNotaVenta,
   notaVentaSchema,
   siguienteNumeroNotaVenta,
@@ -45,7 +48,16 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
   const d = r.data;
 
   const [p] = await db
-    .select({ estado: presupuestos.estado, vendedorId: presupuestos.vendedorId, clienteId: presupuestos.clienteId, clienteVendedor: clientes.vendedorId })
+    .select({
+      estado: presupuestos.estado,
+      vendedorId: presupuestos.vendedorId,
+      clienteId: presupuestos.clienteId,
+      conFactura: presupuestos.conFactura,
+      clienteVendedor: clientes.vendedorId,
+      clienteCodigo: clientes.codigo,
+      razonSocial: clientes.razonSocial,
+      nombreFantasia: clientes.nombreFantasia,
+    })
     .from(presupuestos)
     .innerJoin(clientes, eq(presupuestos.clienteId, clientes.id))
     .where(eq(presupuestos.id, d.presupuestoId))
@@ -64,6 +76,22 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
     return { error: "Un renglón no corresponde a este presupuesto. Recargá la página." };
   }
 
+  // Datos del cliente obligatorios: con factura CUIT y condicion de IVA, sin factura el documento.
+  const dc = datosClienteNvSchema(p.conFactura).safeParse(d.cliente);
+  if (!dc.success) return { error: `Datos del cliente: ${dc.error.issues[0]?.message ?? "revisalos."}` };
+  const datosCliente = dc.data;
+  const fichaCliente = {
+    direccion: datosCliente.direccion,
+    localidad: datosCliente.localidad,
+    codigoPostal: datosCliente.codigoPostal,
+    provincia: datosCliente.provincia === "" ? undefined : datosCliente.provincia,
+    telefono: datosCliente.telefono,
+    ...("cuit" in datosCliente
+      ? { cuit: datosCliente.cuit, condicionIva: datosCliente.condicionIva }
+      : { tipoDocumento: datosCliente.tipoDocumento, numeroDocumento: datosCliente.numeroDocumento }),
+    actualizadoEn: new Date(),
+  };
+
   const vendedor = await vendedorParaNota(p.vendedorId, p.clienteVendedor);
   const total = totalNotaVenta(d.renglones);
   let notaId = 0;
@@ -76,6 +104,33 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
         .where(eq(notasVenta.puntoVenta, PUNTO_VENTA_NOTA_VENTA));
       numero = siguienteNumeroNotaVenta(u?.ultimo ?? null);
       notaId = await db.transaction(async (tx) => {
+        // 1. Ficha del cliente con los datos que se completaron.
+        await tx.update(clientes).set(fichaCliente).where(eq(clientes.id, p.clienteId));
+
+        // 2. Numero de cliente (si no tenia) y codigo de articulo de cada renglon que sale de un item.
+        // El lock serializa la asignacion del numero entre dos emisiones simultaneas.
+        if (p.clienteCodigo === null || !/^\d+$/.test(p.clienteCodigo.trim())) await tx.execute(sql`select pg_advisory_xact_lock(7301)`);
+        const ctx = await contextoCodigos(tx, { codigo: p.clienteCodigo, razonSocial: p.razonSocial, nombreFantasia: p.nombreFantasia });
+        if (ctx.numeroNuevo) {
+          await tx.update(clientes).set({ codigo: numeroClienteTexto(ctx.numeroCliente) }).where(eq(clientes.id, p.clienteId));
+        }
+        const codigos = codigosParaRenglones(
+          ctx,
+          d.renglones.map((x) => ({ codigo: x.codigo, conArticulo: x.presupuestoItemId !== null })),
+        );
+        const nuevos = d.renglones.flatMap((x, i) => {
+          const c = codigos[i];
+          return c.nuevo && c.codigo !== null ? [{ codigo: c.codigo, descripcion: x.descripcion, clienteId: p.clienteId }] : [];
+        });
+        if (nuevos.length > 0) await tx.insert(articulos).values(nuevos).onConflictDoNothing({ target: articulos.codigo });
+        // El item del presupuesto queda con su codigo: la OT lo precarga.
+        for (const [i, x] of d.renglones.entries()) {
+          const codigo = codigos[i].codigo;
+          if (x.presupuestoItemId !== null && codigo !== null) {
+            await tx.update(presupuestoItems).set({ codigoInterno: codigo }).where(eq(presupuestoItems.id, x.presupuestoItemId));
+          }
+        }
+
         const [nota] = await tx
           .insert(notasVenta)
           .values({
@@ -97,7 +152,7 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
             notaId: nota.id,
             orden: i + 1,
             presupuestoItemId: x.presupuestoItemId,
-            codigo: x.codigo === "" ? null : x.codigo,
+            codigo: codigos[i].codigo,
             descripcion: x.descripcion,
             cantidad: x.cantidad,
             unidad: x.unidad,
@@ -110,7 +165,11 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
           entidadId: d.presupuestoId,
           accion: "nota_venta",
           usuarioId: usuario.id,
-          resumen: `Emitió la nota de venta ${formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero)} por $ ${total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+          resumen:
+            `Emitió la nota de venta ${formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero)} por $ ${total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` +
+            "; completó los datos del cliente" +
+            (ctx.numeroNuevo ? `; le asignó el número de cliente ${numeroClienteTexto(ctx.numeroCliente)}` : "") +
+            (nuevos.length > 0 ? `; creó ${nuevos.length === 1 ? "el artículo" : "los artículos"} ${nuevos.map((a) => a.codigo).join(", ")}` : ""),
         });
         // Emitir la nota de venta es la aceptacion del cliente.
         if (p.estado !== "aceptado") {
@@ -145,6 +204,9 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
   revalidatePath("/presupuestos");
   revalidatePath(`/presupuestos/${d.presupuestoId}`);
   revalidatePath("/");
+  revalidatePath("/clientes");
+  revalidatePath(`/clientes/${p.clienteId}`);
+  revalidatePath("/articulos");
   redirect(`/notas-venta/${notaId}`);
 }
 

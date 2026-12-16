@@ -7,6 +7,7 @@ import {
   enteroEnLetras,
   formatearNumeroNotaVenta,
   importeEnLetras,
+  datosClienteNvSchema,
   notaVentaSchema,
   numeroDeTextoNv,
   renglonDesdeItem,
@@ -118,6 +119,7 @@ describe("validacion", () => {
     condicionEntrega: "Retira el cliente",
     observaciones: "Cantidades mas/menos",
     renglones: [{ presupuestoItemId: 1, codigo: "634-Javier-01", descripcion: "Bobina", cantidad: "20.000", unidad: "Unid", precio: "8" }],
+    cliente: { direccion: "Lavalle 550" },
   };
   it("entiende numeros con punto de miles y coma decimal", () => {
     expect(numeroDeTextoNv("18.333")).toBe(18333);
@@ -131,5 +133,34 @@ describe("validacion", () => {
     expect(notaVentaSchema.safeParse({ ...base, renglones: [{ ...base.renglones[0], cantidad: "" }] }).success).toBe(false);
     expect(notaVentaSchema.safeParse({ ...base, renglones: [{ ...base.renglones[0], cantidad: "0" }] }).success).toBe(false);
     expect(notaVentaSchema.safeParse({ ...base, renglones: [] }).success).toBe(false);
+  });
+});
+
+describe("datos del cliente para la nota de venta", () => {
+  const base = { direccion: " Lavalle 550 ", localidad: "Quilmes", codigoPostal: "1876", provincia: "", telefono: "11 5555-1234" };
+  it("con factura pide CUIT valido y condicion frente al IVA", () => {
+    const s = datosClienteNvSchema(true);
+    const ok = s.safeParse({ ...base, cuit: "27-27769105-7", condicionIva: "Monotributo" });
+    expect(ok.success).toBe(true);
+    if (ok.success) {
+      expect(ok.data).toMatchObject({ direccion: "Lavalle 550", cuit: "27277691057" });
+    }
+    expect(s.safeParse({ ...base, cuit: "27-27769105-8", condicionIva: "Monotributo" }).error?.issues[0].message).toContain("CUIT");
+    expect(s.safeParse({ ...base, cuit: "27277691057", condicionIva: "" }).error?.issues[0].message).toContain("IVA");
+  });
+  it("sin factura pide tipo y numero de documento", () => {
+    const s = datosClienteNvSchema(false);
+    const ok = s.safeParse({ ...base, tipoDocumento: "DNI", numeroDocumento: "30.123.456" });
+    expect(ok.success && ok.data).toMatchObject({ numeroDocumento: "30123456" });
+    expect(s.safeParse({ ...base, tipoDocumento: "DNI", numeroDocumento: "123" }).success).toBe(false);
+    expect(s.safeParse({ ...base, tipoDocumento: "", numeroDocumento: "30123456" }).success).toBe(false);
+  });
+  it("direccion, localidad, codigo postal y telefono son obligatorios", () => {
+    const s = datosClienteNvSchema(false);
+    const doc = { tipoDocumento: "DNI", numeroDocumento: "30123456" };
+    for (const campo of ["direccion", "localidad", "codigoPostal", "telefono"] as const) {
+      expect(s.safeParse({ ...base, ...doc, [campo]: "  " }).success, campo).toBe(false);
+    }
+    expect(s.safeParse({ ...base, ...doc }).success).toBe(true);
   });
 });

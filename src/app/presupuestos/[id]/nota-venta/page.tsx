@@ -17,6 +17,9 @@ import {
 import { notasDePresupuesto, proximoNumeroNotaVenta, vendedorParaNota } from "@/lib/notas-venta";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { cargarPresupuesto } from "@/lib/presupuestos";
+import { codigosParaRenglones, numeroClienteTexto } from "@/lib/articulos-ipn";
+import { contextoCodigos } from "@/lib/articulos";
+import { db } from "@/db";
 import { EditorNotaVenta } from "./EditorNotaVenta";
 
 export default function NuevaNotaVentaPage({ params }: PageProps<"/presupuestos/[id]/nota-venta">) {
@@ -51,11 +54,22 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/not
     );
   }
 
-  const [proximo, previas, vendedor] = await Promise.all([
+  const [proximo, previas, vendedor, codigos] = await Promise.all([
     proximoNumeroNotaVenta(),
     notasDePresupuesto(p.id),
     vendedorParaNota(p.vendedorId, cliente.vendedorId),
+    contextoCodigos(db, cliente),
   ]);
+  // Codigo de articulo de cada item: el del presupuesto o el siguiente diseño del cliente.
+  const deItems = items.map(renglonDesdeItem);
+  const asignados = codigosParaRenglones(
+    codigos,
+    deItems.map((r) => ({ codigo: r.codigo, conArticulo: true })),
+  );
+  const renglones = [
+    ...deItems.map((r, i) => ({ ...r, codigo: asignados[i].codigo ?? "", articuloNuevo: asignados[i].nuevo })),
+    ...(pres.polimero > 0 ? [renglonPolimero(pres.polimero)] : []),
+  ];
   const emitidas = previas.filter((x) => x.estado === "emitida");
 
   return (
@@ -115,7 +129,20 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]/not
 
       <EditorNotaVenta
         presupuestoId={p.id}
-        renglones={[...items.map(renglonDesdeItem), ...(pres.polimero > 0 ? [renglonPolimero(pres.polimero)] : [])]}
+        renglones={renglones}
+        conFactura={p.conFactura}
+        cliente={{
+          direccion: cliente.direccion ?? "",
+          localidad: cliente.localidad ?? "",
+          codigoPostal: cliente.codigoPostal ?? "",
+          provincia: cliente.provincia ?? "",
+          telefono: cliente.telefono ?? "",
+          cuit: cliente.cuit ? formatearCuit(cliente.cuit) : "",
+          condicionIva: cliente.condicionIva ?? "",
+          tipoDocumento: cliente.tipoDocumento ?? "DNI",
+          numeroDocumento: cliente.numeroDocumento ?? "",
+        }}
+        numeroClienteNuevo={codigos.numeroNuevo ? numeroClienteTexto(codigos.numeroCliente) : null}
         condicionVenta={condicionVentaSugerida(p.condicion, cliente.condicionVenta)}
         hoy={hoyIso()}
       />
