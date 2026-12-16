@@ -22,7 +22,7 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 const POR_PAGINA = 100;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/ventas">["searchParams"] }) {
-  await requerirPermiso("facturacion");
+  await requerirPermiso("ventas");
   const sp = await searchParams;
   const texto = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   const filtros: FiltrosVentas = {

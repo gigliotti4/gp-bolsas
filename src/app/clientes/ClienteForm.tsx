@@ -12,9 +12,13 @@ type Props = {
   vendedores: { id: number; nombre: string; activo: boolean }[];
   /** Sin permiso de edicion: se ve la ficha, sin guardar. */
   soloLectura?: boolean;
+  /** Sin "clientes.vendedor": el vendedor asignado se ve pero no se cambia (el servidor lo ignora igual). */
+  vendedorFijo?: boolean;
+  /** Vendedor que se muestra en un cliente nuevo cuando no se puede elegir: el del usuario. */
+  vendedorInicial?: number | null;
 };
 
-export function ClienteForm({ cliente, vendedores, soloLectura = false }: Props) {
+export function ClienteForm({ cliente, vendedores, soloLectura = false, vendedorFijo = false, vendedorInicial = null }: Props) {
   const [state, action, pending] = useActionState<ClienteState, FormData>(guardarCliente, undefined);
   const err = state?.errores ?? {};
   // Tras un error se conservan los valores tipeados; si no, los del cliente.
@@ -65,7 +69,12 @@ export function ClienteForm({ cliente, vendedores, soloLectura = false }: Props)
         );
       case "vendedor":
         return (
-          <select {...comun}>
+          <select
+            {...comun}
+            defaultValue={!cliente && vendedorFijo ? String(vendedorInicial ?? "") : comun.defaultValue}
+            disabled={vendedorFijo}
+            title={vendedorFijo ? "Solo el administrador cambia el vendedor asignado" : undefined}
+          >
             <option value="">Sin asignar</option>
             {vendedores
               .filter((o) => o.activo || String(o.id) === v(c))

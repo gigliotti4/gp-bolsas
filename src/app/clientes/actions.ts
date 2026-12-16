@@ -32,11 +32,21 @@ export async function guardarCliente(
   const r = parsearCliente(crudo, new Set(ids.map((v) => v.id)));
   if (!r.ok) return { errores: r.errores, valores: crudo };
 
+  // Sin "clientes.vendedor" no se toca el vendedor asignado: al editar queda el que
+  // estaba (undefined = Drizzle no lo actualiza) y el cliente nuevo va al vendedor del usuario.
+  const cambiaVendedor = tienePermiso(usuario, "clientes.vendedor");
   if (id !== null && Number.isInteger(id)) {
     if (!(await puedeTocar(usuario, id))) return { errores: {}, valores: crudo, mensaje: "Ese cliente no es tuyo." };
-    await db.update(clientes).set(r.fila).where(eq(clientes.id, id));
+    await db
+      .update(clientes)
+      .set(cambiaVendedor ? r.fila : { ...r.fila, vendedorId: undefined })
+      .where(eq(clientes.id, id));
   } else {
-    await db.insert(clientes).values({ ...r.fila, razonSocial: r.fila.razonSocial! });
+    await db.insert(clientes).values({
+      ...r.fila,
+      razonSocial: r.fila.razonSocial!,
+      ...(cambiaVendedor ? {} : { vendedorId: usuario.vendedorId }),
+    });
   }
   revalidatePath("/clientes");
   redirect("/clientes");

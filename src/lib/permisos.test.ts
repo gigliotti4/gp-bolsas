@@ -76,3 +76,12 @@ describe("alcance sobre presupuestos", () => {
     expect(presupuestoAlAlcance({ id: 5, permisos: ["presupuestos.todos"] }, 6)).toBe(true);
   });
 });
+
+describe("permisos de administracion", () => {
+  it("el vendedor no ve las ventas de iPN ni cambia el vendedor del cliente", () => {
+    const vendedor = permisosEfectivos("vendedor", null);
+    expect(vendedor).not.toContain("ventas");
+    expect(vendedor).not.toContain("clientes.vendedor");
+    expect(permisosEfectivos("admin", null)).toEqual(expect.arrayContaining(["ventas", "clientes.vendedor"]));
+  });
+});

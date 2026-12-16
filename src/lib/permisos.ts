@@ -13,10 +13,12 @@ export const PERMISOS = [
   "clientes.ver",
   "clientes.todos",
   "clientes.editar",
+  "clientes.vendedor",
   "articulos.ver",
   "ordenes.ver",
   "ordenes.editar",
   "facturacion",
+  "ventas",
   "produccion.tablet",
   "vendedores",
   "parametros",
@@ -34,10 +36,12 @@ export const DETALLE_PERMISO: Record<Permiso, { etiqueta: string; grupo: GrupoPe
   "clientes.ver": { etiqueta: "Ver clientes", grupo: "Clientes" },
   "clientes.todos": { etiqueta: "Ver los de todos los vendedores (sin esto, solo los asignados)", grupo: "Clientes" },
   "clientes.editar": { etiqueta: "Crear y editar clientes", grupo: "Clientes" },
+  "clientes.vendedor": { etiqueta: "Cambiar el vendedor asignado (sin esto, el cliente nuevo queda con el vendedor del usuario)", grupo: "Clientes" },
   "articulos.ver": { etiqueta: "Ver el catálogo de iPN", grupo: "Artículos" },
   "ordenes.ver": { etiqueta: "Ver órdenes de trabajo y sus PDF", grupo: "Órdenes de trabajo" },
   "ordenes.editar": { etiqueta: "Crear y editar OT, pasar a producción, supervisar las etapas", grupo: "Órdenes de trabajo" },
   facturacion: { etiqueta: "Registrar facturas y remitos", grupo: "Órdenes de trabajo" },
+  ventas: { etiqueta: "Ver el historial de ventas de iPN", grupo: "Administración" },
   "produccion.tablet": { etiqueta: "Usar la tablet de producción", grupo: "Producción" },
   vendedores: { etiqueta: "Vendedores, comisiones y ver la comisión de cada presupuesto", grupo: "Administración" },
   parametros: { etiqueta: "Parámetros y costos", grupo: "Administración" },
@@ -78,7 +82,7 @@ export function permisosAGuardar(rol: RolPermisos, elegidos: readonly Permiso[])
 }
 
 /** Permisos que dan acceso a la oficina (menu lateral). Sin ninguno, el usuario va a la tablet o a "sin acceso". */
-const DE_OFICINA: readonly Permiso[] = ["presupuestos.ver", "clientes.ver", "articulos.ver", "ordenes.ver", "vendedores", "parametros"];
+const DE_OFICINA: readonly Permiso[] = ["presupuestos.ver", "clientes.ver", "articulos.ver", "ordenes.ver", "ventas", "vendedores", "parametros"];
 
 export function tieneOficina(permisos: readonly Permiso[]): boolean {
   return DE_OFICINA.some((p) => permisos.includes(p));

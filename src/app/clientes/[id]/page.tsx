@@ -38,11 +38,11 @@ async function Contenido({ params }: { params: PageProps<"/clientes/[id]">["para
       .from(vendedores)
       .orderBy(asc(vendedores.nombre)),
     articulosDeCliente(n),
-    tienePermiso(usuario, "facturacion") ? ventasDeCliente(n) : null,
+    tienePermiso(usuario, "ventas") ? ventasDeCliente(n) : null,
   ]);
   return (
     <>
-      <ClienteForm cliente={cliente} vendedores={vs} soloLectura={soloLectura} />
+      <ClienteForm cliente={cliente} vendedores={vs} soloLectura={soloLectura} vendedorFijo={!tienePermiso(usuario, "clientes.vendedor")} />
       {ventas && ventas.resumen.cantidad > 0 && (
         <section className="mt-6 max-w-5xl rounded-btn border border-line p-4">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">

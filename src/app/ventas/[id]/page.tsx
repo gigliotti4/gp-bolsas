@@ -21,7 +21,7 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 const cantidad = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 async function Detalle({ params }: { params: PageProps<"/ventas/[id]">["params"] }) {
-  await requerirPermiso("facturacion");
+  await requerirPermiso("ventas");
   const { id } = await params;
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
