@@ -1,7 +1,7 @@
 import { perforacionDe, tipoDe } from "@/lib/descripcion-item";
 import { categoriaDe, type ItemEntrada, type ResultadoItem } from "@/lib/pricing/types";
 import { fechaEntregaDefecto } from "./formato";
-import { datosVacios, type OrdenPayload } from "./input";
+import { datosVacios, ordenSchema, type OrdenPayload } from "./input";
 import { BOBINA_TIPOS, type BobinaTipo, type ColorFilm, type MaterialOt } from "./opciones";
 
 /** Lo que hace falta de un item de presupuesto para precargar una OT. */
@@ -139,4 +139,22 @@ export function otDesdePresupuesto(o: OrigenPresupuesto, hoy: Date): OrdenPayloa
   d.embalaje.tipo = bobina ? "Bob" : "Bolsa";
 
   return ot;
+}
+
+/**
+ * OT que se crea sola al emitir la nota de venta, para un renglon que sale de
+ * un item: precargada del presupuesto y con la cantidad de la nota (si esta en
+ * la misma unidad en que se cotizo). Si la precarga no alcanza para una OT
+ * valida, devuelve el motivo y la OT se carga a mano desde el presupuesto.
+ */
+export function otDesdeNotaVenta(
+  o: OrigenPresupuesto,
+  renglon: { cantidad: number; unidad: "Unid" | "Kg"; codigo: string | null; descripcion: string },
+  hoy: Date,
+): { ok: true; orden: OrdenPayload } | { ok: false; motivo: string } {
+  const cantidad = renglon.unidad === o.entrada.unidadVenta ? renglon.cantidad : o.cantidad;
+  const orden = otDesdePresupuesto({ ...o, cantidad, codigoInterno: renglon.codigo ?? o.codigoInterno }, hoy);
+  if (!o.descripcion?.trim()) orden.trabajo = renglon.descripcion.slice(0, 200);
+  const r = ordenSchema.safeParse(orden);
+  return r.success ? { ok: true, orden: r.data } : { ok: false, motivo: r.error.issues[0]?.message ?? "faltan datos" };
 }

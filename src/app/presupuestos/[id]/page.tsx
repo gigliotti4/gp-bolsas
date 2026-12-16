@@ -12,7 +12,7 @@ import { cargarPresupuesto, eventosDePresupuesto, vinculosDePresupuesto } from "
 import { historialDe } from "@/lib/historial-datos";
 import { Historial } from "@/components/Historial";
 import { comprobantesDePresupuesto, ultimoPuntoVenta } from "@/lib/comprobantes";
-import { borradorFactura, hoyIso, resumenFacturacion } from "@/lib/facturacion";
+import { borradorFactura, hoyIso, produccionTerminada, resumenFacturacion } from "@/lib/facturacion";
 import { comisionDelPresupuesto } from "@/lib/comisiones-datos";
 import { ESTADOS_PRESUPUESTO_CON_NV, formatearNumeroNotaVenta, totalAFacturar } from "@/lib/nota-venta";
 import { notasDePresupuesto } from "@/lib/notas-venta";
@@ -61,7 +61,8 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   // Volver un aceptado a enviado lo hace solo el duenio.
   const esAdmin = usuario.rol === "admin";
   const [ordenes, eventos, comprobantes, puntoVenta, notasVenta, historial, vinculos] = await Promise.all([
-    veOrdenes ? ordenesDePresupuesto(n) : [],
+    // Facturacion las mira para saber si termino la produccion.
+    veOrdenes || factura ? ordenesDePresupuesto(n) : [],
     eventosDePresupuesto(n),
     factura ? comprobantesDePresupuesto(n) : [],
     factura ? ultimoPuntoVenta() : null,
@@ -72,6 +73,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   const { p, cliente, vendedor, items, total, polimero, totalCompleto, vence } = pres;
   const transiciones = puedeEditar ? transicionesPermitidas(p.estado, { esAdmin, ...vinculos }) : [];
   const otDelItem = (itemId: number) => ordenes.find((o) => o.presupuestoItemId === itemId);
+  const produccionLista = produccionTerminada(ordenes.map((o) => o.estado));
   const itemsSinOt = creaOrdenes && p.estado === "aceptado" ? items.filter((it) => !otDelItem(it.id)).length : 0;
   // Facturacion: con permiso, y solo con el presupuesto aceptado.
   // Con nota de venta emitida se factura lo que dice la nota (puede estar ajustada a lo entregado).
@@ -117,6 +119,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
       )}
       {facturacion && (facturacion.estado === "sin_facturar" || facturacion.estado === "parcial") && (
         <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
+          {produccionLista && <strong>Producción terminada: listo para facturar. </strong>}
           Falta facturar <strong>{peso.format(facturacion.saldo)}</strong>
           {facturacion.estado === "parcial"
             ? ` (ya se facturaron ${peso.format(facturacion.facturado)} de ${peso.format(aFacturar)}${segunNv})`
@@ -247,7 +250,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
         </table>
       </div>
 
-      {ordenes.length > 0 && (
+      {veOrdenes && ordenes.length > 0 && (
         <section className="rounded-btn border border-line p-4 text-sm">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground/70">Órdenes de trabajo</p>
           <ul className="flex flex-col gap-1">

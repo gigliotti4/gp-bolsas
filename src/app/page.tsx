@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { clientes, presupuestos } from "@/db/schema";
 import { getUsuarioActual, inicioDe, tienePermiso } from "@/lib/auth";
 import { tieneOficina } from "@/lib/permisos";
-import { aceptadosSinFacturar } from "@/lib/comprobantes";
+import { aceptadosSinFacturar, listosParaFacturar } from "@/lib/comprobantes";
 import { dolarEfectivo } from "@/lib/dolar";
 import { parametrosVigentes } from "@/lib/parametros";
 
@@ -35,7 +35,8 @@ async function Contenido() {
   inicioMes.setHours(0, 0, 0, 0);
 
   const params = await parametrosVigentes();
-  const [dolar, conteo, ultimos, sinFacturar] = await Promise.all([
+  const factura = tienePermiso(usuario, "facturacion");
+  const [dolar, conteo, ultimos, sinFacturar, listos] = await Promise.all([
     dolarEfectivo(params.dolarModo, params.dolar),
     db
       .select({
@@ -60,7 +61,9 @@ async function Contenido() {
       .orderBy(desc(presupuestos.id))
       .limit(5)
       : Promise.resolve([]),
-    tienePermiso(usuario, "facturacion") ? aceptadosSinFacturar() : Promise.resolve(null),
+    factura ? aceptadosSinFacturar() : Promise.resolve(null),
+    // Al terminar la produccion se factura.
+    factura ? listosParaFacturar() : Promise.resolve([]),
   ]);
   const c = conteo[0];
 
@@ -103,6 +106,27 @@ async function Contenido() {
           );
         })}
       </div>
+
+      {listos.length > 0 && (
+        <section className="mt-8 rounded-btn border border-line p-6">
+          <h2 className="text-lg">Listos para facturar</h2>
+          <p className="mt-1 text-sm text-foreground/70">Terminó la producción de todas sus OT y falta registrar la factura.</p>
+          <ul className="mt-3 divide-y divide-line text-sm">
+            {listos.map((l) => (
+              <li key={l.id} className="flex items-center justify-between py-2">
+                <Link href={`/presupuestos/${l.id}`} className="font-semibold text-brand hover:underline">
+                  {l.numero}
+                </Link>
+                <span className="mx-4 flex-1 truncate">{l.cliente}</span>
+                <span className="text-xs">
+                  Falta facturar <span className="font-semibold text-strong">{peso.format(l.saldo)}</span>
+                  {l.segunNv ? " (según la nota de venta)" : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="mt-8 rounded-btn border border-line p-6">
         <h2 className="text-lg">Últimos presupuestos</h2>

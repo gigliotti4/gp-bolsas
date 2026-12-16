@@ -11,8 +11,7 @@ import {
   resumenFacturacion,
   resumenRemitos,
   saldoAFacturar,
-  tipoFacturaPara,
-} from "./facturacion";
+  tipoFacturaPara, produccionTerminada } from "./facturacion";
 
 describe("tipo de factura segun el cliente", () => {
   it("responsable inscripto recibe A, el resto B", () => {
@@ -154,5 +153,19 @@ describe("numeroDeTexto (numeros a la argentina, tambien en el cotizador)", () =
     expect(numeroDeTexto("")).toBeNull();
     expect(numeroDeTexto("  ")).toBeNull();
     expect(numeroDeTexto("tres")).toBeNaN();
+  });
+});
+
+describe("produccionTerminada", () => {
+  it("todas las OT vigentes terminadas, sin contar las canceladas", () => {
+    expect(produccionTerminada(["terminada", "terminada"])).toBe(true);
+    expect(produccionTerminada(["terminada", "cancelada"])).toBe(true);
+    expect(produccionTerminada(["terminada", "en_produccion"])).toBe(false);
+    expect(produccionTerminada(["pendiente"])).toBe(false);
+  });
+
+  it("sin OT (o solo canceladas) no hay produccion terminada", () => {
+    expect(produccionTerminada([])).toBe(false);
+    expect(produccionTerminada(["cancelada"])).toBe(false);
   });
 });

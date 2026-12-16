@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ItemEntrada } from "@/lib/pricing/types";
 import { calcularOt } from "./calculo";
-import { otDesdePresupuesto, otVacia, type OrigenPresupuesto } from "./desde-presupuesto";
+import { otDesdeNotaVenta, otDesdePresupuesto, otVacia, type OrigenPresupuesto } from "./desde-presupuesto";
 import { ordenSchema } from "./input";
 
 const HOY = new Date("2026-12-07T15:00:00Z");
@@ -215,5 +215,35 @@ describe("ordenSchema", () => {
     expect(ot.datos.extrusion.metros).toBe(600); // 10000 bolsas x 12 cm / 2 por ancho
     expect(ordenSchema.safeParse(ot).success).toBe(true);
     expect(calcularOt(ot.datos).bolsasAprox).toBe(10_000);
+  });
+});
+
+describe("otDesdeNotaVenta", () => {
+  const renglon = { cantidad: 12_000, unidad: "Unid" as const, codigo: "205-Farmacia-01", descripcion: "Bolsa farmacia" };
+
+  it("usa la cantidad y el codigo de la nota de venta", () => {
+    const r = otDesdeNotaVenta(origen({}), renglon, HOY);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.orden.codigoInterno).toBe("205-Farmacia-01");
+    expect(r.orden.datos.extrusion.metros).toBe(3000); // 12000 bolsas x 25 cm
+    expect(r.orden.presupuestoItemId).toBe(12);
+  });
+
+  it("si la nota esta en otra unidad, usa la cantidad del presupuesto", () => {
+    const r = otDesdeNotaVenta(origen({}), { ...renglon, unidad: "Kg", cantidad: 50 }, HOY);
+    expect(r.ok && r.orden.datos.extrusion.metros).toBe(2500);
+  });
+
+  it("sin descripcion en el item toma la del renglon", () => {
+    const r = otDesdeNotaVenta(origen({}, { descripcion: null }), renglon, HOY);
+    expect(r.ok && r.orden.trabajo).toBe("Bolsa farmacia");
+  });
+
+  it("si la precarga no alcanza para una OT valida, devuelve el motivo", () => {
+    // Fondo sin imprimir ni largo de confeccion: falta el cilindro o el largo.
+    const r = otDesdeNotaVenta(origen({ largo: 0, colores: 0, adicional: "Fondo", confeccion: "" }), renglon, HOY);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.motivo).toMatch(/cilindro|largo/i);
   });
 });

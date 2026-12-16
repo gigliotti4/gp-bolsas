@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { and, desc, eq, ilike, or, sql } from "drizzle-orm";
+import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
-import { ESTADOS_PRESUPUESTO, clientes, presupuestoItems, presupuestos, usuarios } from "@/db/schema";
+import { ESTADOS_PRESUPUESTO, clientes, ordenesTrabajo, presupuestoItems, presupuestos, usuarios } from "@/db/schema";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { facturadoPorPresupuesto } from "@/lib/comprobantes";
-import { resumenDesdeFacturado } from "@/lib/facturacion";
+import { produccionTerminada, resumenDesdeFacturado } from "@/lib/facturacion";
 import { totalesNvPorPresupuesto } from "@/lib/notas-venta";
 import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
 import { BuscadorPresupuestos } from "./BuscadorPresupuestos";
@@ -65,7 +65,18 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .limit(200);
   const aceptados = veFacturacion ? filas.filter((f) => f.estado === "aceptado").map((f) => f.id) : [];
   // Con nota de venta emitida se factura el total de la nota (puede estar ajustada a lo entregado).
-  const [facturado, totalesNv] = await Promise.all([facturadoPorPresupuesto(aceptados), totalesNvPorPresupuesto(aceptados)]);
+  const [facturado, totalesNv, ots] = await Promise.all([
+    facturadoPorPresupuesto(aceptados),
+    totalesNvPorPresupuesto(aceptados),
+    aceptados.length > 0
+      ? db
+          .select({ presupuestoId: ordenesTrabajo.presupuestoId, estado: ordenesTrabajo.estado })
+          .from(ordenesTrabajo)
+          .where(inArray(ordenesTrabajo.presupuestoId, aceptados))
+      : Promise.resolve([]),
+  ]);
+  // Al terminar la produccion (todas sus OT terminadas) se factura.
+  const listo = (id: number) => produccionTerminada(ots.filter((o) => o.presupuestoId === id).map((o) => o.estado));
 
   return (
     <>
@@ -112,7 +123,17 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
                   <td className="px-4 py-3 text-right">{peso.format(Number(f.total))}</td>
                   {veFacturacion && (
                     <td className="px-4 py-3 text-xs">
-                      {f.estado === "aceptado" ? resumenDesdeFacturado(totalesNv.get(f.id) ?? Number(f.total), facturado.get(f.id) ?? 0).texto : ""}
+                      {f.estado === "aceptado" &&
+                        (() => {
+                          const r = resumenDesdeFacturado(totalesNv.get(f.id) ?? Number(f.total), facturado.get(f.id) ?? 0);
+                          const aviso = listo(f.id) && (r.estado === "sin_facturar" || r.estado === "parcial");
+                          return (
+                            <>
+                              {aviso && <span className="block font-semibold text-brand">Listo para facturar</span>}
+                              {r.texto}
+                            </>
+                          );
+                        })()}
                     </td>
                   )}
                 </tr>

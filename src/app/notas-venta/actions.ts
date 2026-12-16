@@ -23,6 +23,7 @@ import {
   totalNotaVenta,
 } from "@/lib/nota-venta";
 import { vendedorParaNota } from "@/lib/notas-venta";
+import { crearOtsDesdeNota } from "@/lib/ordenes";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 
 export type NotaVentaState = { error?: string } | undefined;
@@ -176,6 +177,14 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
             subtotal: subtotalRenglon(x.cantidad, x.precio),
           })),
         );
+        // 3. Despues de la nota de venta va la OT: una pendiente por cada item que no tenga.
+        const ots = await crearOtsDesdeNota(tx, {
+          numero: formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero),
+          presupuestoId: d.presupuestoId,
+          clienteId: p.clienteId,
+          usuarioId: usuario.id,
+          renglones: d.renglones.map((x, i) => ({ ...x, codigo: codigos[i].codigo })),
+        });
         await registrarHistorial(tx, {
           entidad: "presupuesto",
           entidadId: d.presupuestoId,
@@ -185,7 +194,9 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
             `Emitió la nota de venta ${formatearNumeroNotaVenta(PUNTO_VENTA_NOTA_VENTA, numero)} por $ ${total.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` +
             "; completó los datos del cliente" +
             (ctx.numeroNuevo ? `; le asignó el número de cliente ${numeroClienteTexto(ctx.numeroCliente)}` : "") +
-            (nuevos.length > 0 ? `; creó ${nuevos.length === 1 ? "el artículo" : "los artículos"} ${nuevos.map((a) => a.codigo).join(", ")}` : ""),
+            (nuevos.length > 0 ? `; creó ${nuevos.length === 1 ? "el artículo" : "los artículos"} ${nuevos.map((a) => a.codigo).join(", ")}` : "") +
+            (ots.creadas.length > 0 ? `; creó ${ots.creadas.length === 1 ? "la OT" : "las OT"} ${ots.creadas.join(", ")}` : "") +
+            ots.omitidas.map((x) => `; la OT del ítem ${x.item} no se pudo crear sola (${x.motivo}): cargala desde el presupuesto`).join(""),
         });
         // Emitir la nota de venta es la aceptacion del cliente.
         if (p.estado !== "aceptado") {
@@ -225,6 +236,7 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
   revalidatePath("/clientes");
   revalidatePath(`/clientes/${p.clienteId}`);
   revalidatePath("/articulos");
+  revalidatePath("/ordenes");
   redirect(`/notas-venta/${notaId}`);
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, like, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clientes,
@@ -10,7 +10,10 @@ import {
   type Cliente,
   type OrdenTrabajo,
 } from "@/db/schema";
-import type { OrigenPresupuesto } from "@/lib/ot/desde-presupuesto";
+import { otDesdeNotaVenta, type OrigenPresupuesto } from "@/lib/ot/desde-presupuesto";
+import { calcularOt } from "@/lib/ot/calculo";
+import { prefijoMes, siguienteNumero, ultimoNumero } from "@/lib/ot/numero";
+import { registrarHistorial } from "@/lib/historial-datos";
 import type { EstadoOt } from "@/lib/ot/opciones";
 
 export type OrdenCompleta = {
@@ -114,4 +117,90 @@ export async function ordenesDePresupuesto(presupuestoId: number): Promise<Orden
     .from(ordenesTrabajo)
     .where(eq(ordenesTrabajo.presupuestoId, presupuestoId))
     .orderBy(desc(ordenesTrabajo.id));
+}
+
+export type OtsDeNota = { creadas: string[]; omitidas: { item: number; motivo: string }[] };
+
+/**
+ * Crea las OT de una nota de venta recien emitida, dentro de su transaccion:
+ * una pendiente por cada renglon que sale de un item que todavia no tiene OT
+ * (las canceladas no cuentan). Si choca el numero de OT, la transaccion entera
+ * se reintenta (la nota ya reintenta por indice unico).
+ */
+export async function crearOtsDesdeNota(
+  tx: Pick<typeof db, "select" | "insert">,
+  nota: {
+    numero: string;
+    presupuestoId: number;
+    clienteId: number;
+    usuarioId: number;
+    renglones: readonly { presupuestoItemId: number | null; cantidad: number; unidad: "Unid" | "Kg"; codigo: string | null; descripcion: string }[];
+  },
+  ahora = new Date(),
+): Promise<OtsDeNota> {
+  const salida: OtsDeNota = { creadas: [], omitidas: [] };
+  const ids = [...new Set(nota.renglones.flatMap((r) => (r.presupuestoItemId === null ? [] : [r.presupuestoItemId])))];
+  if (ids.length === 0) return salida;
+  const [items, conOt] = await Promise.all([
+    tx.select().from(presupuestoItems).where(inArray(presupuestoItems.id, ids)),
+    tx
+      .select({ itemId: ordenesTrabajo.presupuestoItemId })
+      .from(ordenesTrabajo)
+      .where(and(inArray(ordenesTrabajo.presupuestoItemId, ids), ne(ordenesTrabajo.estado, "cancelada"))),
+  ]);
+  const yaTienen = new Set(conOt.map((x) => x.itemId));
+  const prefijo = prefijoMes(ahora);
+  let ultimo = ultimoNumero(
+    (await tx.select({ numero: ordenesTrabajo.numero }).from(ordenesTrabajo).where(like(ordenesTrabajo.numero, `${prefijo}-%`))).map((x) => x.numero),
+  );
+  const hechos = new Set<number>();
+  for (const r of nota.renglones) {
+    if (r.presupuestoItemId === null || yaTienen.has(r.presupuestoItemId) || hechos.has(r.presupuestoItemId)) continue;
+    const it = items.find((x) => x.id === r.presupuestoItemId);
+    if (!it) continue;
+    hechos.add(it.id);
+    const origen: OrigenPresupuesto = {
+      presupuestoId: nota.presupuestoId,
+      presupuestoItemId: it.id,
+      clienteId: nota.clienteId,
+      descripcion: it.descripcion,
+      codigoInterno: it.codigoInterno,
+      cantidad: it.cantidad,
+      entrada: it.entrada,
+      resultado: { kgPor1000m: it.resultado.kgPor1000m, unidPor1000m: it.resultado.unidPor1000m },
+    };
+    const ot = otDesdeNotaVenta(origen, r, ahora);
+    if (!ot.ok) {
+      salida.omitidas.push({ item: it.orden, motivo: ot.motivo });
+      continue;
+    }
+    const o = ot.orden;
+    const numero = siguienteNumero(prefijo, ultimo);
+    ultimo = numero;
+    const [fila] = await tx
+      .insert(ordenesTrabajo)
+      .values({
+        numero,
+        clienteId: o.clienteId,
+        presupuestoId: nota.presupuestoId,
+        presupuestoItemId: it.id,
+        oc: o.oc === "" ? null : o.oc,
+        trabajo: o.trabajo,
+        codigoInterno: o.codigoInterno === "" ? null : o.codigoInterno,
+        fechaEntrega: o.fechaEntrega,
+        datos: o.datos,
+        calculo: calcularOt(o.datos),
+        creadoPor: nota.usuarioId,
+      })
+      .returning({ id: ordenesTrabajo.id });
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: fila.id,
+      accion: "crear",
+      usuarioId: nota.usuarioId,
+      resumen: `Creó la OT ${numero}: ${o.trabajo} (al emitir la nota de venta ${nota.numero})`,
+    });
+    salida.creadas.push(numero);
+  }
+  return salida;
 }

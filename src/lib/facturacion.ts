@@ -88,6 +88,15 @@ export function facturadoNeto(comprobantes: ComprobanteMinimo[]): number {
   return redondear2(comprobantes.reduce((acc, c) => acc + (esNotaCredito(c.tipo) ? -c.neto : c.neto), 0));
 }
 
+/**
+ * Produccion terminada: el presupuesto tiene al menos una OT (sin contar las
+ * canceladas) y todas estan terminadas. Es cuando se factura.
+ */
+export function produccionTerminada(estadosOt: readonly string[]): boolean {
+  const vigentes = estadosOt.filter((e) => e !== "cancelada");
+  return vigentes.length > 0 && vigentes.every((e) => e === "terminada");
+}
+
 /** Lo que falta facturar del presupuesto (nunca negativo). */
 export function saldoAFacturar(totalPresupuesto: number, comprobantes: ComprobanteMinimo[]): number {
   return Math.max(redondear2(totalPresupuesto - facturadoNeto(comprobantes)), 0);

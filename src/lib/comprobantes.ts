@@ -1,7 +1,10 @@
 import "server-only";
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { comprobantes, presupuestoItems, presupuestos, remitos, usuarios, type Comprobante, type Remito } from "@/db/schema";
+import { clientes, comprobantes, ordenesTrabajo, presupuestoItems, presupuestos, remitos, usuarios, type Comprobante, type Remito } from "@/db/schema";
+import { redondear2 } from "./facturacion";
+import { totalesNvPorPresupuesto } from "./notas-venta";
+import { polimeroAPagar, totalItems } from "./presupuesto-input";
 
 export type ComprobanteConUsuario = Comprobante & { usuario: string };
 
@@ -44,6 +47,44 @@ export async function aceptadosSinFacturar(): Promise<number> {
     .from(presupuestos)
     .where(sql`${presupuestos.estado} = 'aceptado' and ${total} > 0 and ${total} - ${facturado} >= 1`);
   return Number(f?.n ?? 0);
+}
+
+export type ListoParaFacturar = { id: number; numero: string; cliente: string; aFacturar: number; saldo: number; segunNv: boolean };
+
+/**
+ * Presupuestos aceptados con la produccion terminada (todas sus OT vigentes
+ * terminadas) y saldo por facturar. El total es el de la nota de venta si hay
+ * alguna emitida; si no, el del presupuesto con el polimero.
+ */
+export async function listosParaFacturar(): Promise<ListoParaFacturar[]> {
+  const vigente = sql`${ordenesTrabajo.presupuestoId} = ${presupuestos.id} and ${ordenesTrabajo.estado} <> 'cancelada'`;
+  const candidatos = await db
+    .select({ id: presupuestos.id, numero: presupuestos.numero, cliente: clientes.razonSocial, cobraPolimero: presupuestos.cobraPolimero })
+    .from(presupuestos)
+    .innerJoin(clientes, eq(presupuestos.clienteId, clientes.id))
+    .where(
+      sql`${presupuestos.estado} = 'aceptado'
+        and exists (select 1 from ${ordenesTrabajo} where ${vigente})
+        and not exists (select 1 from ${ordenesTrabajo} where ${vigente} and ${ordenesTrabajo.estado} <> 'terminada')`,
+    )
+    .orderBy(asc(presupuestos.id));
+  if (candidatos.length === 0) return [];
+  const ids = candidatos.map((c) => c.id);
+  const [items, nv, facturado] = await Promise.all([
+    db
+      .select({ presupuestoId: presupuestoItems.presupuestoId, cantidad: presupuestoItems.cantidad, precio: presupuestoItems.precio, resultado: presupuestoItems.resultado })
+      .from(presupuestoItems)
+      .where(inArray(presupuestoItems.presupuestoId, ids)),
+    totalesNvPorPresupuesto(ids),
+    facturadoPorPresupuesto(ids),
+  ]);
+  return candidatos.flatMap((c) => {
+    const delPres = items.filter((it) => it.presupuestoId === c.id);
+    const totalCompleto = redondear2(totalItems(delPres) + polimeroAPagar(delPres, c.cobraPolimero));
+    const aFacturar = nv.get(c.id) ?? totalCompleto;
+    const saldo = Math.max(redondear2(aFacturar - (facturado.get(c.id) ?? 0)), 0);
+    return saldo >= 1 ? [{ id: c.id, numero: c.numero, cliente: c.cliente, aFacturar, saldo, segunNv: nv.has(c.id) }] : [];
+  });
 }
 
 export type RemitoConUsuario = Remito & { usuario: string };
