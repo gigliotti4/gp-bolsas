@@ -38,6 +38,12 @@ describe("calcularComision", () => {
     expect(siguiente?.monto).toBe(1000);
     expect(siguiente?.detalle).toBe("Instagram, compra siguiente");
   });
+  it("la base es lo facturado: sin facturas es 0 y un saldo negativo (mas notas de credito) no resta", () => {
+    expect(calcularComision({ canal: "instagram", primeraCompra: false, reglas, base: 0 })?.monto).toBe(0);
+    const nc = calcularComision({ canal: "instagram", primeraCompra: false, reglas, base: -5000 });
+    expect(nc?.monto).toBe(0);
+    expect(nc?.base).toBe(-5000);
+  });
   it("sin canal o canal desconocido no hay comision", () => {
     expect(calcularComision({ canal: null, primeraCompra: true, reglas, base: 100 })).toBeNull();
     expect(calcularComision({ canal: "tiktok", primeraCompra: true, reglas, base: 100 })).toBeNull();

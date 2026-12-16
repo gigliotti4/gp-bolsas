@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { comisionesCanal, presupuestos } from "@/db/schema";
 import { calcularComision, completarReglas, esPrimeraCompra, type ComisionCalculada, type ReglasComision } from "./comisiones";
 import type { PresupuestoCompleto } from "./presupuestos";
+import { facturadoPorPresupuesto } from "./comprobantes";
 
 /** Reglas de comision por canal; los canales sin fila guardada valen 0. */
 export async function reglasComisionVigentes(): Promise<ReglasComision> {
@@ -13,12 +14,15 @@ export async function reglasComisionVigentes(): Promise<ReglasComision> {
 /**
  * Comision que corresponde a un presupuesto aceptado: regla del canal del cliente,
  * "primera compra" si el cliente no tenia otro aceptado antes ni ventas en el sistema
- * anterior. Null si no esta aceptado o el cliente no tiene canal.
+ * anterior. Se calcula sobre lo facturado (neto sin IVA, las notas de credito
+ * restan): sin facturas, la comision es 0. Null si no esta aceptado o el cliente
+ * no tiene canal.
  */
 export async function comisionDelPresupuesto(pres: PresupuestoCompleto): Promise<ComisionCalculada | null> {
   if (pres.p.estado !== "aceptado" || !pres.cliente.canal) return null;
-  const [reglas, anteriores] = await Promise.all([
+  const [reglas, facturado, anteriores] = await Promise.all([
     reglasComisionVigentes(),
+    facturadoPorPresupuesto([pres.p.id]),
     db
       .select({ id: presupuestos.id })
       .from(presupuestos)
@@ -35,6 +39,6 @@ export async function comisionDelPresupuesto(pres: PresupuestoCompleto): Promise
     canal: pres.cliente.canal,
     primeraCompra: esPrimeraCompra({ aceptadosAnteriores: anteriores.length, fechaUltimaVenta: pres.cliente.fechaUltimaVenta }),
     reglas,
-    base: pres.total,
+    base: facturado.get(pres.p.id) ?? 0,
   });
 }

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
-import { clientes } from "@/db/schema";
+import { clientes, notasVenta, notasVentaItems } from "@/db/schema";
 import { requerirPermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { otDesdePresupuesto, otVacia } from "@/lib/ot/desde-presupuesto";
@@ -25,6 +25,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
   const usuario = await requerirPermiso("ordenes.editar");
   const sp = await searchParams;
   const itemId = typeof sp.presupuestoItem === "string" ? Number(sp.presupuestoItem) : NaN;
+  const notaId = typeof sp.nota === "string" ? Number(sp.nota) : NaN;
 
   const [filas, origenCargado] = await Promise.all([
     db
@@ -36,6 +37,16 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(itemId) ? cargarOrigenPresupuesto(itemId) : Promise.resolve(null),
   ]);
+  // Desde la nota de venta: la cantidad y el codigo son los de su renglon (la nota puede estar ajustada).
+  const [deNota] =
+    Number.isInteger(itemId) && Number.isInteger(notaId)
+      ? await db
+          .select({ cantidad: notasVentaItems.cantidad, unidad: notasVentaItems.unidad, codigo: notasVentaItems.codigo })
+          .from(notasVentaItems)
+          .innerJoin(notasVenta, eq(notasVentaItems.notaId, notasVenta.id))
+          .where(and(eq(notasVentaItems.notaId, notaId), eq(notasVentaItems.presupuestoItemId, itemId), eq(notasVenta.estado, "emitida")))
+          .limit(1)
+      : [];
   // Solo se precarga desde un presupuesto que el usuario puede ver y que ya esta aceptado.
   const visible = origenCargado && presupuestoAlAlcance(usuario, origenCargado.presupuestoVendedorId) ? origenCargado : null;
   const origen = visible?.presupuestoEstado === "aceptado" ? visible : null;
@@ -67,7 +78,20 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
       )}
       <EditorOrden
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
-        inicial={origen ? otDesdePresupuesto(origen, hoy) : otVacia(hoy)}
+        inicial={
+          origen
+            ? otDesdePresupuesto(
+                deNota
+                  ? {
+                      ...origen,
+                      cantidad: deNota.unidad === origen.entrada.unidadVenta ? deNota.cantidad : origen.cantidad,
+                      codigoInterno: deNota.codigo ?? origen.codigoInterno,
+                    }
+                  : origen,
+                hoy,
+              )
+            : otVacia(hoy)
+        }
         origen={origen ? { presupuestoNumero: origen.presupuestoNumero, orden: origen.orden } : undefined}
       />
     </>

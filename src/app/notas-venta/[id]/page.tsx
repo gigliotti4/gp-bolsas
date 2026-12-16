@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { FileDown, Pencil } from "lucide-react";
+import { ClipboardPlus, FileDown, Pencil } from "lucide-react";
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { comprobantes, presupuestoItems } from "@/db/schema";
@@ -10,6 +10,8 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { domicilioCliente, formatearNumeroNotaVenta, importeEnLetras, renglonDesdeItem } from "@/lib/nota-venta";
 import { cargarNotaVenta } from "@/lib/notas-venta";
+import { ordenesDePresupuesto } from "@/lib/ordenes";
+import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { BotonAnular } from "./BotonAnular";
 
@@ -46,6 +48,11 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
       ? await db.select({ id: comprobantes.id }).from(comprobantes).where(eq(comprobantes.presupuestoId, nota.presupuestoId)).limit(1)
       : [];
   const modificable = !anulada && puedeEditar && !factura;
+  // De la nota se pasa directo a la OT de cada renglon (o a crearla si no tiene).
+  const veOrdenes = tienePermiso(usuario, "ordenes.ver");
+  const creaOrdenes = tienePermiso(usuario, "ordenes.editar");
+  const ordenes = veOrdenes ? (await ordenesDePresupuesto(nota.presupuestoId)).filter((o) => o.estado !== "cancelada") : [];
+  const otsDe = (itemId: number | null) => (itemId === null ? [] : ordenes.filter((o) => o.presupuestoItemId === itemId));
   // Precio del item en el presupuesto, para marcar los renglones que lo cambiaron.
   const idsItems = items.flatMap((it) => (it.presupuestoItemId === null ? [] : [it.presupuestoItemId]));
   const precioItem = new Map(
@@ -102,6 +109,7 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
               <th className="px-4 py-3">#</th>
               <th className="px-4 py-3">Código</th>
               <th className="px-4 py-3">Descripción</th>
+              {veOrdenes && <th className="px-4 py-3">OT</th>}
               <th className="px-4 py-3 text-right">Cantidad</th>
               <th className="px-4 py-3 text-right">Precio</th>
               <th className="px-4 py-3 text-right">Subtotal</th>
@@ -113,6 +121,21 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
                 <td className="px-4 py-3">{it.orden}</td>
                 <td className="px-4 py-3">{it.codigo ?? "—"}</td>
                 <td className="px-4 py-3">{it.descripcion}</td>
+                {veOrdenes && (
+                  <td className="px-4 py-3 text-xs">
+                    {otsDe(it.presupuestoItemId).map((o) => (
+                      <Link key={o.id} href={`/ordenes/${o.id}`} className="block font-semibold text-brand hover:underline">
+                        OT {o.numero} · {ETIQUETA_ESTADO_OT[o.estado]}
+                      </Link>
+                    ))}
+                    {it.presupuestoItemId !== null && otsDe(it.presupuestoItemId).length === 0 && !anulada && creaOrdenes && (
+                      <Link href={`/ordenes/nueva?presupuestoItem=${it.presupuestoItemId}&nota=${nota.id}`} className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">
+                        <ClipboardPlus size={14} aria-hidden="true" /> Crear OT
+                      </Link>
+                    )}
+                    {it.presupuestoItemId === null && "—"}
+                  </td>
+                )}
                 <td className="px-4 py-3 text-right">
                   {cant(it.cantidad)} {it.unidad === "Kg" ? "kg" : "u."}
                 </td>
@@ -128,13 +151,13 @@ async function Contenido({ params }: { params: PageProps<"/notas-venta/[id]">["p
           </tbody>
           <tfoot>
             <tr className="border-t border-line bg-tint">
-              <td colSpan={5} className="px-4 py-3 text-right font-semibold">
+              <td colSpan={veOrdenes ? 6 : 5} className="px-4 py-3 text-right font-semibold">
                 Importe total (no incluye IVA)
               </td>
               <td className={`px-4 py-3 text-right text-lg font-bold text-brand ${anulada ? "line-through" : ""}`}>{peso.format(nota.total)}</td>
             </tr>
             <tr className="border-t border-line text-xs">
-              <td colSpan={6} className="px-4 py-2 text-right">
+              <td colSpan={veOrdenes ? 7 : 6} className="px-4 py-2 text-right">
                 {importeEnLetras(nota.total)}
               </td>
             </tr>

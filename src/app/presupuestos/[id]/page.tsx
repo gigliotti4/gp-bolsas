@@ -84,7 +84,7 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
   const borrador = facturacion
     ? borradorFactura({ condicionIva: cliente.condicionIva, cuit: cliente.cuit, conFactura: p.conFactura, total: aFacturar, comprobantes })
     : null;
-  // Comision del vendedor: la ve quien administra vendedores, sobre el presupuesto aceptado.
+  // Comision del vendedor: la ve quien administra vendedores, sobre lo facturado del presupuesto aceptado.
   const comision = veComision ? await comisionDelPresupuesto(pres) : null;
 
   return (
@@ -234,7 +234,8 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
             {comision && (
               <tr className="border-t border-line text-sm">
                 <td colSpan={7} className="px-4 py-2 text-right">
-                  Comisión del vendedor · {comision.detalle} · {fraccionAPorcentaje(comision.porcentaje)} %
+                  Comisión del vendedor · {comision.detalle} · {fraccionAPorcentaje(comision.porcentaje)} %{" "}
+                  {comision.base > 0 ? `sobre lo facturado (${peso.format(comision.base)} sin IVA)` : "· se calcula sobre lo facturado: todavía no hay facturas"}
                 </td>
                 <td className="px-4 py-2 text-right font-semibold">{peso.format(comision.monto)}</td>
               </tr>

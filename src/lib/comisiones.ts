@@ -57,7 +57,8 @@ export type ComisionCalculada = {
   primeraCompra: boolean;
   /** Fraccion aplicada (0.015). */
   porcentaje: number;
-  /** Sobre la base (total del presupuesto sin IVA). */
+  /** Base: lo facturado del presupuesto, neto sin IVA (las notas de credito restan). */
+  base: number;
   monto: number;
   /** Ej.: "Instagram, primera compra". */
   detalle: string;
@@ -77,7 +78,8 @@ export function calcularComision(ctx: {
     canal,
     primeraCompra: ctx.primeraCompra,
     porcentaje,
-    monto: Math.round(ctx.base * porcentaje * 100) / 100,
+    base: ctx.base,
+    monto: Math.round(Math.max(ctx.base, 0) * porcentaje * 100) / 100,
     detalle: `${ETIQUETA_CANAL[canal].split(" (")[0]}, ${ctx.primeraCompra ? "primera compra" : "compra siguiente"}`,
   };
 }
