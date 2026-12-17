@@ -6,6 +6,10 @@ Sistema interno de GP Bolsas (fábrica de bolsas plásticas, Argentina): cliente
 
 Leer también `AGENTS.md`: esta versión de Next.js (16.x) difiere de la que conocés; la documentación está en `node_modules/next/dist/docs/`.
 
+## Entorno de desarrollo (Docker en WSL)
+
+El proyecto se desarrolla en WSL (`~/proyectos/gp-bolsas`) con `compose.yaml`: `app` (Node 22, `next dev`) en http://localhost:8005 y `postgres` (Postgres 18, la misma versión que Neon) en `127.0.0.1:5435`. El `.env.local` de desarrollo trae `DATABASE_URL=postgres://gp:gp@postgres:5432/gp_bolsas`, así que dev ya no usa PGlite (los datos de `.data/pglite` se pasaron a ese Postgres el 2026-12-17 con `pg_dump`). Los comandos de abajo se corren adentro del contenedor: `docker compose exec app npm test`, `docker compose exec app npm run db:migrate`, etc. Los scripts `:prod` siguen yendo a Neon.
+
 ## Comandos
 
 ```bash
