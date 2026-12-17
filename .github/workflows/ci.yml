@@ -1,0 +1,99 @@
+# Integracion continua y migraciones automaticas.
+#
+# verificar  en cada push y pull request: migraciones desde cero en un Postgres 18
+#            (la version de Neon), migracion faltante, tipos, lint, tests y build.
+# migrar     solo en push a main (Neon produccion) o a pruebas (rama pruebas de Neon),
+#            despues de verificar. Usa el secreto DATABASE_URL_UNPOOLED del entorno
+#            de GitHub "produccion" o "pruebas".
+#
+# Vercel despliega solo en cada push. Para que produccion no publique codigo nuevo
+# antes de migrar, en Vercel > Settings > Deployment Checks se exigen
+# "CI / verificar" y "CI / migrar": Vercel compila, pero no pasa el deploy a
+# produccion hasta que esos dos checks den OK.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: gp
+          POSTGRES_PASSWORD: gp
+          POSTGRES_DB: gp_bolsas
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gp -d gp_bolsas"
+          --health-interval 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://gp:gp@localhost:5432/gp_bolsas
+      # Solo para compilar y correr los tests; no firma nada real.
+      SESSION_SECRET: ci-solo-para-compilar-no-es-un-secreto-real
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Migraciones desde cero
+        run: npm run db:migrate
+
+      - name: Ninguna migracion pendiente de generar
+        run: |
+          npx drizzle-kit generate --name revisar-ci
+          if [ -n "$(git status --porcelain drizzle)" ]; then
+            git status --porcelain drizzle
+            echo "::error::src/db/schema.ts cambio sin su migracion: correr npm run db:generate y commitear drizzle/."
+            exit 1
+          fi
+
+      - name: Tipos
+        run: npx next typegen && npx tsc --noEmit
+      - name: Lint
+        run: npm run lint
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
+
+  migrar:
+    needs: verificar
+    if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'pruebas')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ github.ref_name == 'main' && 'produccion' || 'pruebas' }}
+    # Nunca dos migraciones a la vez sobre la misma base, y nunca cortar una a la mitad.
+    concurrency:
+      group: migrar-${{ github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Aplicar migraciones en Neon (${{ github.ref_name }})
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+        run: |
+          if [ -z "$DATABASE_URL_UNPOOLED" ]; then
+            echo "::error::Falta el secreto DATABASE_URL_UNPOOLED en el entorno de GitHub."
+            exit 1
+          fi
+          npm run db:migrate
