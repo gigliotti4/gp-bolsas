@@ -1,16 +1,12 @@
-import { z } from "zod";
 import type { OtCalculo } from "./calculo";
 import type { OtDatos } from "./input";
 import {
   ETIQUETA_ESTADO_ETAPA,
   ETIQUETA_SECTOR,
   SECTORES,
-  UNIDADES_POR_SECTOR,
-  UNIDADES_PRODUCIDO,
   type EstadoEtapa,
   type EstadoOt,
   type Sector,
-  type UnidadProducido,
 } from "./opciones";
 
 /**
@@ -111,12 +107,13 @@ export function estadoOtDerivado(todas: EtapaMinima[]): "en_produccion" | "termi
 
 // --- Acciones sobre una etapa ------------------------------------------------
 
-export const ACCIONES_ETAPA = ["iniciar", "pausar", "reanudar", "terminar", "reabrir"] as const;
+export const ACCIONES_ETAPA = ["iniciar", "pausar", "reanudar", "turno", "terminar", "reabrir"] as const;
 export type AccionEtapa = (typeof ACCIONES_ETAPA)[number];
 export const ETIQUETA_ACCION: Record<AccionEtapa, string> = {
   iniciar: "Iniciar",
   pausar: "Pausar",
   reanudar: "Reanudar",
+  turno: "Cambio de turno",
   terminar: "Terminar",
   reabrir: "Reabrir",
 };
@@ -143,29 +140,12 @@ export function accionesDisponibles(
     case "pendiente":
       return ctx.habilitada || ctx.esAdmin ? ["iniciar"] : [];
     case "en_curso":
-      return ["pausar", "terminar"];
+      return ["pausar", "turno", "terminar"];
     case "pausada":
       return ["reanudar", "terminar"];
     case "terminada":
       return ctx.esAdmin ? ["reabrir"] : [];
   }
-}
-
-const cierreBase = z.object({
-  producido: z.number({ error: "Ingresá lo producido." }).min(0, "Lo producido no puede ser negativo."),
-  unidad: z.enum(UNIDADES_PRODUCIDO),
-  merma: z.number({ error: "Ingresá la merma (0 si no hubo)." }).min(0, "La merma no puede ser negativa."),
-  observaciones: z.string().trim().max(1000, "Máximo 1000 caracteres."),
-});
-export type Cierre = z.infer<typeof cierreBase>;
-
-/** Datos de cierre de una etapa, con la unidad restringida a las del sector. */
-export function cierreSchemaParaSector(sector: Sector) {
-  const permitidas = UNIDADES_POR_SECTOR[sector];
-  return cierreBase.refine((c) => permitidas.includes(c.unidad), {
-    path: ["unidad"],
-    message: `En ${ETIQUETA_SECTOR[sector]} se carga en ${permitidas.join(" o ")}.`,
-  });
 }
 
 export function minutosEntre(desde: Date, hasta: Date): number {
@@ -192,21 +172,17 @@ export type CambiosEtapa = {
   ultimoInicioEn?: Date | null;
   minutosTrabajados?: number;
   terminadaEn?: Date | null;
-  producido?: number | null;
-  unidadProducido?: UnidadProducido | null;
-  merma?: number | null;
-  observaciones?: string | null;
 };
 
 /**
- * Aplica una accion y devuelve los campos a guardar. No toca la base. Para
- * "terminar" hace falta el cierre (producido, unidad, merma).
+ * Aplica una accion y devuelve los campos de la etapa a guardar. No toca la
+ * base. Lo producido y el scrap no van aca: se cargan por tramo (tramos.ts) y
+ * la action los suma a la etapa.
  */
 export function aplicarAccion(
-  etapa: EtapaMinima & { observaciones?: string | null },
+  etapa: EtapaMinima,
   accion: AccionEtapa,
   ahora: Date,
-  cierre?: Cierre,
 ): { ok: true; cambios: CambiosEtapa } | { ok: false; error: string } {
   const e = etapa.estado;
   switch (accion) {
@@ -222,27 +198,19 @@ export function aplicarAccion(
     case "reanudar":
       if (e !== "pausada") return { ok: false, error: "Solo se puede reanudar una tarea pausada." };
       return { ok: true, cambios: { estado: "en_curso", ultimoInicioEn: ahora } };
-    case "terminar": {
+    case "turno":
+      // La maquina no para: se cierra el tramo del que sale y arranca el del que entra.
+      if (e !== "en_curso") return { ok: false, error: "El cambio de turno es con la máquina andando." };
+      return { ok: true, cambios: { estado: "en_curso", minutosTrabajados: minutosTotales(etapa, ahora), ultimoInicioEn: ahora } };
+    case "terminar":
       if (e !== "en_curso" && e !== "pausada") return { ok: false, error: "Primero hay que iniciar la tarea." };
-      if (!cierre) return { ok: false, error: "Faltan los datos de cierre." };
-      const obs = anexarObservacion(etapa.observaciones ?? null, cierre.observaciones, ahora);
       return {
         ok: true,
-        cambios: {
-          estado: "terminada",
-          minutosTrabajados: minutosTotales(etapa, ahora),
-          ultimoInicioEn: null,
-          terminadaEn: ahora,
-          producido: cierre.producido,
-          unidadProducido: cierre.unidad,
-          merma: cierre.merma,
-          observaciones: obs,
-        },
+        cambios: { estado: "terminada", minutosTrabajados: minutosTotales(etapa, ahora), ultimoInicioEn: null, terminadaEn: ahora },
       };
-    }
     case "reabrir":
       if (e !== "terminada") return { ok: false, error: "Solo se puede reabrir una tarea terminada." };
-      // Queda pausada: conserva minutos y lo producido, que se corrigen al volver a terminar.
+      // Queda pausada: conserva minutos y lo producido; lo que se haga despues se suma.
       return { ok: true, cambios: { estado: "pausada", terminadaEn: null, ultimoInicioEn: null } };
   }
 }

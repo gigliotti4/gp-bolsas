@@ -5,7 +5,6 @@ import {
   accionesSegunOt,
   anexarObservacion,
   aplicarAccion,
-  cierreSchemaParaSector,
   diferenciaEtapas,
   estadoOtDerivado,
   estaHabilitada,
@@ -141,7 +140,7 @@ describe("accionesDisponibles", () => {
     expect(accionesDisponibles({ estado: "pendiente" }, { habilitada: true, esAdmin: false })).toEqual(["iniciar"]);
     expect(accionesDisponibles({ estado: "pendiente" }, { habilitada: false, esAdmin: false })).toEqual([]);
     expect(accionesDisponibles({ estado: "pendiente" }, { habilitada: false, esAdmin: true })).toEqual(["iniciar"]);
-    expect(accionesDisponibles({ estado: "en_curso" }, { habilitada: true, esAdmin: false })).toEqual(["pausar", "terminar"]);
+    expect(accionesDisponibles({ estado: "en_curso" }, { habilitada: true, esAdmin: false })).toEqual(["pausar", "turno", "terminar"]);
     expect(accionesDisponibles({ estado: "pausada" }, { habilitada: true, esAdmin: false })).toEqual(["reanudar", "terminar"]);
     expect(accionesDisponibles({ estado: "terminada" }, { habilitada: true, esAdmin: false })).toEqual([]);
     expect(accionesDisponibles({ estado: "terminada" }, { habilitada: true, esAdmin: true })).toEqual(["reabrir"]);
@@ -150,7 +149,6 @@ describe("accionesDisponibles", () => {
 
 describe("aplicarAccion", () => {
   const base = etapa({ sector: "extrusion", orden: 1 });
-  const cierre = { producido: 120, unidad: "kg" as const, merma: 3, observaciones: "" };
 
   it("iniciar, pausar y terminar acumulan los minutos", () => {
     const r1 = aplicarAccion(base, "iniciar", T0);
@@ -163,20 +161,19 @@ describe("aplicarAccion", () => {
     expect(r3.ok && r3.cambios).toMatchObject({ estado: "en_curso", ultimoInicioEn: min(40) });
     const otraVez = { ...pausada, estado: "en_curso" as const, ultimoInicioEn: min(40) };
     expect(minutosTotales(otraVez, min(50))).toBe(35);
-    const r4 = aplicarAccion(otraVez, "terminar", min(50), cierre);
-    expect(r4.ok && r4.cambios).toMatchObject({
-      estado: "terminada",
-      minutosTrabajados: 35,
-      terminadaEn: min(50),
-      producido: 120,
-      unidadProducido: "kg",
-      merma: 3,
-    });
+    const r4 = aplicarAccion(otraVez, "terminar", min(50));
+    expect(r4.ok && r4.cambios).toEqual({ estado: "terminada", minutosTrabajados: 35, ultimoInicioEn: null, terminadaEn: min(50) });
   });
 
-  it("terminar sin cierre o desde pendiente falla", () => {
-    expect(aplicarAccion({ ...base, estado: "en_curso" }, "terminar", T0)).toMatchObject({ ok: false });
-    expect(aplicarAccion(base, "terminar", T0, cierre)).toMatchObject({ ok: false });
+  it("el cambio de turno suma los minutos del que sale y sigue en curso desde ahora", () => {
+    const enCurso = { ...base, estado: "en_curso" as const, iniciadaEn: T0, ultimoInicioEn: T0, minutosTrabajados: 10 };
+    const r = aplicarAccion(enCurso, "turno", min(480));
+    expect(r.ok && r.cambios).toEqual({ estado: "en_curso", minutosTrabajados: 490, ultimoInicioEn: min(480) });
+    expect(aplicarAccion({ ...enCurso, estado: "pausada", ultimoInicioEn: null }, "turno", min(480))).toMatchObject({ ok: false });
+  });
+
+  it("terminar desde pendiente falla", () => {
+    expect(aplicarAccion(base, "terminar", T0)).toMatchObject({ ok: false });
   });
 
   it("reabrir solo desde terminada y queda pausada conservando lo cargado", () => {
@@ -184,29 +181,12 @@ describe("aplicarAccion", () => {
     const r = aplicarAccion({ ...base, estado: "terminada", terminadaEn: T0, minutosTrabajados: 35 }, "reabrir", min(60));
     expect(r.ok && r.cambios).toEqual({ estado: "pausada", terminadaEn: null, ultimoInicioEn: null });
   });
-
-  it("terminar anexa la observacion con hora", () => {
-    const r = aplicarAccion({ ...base, estado: "en_curso", ultimoInicioEn: T0, observaciones: "previa" }, "terminar", min(5), {
-      ...cierre,
-      observaciones: "se cortó el film",
-    });
-    expect(r.ok && r.cambios.observaciones).toMatch(/^previa\n\d\d\/\d\d \d\d:\d\d — se cortó el film$/);
-  });
 });
 
 describe("anexarObservacion", () => {
   it("no agrega nada si el texto esta vacio", () => {
     expect(anexarObservacion("algo", "   ", T0)).toBe("algo");
     expect(anexarObservacion(null, "", T0)).toBeNull();
-  });
-});
-
-describe("cierreSchemaParaSector", () => {
-  it("rechaza metros en extrusion y acepta kg", () => {
-    const s = cierreSchemaParaSector("extrusion");
-    expect(s.safeParse({ producido: 10, unidad: "m", merma: 0, observaciones: "" }).success).toBe(false);
-    expect(s.safeParse({ producido: 10, unidad: "kg", merma: 0, observaciones: "" }).success).toBe(true);
-    expect(cierreSchemaParaSector("impresion").safeParse({ producido: 10, unidad: "m", merma: 0, observaciones: "" }).success).toBe(true);
   });
 });
 

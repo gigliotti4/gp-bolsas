@@ -5,7 +5,7 @@ import { Plus, Save } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 import { DIAS_SEMANA_DEFECTO, HORAS_DIA_POR_SECTOR, horasSemana } from "@/lib/maquinas";
 import { ETIQUETA_SECTOR, SECTORES, type Sector } from "@/lib/ot/opciones";
-import { crearMaquina, crearOperario, guardarMaquina, guardarOperario, type MaquinaState } from "./actions";
+import { crearMaquina, guardarMaquina, type MaquinaState } from "./actions";
 
 const n1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 
@@ -119,72 +119,6 @@ export function NuevaMaquinaForm() {
       <div>
         <button type="submit" disabled={pending} className="btn btn-primary disabled:opacity-60">
           <Plus size={18} aria-hidden="true" /> {pending ? "Creando…" : "Agregar máquina"}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-export type OperarioFila = { id: number; nombre: string; sector: Sector | null; activo: boolean };
-
-function SelectorSector({ form, valor }: { form?: string; valor: Sector | null }) {
-  return (
-    <select form={form} name="sector" defaultValue={valor ?? ""} aria-label="Sector" className="input py-1 text-sm">
-      <option value="">Varios sectores</option>
-      {SECTORES.map((s) => (
-        <option key={s} value={s}>
-          {ETIQUETA_SECTOR[s]}
-        </option>
-      ))}
-    </select>
-  );
-}
-
-export function FilaOperario({ o }: { o: OperarioFila }) {
-  const [state, action, pending] = useActionState<MaquinaState, FormData>(guardarOperario, undefined);
-  const f = `operario-${o.id}`;
-  return (
-    <tr className={`border-t border-line align-top ${o.activo ? "" : "opacity-60"}`}>
-      <td className="px-3 py-2">
-        <input form={f} name="nombre" defaultValue={o.nombre} required aria-label="Nombre" className="input min-w-48 py-1 text-sm" />
-      </td>
-      <td className="px-3 py-2">
-        <SelectorSector form={f} valor={o.sector} />
-      </td>
-      <td className="px-3 py-2 text-center">
-        <input form={f} type="checkbox" name="activo" defaultChecked={o.activo} aria-label="Trabaja en la planta" className="h-5 w-5" />
-        {/* Sin esto, una casilla destildada no viaja y se leeria como "activo". */}
-        <input form={f} type="hidden" name="activo" value="off" />
-      </td>
-      <td className="px-3 py-2">
-        <form id={f} action={action} className="flex flex-col items-end gap-1">
-          <input type="hidden" name="id" value={o.id} />
-          <BotonIcono type="submit" disabled={pending} icono={Save} titulo={`Guardar ${o.nombre}`} tono="brand" />
-        </form>
-        <Mensaje state={state} />
-      </td>
-    </tr>
-  );
-}
-
-export function NuevoOperarioForm() {
-  const [state, action, pending] = useActionState<MaquinaState, FormData>(crearOperario, undefined);
-  return (
-    <form action={action} key={state?.ok} className="flex max-w-3xl flex-col gap-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="etiqueta">
-          Nombre
-          <input name="nombre" required className="input" placeholder="Ej.: Gastón" />
-        </label>
-        <label className="etiqueta">
-          Sector
-          <SelectorSector valor={null} />
-        </label>
-      </div>
-      <Mensaje state={state} />
-      <div>
-        <button type="submit" disabled={pending} className="btn btn-primary disabled:opacity-60">
-          <Plus size={18} aria-hidden="true" /> {pending ? "Agregando…" : "Agregar persona"}
         </button>
       </div>
     </form>

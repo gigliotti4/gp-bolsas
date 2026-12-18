@@ -11,7 +11,8 @@ import {
   tramoLargo,
 } from "@/lib/ot/etapas";
 import { formatearMinutos } from "@/lib/ot/formato";
-import { extrusionDeTercero, maquinasDelSector, maquinaSugerida, type MaquinaMinima } from "@/lib/maquinas";
+import { extrusionDeTercero, maquinasDelSector, maquinaSugerida, operariosDelSector, type MaquinaMinima, type OperarioMinimo } from "@/lib/maquinas";
+import type { TramoConNombres } from "@/lib/tramos-datos";
 import {
   ETIQUETA_ESTADO_ETAPA,
   ETIQUETA_SECTOR,
@@ -45,6 +46,8 @@ export function PanelEtapas({
   puedeResolver = false,
   maquinas = [],
   maquinaOt = null,
+  operarios = [],
+  tramos = [],
 }: {
   etapas: OtEtapa[];
   calculo: OtCalculo;
@@ -60,6 +63,10 @@ export function PanelEtapas({
   maquinas?: MaquinaMinima[];
   /** Extrusora que pide la OT (para proponerla al iniciar). */
   maquinaOt?: string | null;
+  /** Todo el personal: al arrancar y en el cambio de turno se elige del sector. */
+  operarios?: OperarioMinimo[];
+  /** Tramos de la OT: quien trabaja ahora y a quien proponer al reanudar. */
+  tramos?: TramoConNombres[];
 }) {
   return (
     <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -69,6 +76,7 @@ export function PanelEtapas({
           ? []
           : accionesSegunOt(estadoOt, accionesDisponibles(e, { habilitada, esAdmin: true }));
         const estimado = tiempoEstimadoMin(e.sector, calculo);
+        const ultimo = tramos.filter((t) => t.etapaId === e.id).at(-1);
         return (
           <article
             key={e.id}
@@ -94,6 +102,12 @@ export function PanelEtapas({
                     ? "Fuera de planta"
                     : "—"}
               </dd>
+              {ultimo && ultimo.fin === null && ultimo.operario && (
+                <>
+                  <dt className="text-foreground/70">Trabajando</dt>
+                  <dd className="text-right font-semibold text-strong">{ultimo.operario}</dd>
+                </>
+              )}
               <dt className="text-foreground/70">Iniciada</dt>
               <dd className="text-right font-semibold text-strong">
                 {e.iniciadaEn ? fechaHora.format(e.iniciadaEn) : "—"}
@@ -120,7 +134,7 @@ export function PanelEtapas({
                   ? `${n1.format(e.producido)} ${ETIQUETA_UNIDAD[e.unidadProducido]}`
                   : "—"}
               </dd>
-              <dt className="text-foreground/70">Merma</dt>
+              <dt className="text-foreground/70">Scrap</dt>
               <dd className="text-right font-semibold text-strong">
                 {e.merma !== null ? `${n1.format(e.merma)} kg` : "—"}
               </dd>
@@ -168,13 +182,15 @@ export function PanelEtapas({
                 etapaId={e.id}
                 sector={e.sector}
                 acciones={acciones}
-                valoresCierre={{
+                acumulado={{
                   producido: e.producido,
                   unidad: e.unidadProducido,
                   merma: e.merma,
                 }}
                 maquinas={maquinasDelSector(maquinas, e.sector).map((m) => ({ id: m.id, nombre: m.nombre }))}
-                maquinaSugerida={maquinaSugerida(maquinas, e.sector, maquinaOt)}
+                maquinaSugerida={e.maquinaId ?? maquinaSugerida(maquinas, e.sector, maquinaOt)}
+                operarios={operariosDelSector(operarios, e.sector).map((x) => ({ id: x.id, nombre: x.nombre }))}
+                operarioSugerido={ultimo?.operarioId ?? null}
               />
             )}
           </article>

@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -11,33 +11,24 @@ import {
   accionesDisponibles,
   accionesSegunOt,
   aplicarAccion,
-  cierreSchemaParaSector,
   estadoOtDerivado,
   estaHabilitada,
   lineaObservacion,
   type AccionEtapa,
-  type Cierre,
 } from "@/lib/ot/etapas";
 import { ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
+import { ETIQUETA_MOTIVO, leerCarga, planTramos, textoCarga, type Carga } from "@/lib/ot/tramos";
 import { registrarHistorial } from "@/lib/historial-datos";
 import { numeroDeTexto } from "@/lib/facturacion";
-import { elegirMaquinaInicio } from "@/lib/maquinas";
-import { listarMaquinas } from "@/lib/maquinas-datos";
-
-const VERBO_ACCION: Record<AccionEtapa, string> = {
-  iniciar: "inició",
-  pausar: "pausó",
-  reanudar: "reanudó",
-  terminar: "terminó",
-  reabrir: "reabrió",
-};
+import { elegirMaquinaInicio, elegirOperario } from "@/lib/maquinas";
+import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
+import { guardarPlanTramos, TramoCambio, tramoAbierto } from "@/lib/tramos-datos";
+import { esViolacionUnica } from "@/lib/db-errores";
 
 const numeroAr = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
+const formatoAr = (n: number) => numeroAr.format(n);
 
 export type EtapaState = { error?: string; ok?: string } | undefined;
-
-/** Numero a la argentina ("1.500" = 1500, "12,5" = 12,5); vacio = undefined, ilegible = NaN (lo rechaza el schema). */
-const numero = (v: FormDataEntryValue | null) => numeroDeTexto(String(v ?? "")) ?? undefined;
 
 /**
  * Agrega una linea a las observaciones en la misma sentencia SQL, sin leerlas
@@ -55,10 +46,22 @@ function revalidarTarea(etapaId: number, ordenId: number) {
   revalidatePath(`/ordenes/${ordenId}`);
 }
 
+const MENSAJES: Record<AccionEtapa, string> = {
+  iniciar: "Tarea iniciada.",
+  pausar: "Tarea pausada.",
+  reanudar: "Tarea reanudada.",
+  turno: "Cambio de turno registrado.",
+  terminar: "Tarea terminada.",
+  reabrir: "Tarea reabierta.",
+};
+
 /**
- * Iniciar / pausar / reanudar / terminar / reabrir una etapa. El operario
- * solo toca las de su sector y solo si estan habilitadas; el admin puede
- * forzar. Al terminar la ultima etapa la OT pasa a terminada.
+ * Iniciar / pausar / reanudar / cambio de turno / terminar / reabrir una
+ * etapa. El operario solo toca las de su sector y solo si estan habilitadas;
+ * el admin puede forzar. Cada arranque abre un tramo (maquina y quien
+ * trabaja) y cada pausa, cambio de turno o fin lo cierra con lo producido y
+ * el scrap desde la carga anterior, que se suman a la etapa. Al terminar la
+ * ultima etapa la OT pasa a terminada.
  */
 export async function accionEtapa(_prev: EtapaState, formData: FormData): Promise<EtapaState> {
   const u = await requerirPermiso("produccion.tablet");
@@ -85,50 +88,93 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
     return { error: habilitada ? "Esa acción no corresponde al estado de la tarea." : "Todavía no terminó la etapa anterior." };
   }
 
-  let cierre: Cierre | undefined;
-  if (accion === "terminar") {
-    const r = cierreSchemaParaSector(etapa.sector).safeParse({
-      producido: numero(formData.get("producido")),
-      unidad: String(formData.get("unidad") ?? ""),
-      merma: numero(formData.get("merma")) ?? 0,
-      observaciones: String(formData.get("observaciones") ?? ""),
-    });
-    if (!r.success) return { error: r.error.issues[0].message };
-    cierre = r.data;
+  // Pausar, cambio de turno y terminar cierran el tramo: piden lo producido desde la carga anterior.
+  let carga: Carga | undefined;
+  if (accion === "pausar" || accion === "turno" || accion === "terminar") {
+    const r = leerCarga(
+      {
+        producido: numeroDeTexto(String(formData.get("producido") ?? "")),
+        unidad: String(formData.get("unidad") ?? ""),
+        scrap: numeroDeTexto(String(formData.get("scrap") ?? "")),
+        motivo: String(formData.get("motivo") ?? ""),
+        nota: String(formData.get("nota") ?? ""),
+      },
+      {
+        sector: etapa.sector,
+        tipo: accion,
+        unidadEtapa: etapa.unidadProducido,
+        // Terminar una pausada: lo producido ya se cargo al pausar.
+        producidoOpcional: accion === "terminar" && etapa.estado === "pausada",
+      },
+    );
+    if (!r.ok) return { error: r.error };
+    carga = r.carga;
   }
 
-  // Al iniciar se registra en que maquina se trabaja (validada contra las activas del sector).
+  // Al arrancar se registra en que maquina (validada contra las activas del sector) y quien trabaja.
   let maquina: { id: number | null; nombre: string | null } | undefined;
-  if (accion === "iniciar") {
+  if (accion === "iniciar" || accion === "reanudar") {
     const lista = await listarMaquinas();
     const elegida = elegirMaquinaInicio(String(formData.get("maquina") ?? ""), lista, etapa.sector);
     if (!elegida.ok) return { error: elegida.error };
     maquina = { id: elegida.maquinaId, nombre: lista.find((m) => m.id === elegida.maquinaId)?.nombre ?? null };
   }
+  let operario: { id: number | null; nombre: string | null } | undefined;
+  if (accion === "iniciar" || accion === "reanudar" || accion === "turno") {
+    const gente = await listarOperarios();
+    const elegido = elegirOperario(String(formData.get("operario") ?? ""), gente, etapa.sector);
+    if (!elegido.ok) return { error: elegido.error };
+    operario = { id: elegido.operarioId, nombre: gente.find((o) => o.id === elegido.operarioId)?.nombre ?? null };
+  }
 
   const ahora = new Date();
-  const r = aplicarAccion(etapa, accion, ahora, cierre);
+  const r = aplicarAccion(etapa, accion, ahora);
   if (!r.ok) return { error: r.error };
 
-  // Las observaciones del cierre se anexan en SQL (ver anexarEnSql), no con lo leido antes.
-  const { observaciones: _obs, ...cambios } = r.cambios;
-  void _obs;
-  const lineaCierre = cierre ? lineaObservacion(cierre.observaciones, ahora) : null;
+  // La nota de la carga va a las observaciones de la etapa (en SQL, ver anexarEnSql).
+  const textoNota = carga?.nota ? (carga.motivo ? `Parada (${ETIQUETA_MOTIVO[carga.motivo].toLowerCase()}): ${carga.nota}` : carga.nota) : "";
+  const lineaNota = lineaObservacion(textoNota, ahora);
   let ok: boolean;
   try {
     ok = await db.transaction(async (tx) => {
-      // Si otra tablet cambio la tarea mientras tanto, no se pisa.
+      // Si otra tablet cambio la tarea mientras tanto (o se toco dos veces), no se pisa.
       const filas = await tx
         .update(otEtapas)
         .set({
-          ...cambios,
+          ...r.cambios,
           ...(maquina ? { maquinaId: maquina.id } : {}),
-          ...(lineaCierre ? { observaciones: anexarEnSql(lineaCierre) } : {}),
+          ...(carga
+            ? {
+                producido: sql`coalesce(${otEtapas.producido}, 0) + ${carga.producido}`,
+                unidadProducido: carga.unidad,
+                merma: sql`coalesce(${otEtapas.merma}, 0) + ${carga.scrap}`,
+              }
+            : {}),
+          ...(lineaNota ? { observaciones: anexarEnSql(lineaNota) } : {}),
           actualizadoEn: ahora,
         })
-        .where(and(eq(otEtapas.id, etapaId), eq(otEtapas.estado, etapa.estado)))
-        .returning({ id: otEtapas.id });
+        .where(
+          and(
+            eq(otEtapas.id, etapaId),
+            eq(otEtapas.estado, etapa.estado),
+            etapa.ultimoInicioEn ? eq(otEtapas.ultimoInicioEn, etapa.ultimoInicioEn) : isNull(otEtapas.ultimoInicioEn),
+          ),
+        )
+        .returning({ producido: otEtapas.producido, merma: otEtapas.merma, unidad: otEtapas.unidadProducido });
       if (filas.length === 0) return false;
+
+      // El tramo abierto se lee despues de bloquear la etapa: dos tablets no cierran el mismo.
+      const abierto = await tramoAbierto(tx, etapaId);
+      const plan = planTramos({
+        accion,
+        ahora,
+        abierto,
+        etapa: { estado: etapa.estado, ultimoInicioEn: etapa.ultimoInicioEn, maquinaId: etapa.maquinaId },
+        maquinaId: maquina?.id ?? null,
+        operarioId: operario?.id ?? null,
+        carga,
+      });
+      await guardarPlanTramos(tx, etapaId, plan);
 
       const actualizadas = todas.map((e) => (e.id === etapaId ? { ...e, ...r.cambios } : e));
       const derivado = estadoOtDerivado(actualizadas);
@@ -141,10 +187,38 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
           .returning({ id: ordenesTrabajo.id });
         if (otFilas.length === 0) throw new OrdenCambio();
       }
-      let resumen = `${ETIQUETA_SECTOR[etapa.sector]}: ${VERBO_ACCION[accion]} la etapa`;
-      if (maquina) resumen += maquina.nombre ? ` en ${maquina.nombre}` : etapa.sector === "extrusion" ? " fuera de planta (tercero)" : "";
-      if (cierre) {
-        resumen += ` (producido ${numeroAr.format(cierre.producido)} ${ETIQUETA_UNIDAD[cierre.unidad]}, merma ${numeroAr.format(cierre.merma)})`;
+
+      const sector = ETIQUETA_SECTOR[etapa.sector];
+      const dondeQuien =
+        (maquina ? (maquina.nombre ? ` en ${maquina.nombre}` : etapa.sector === "extrusion" ? " fuera de planta (tercero)" : "") : "") +
+        (operario?.nombre ? ` con ${operario.nombre}` : "");
+      const cargado = carga ? textoCarga(carga, formatoAr) : "";
+      let resumen: string;
+      switch (accion) {
+        case "iniciar":
+          resumen = `${sector}: inició la etapa${dondeQuien}`;
+          break;
+        case "reanudar":
+          resumen = `${sector}: reanudó la etapa${dondeQuien}`;
+          break;
+        case "pausar":
+          resumen = `${sector}: pausó la etapa (${carga?.motivo ? ETIQUETA_MOTIVO[carga.motivo].toLowerCase() + "; " : ""}${cargado})`;
+          break;
+        case "turno":
+          resumen = `${sector}: cambio de turno${operario?.nombre ? `, entra ${operario.nombre}` : ""} (${cargado})`;
+          break;
+        case "terminar": {
+          const total = filas[0];
+          resumen = `${sector}: terminó la etapa (${cargado}`;
+          if (total.producido !== null && total.unidad) {
+            resumen += `; total ${formatoAr(total.producido)} ${ETIQUETA_UNIDAD[total.unidad]}, scrap ${formatoAr(total.merma ?? 0)} kg`;
+          }
+          resumen += ")";
+          break;
+        }
+        case "reabrir":
+          resumen = `${sector}: reabrió la etapa`;
+          break;
       }
       if (derivado !== ot.estado) resumen += `; la OT pasó a ${ETIQUETA_ESTADO_OT[derivado]}`;
       await registrarHistorial(tx, { entidad: "ot", entidadId: etapa.ordenId, accion: "etapa", usuarioId: u.id, resumen, creadoEn: ahora });
@@ -152,19 +226,13 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
     });
   } catch (e) {
     if (e instanceof OrdenCambio) return { error: "La orden cambió de estado mientras tanto. Recargá la pantalla." };
+    if (e instanceof TramoCambio || esViolacionUnica(e)) return { error: "Otra tablet modificó esta tarea. Recargá la pantalla." };
     throw e;
   }
   if (!ok) return { error: "Otra tablet modificó esta tarea. Recargá la pantalla." };
 
   revalidarTarea(etapaId, etapa.ordenId);
-  const mensajes: Record<AccionEtapa, string> = {
-    iniciar: "Tarea iniciada.",
-    pausar: "Tarea pausada.",
-    reanudar: "Tarea reanudada.",
-    terminar: "Tarea terminada.",
-    reabrir: "Tarea reabierta.",
-  };
-  return { ok: mensajes[accion] };
+  return { ok: MENSAJES[accion] };
 }
 
 const notaProblema = z.string().trim().min(1, "Contá qué pasó.").max(500, "Máximo 500 caracteres.");

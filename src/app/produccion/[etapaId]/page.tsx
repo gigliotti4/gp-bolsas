@@ -11,8 +11,10 @@ import { fechaCorta, formatearMinutos } from "@/lib/ot/formato";
 import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
 import { cargarTarea } from "@/lib/produccion";
 import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
-import { maquinasDelSector, maquinaSugerida } from "@/lib/maquinas";
-import { listarMaquinas } from "@/lib/maquinas-datos";
+import { maquinasDelSector, maquinaSugerida, operariosDelSector } from "@/lib/maquinas";
+import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
+import { tramosDeEtapa } from "@/lib/tramos-datos";
+import { ListaTramos } from "@/components/produccion/ListaTramos";
 import { Cronometro } from "../Cronometro";
 
 export default function TareaPage({ params }: PageProps<"/produccion/[etapaId]">) {
@@ -33,7 +35,12 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   if (!Number.isInteger(n)) notFound();
   const t = await cargarTarea(n);
   if (!t) notFound();
-  const [imagen, maquinas] = await Promise.all([imagenDeOrden(t.orden.o.id), listarMaquinas()]);
+  const [imagen, maquinas, operarios, tramos] = await Promise.all([
+    imagenDeOrden(t.orden.o.id),
+    listarMaquinas(),
+    listarOperarios(),
+    tramosDeEtapa(n),
+  ]);
   // La tablet de un sector solo ve las tareas de ese sector.
   if (!esAdmin && t.etapa.sector !== u.sector) notFound();
 
@@ -47,6 +54,9 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   const enCurso = etapa.estado === "en_curso";
   const delSector = maquinasDelSector(maquinas, etapa.sector);
   const maquinaActual = etapa.maquinaId ? maquinas.find((m) => m.id === etapa.maquinaId)?.nombre : null;
+  const ultimo = tramos.at(-1);
+  const trabajando = ultimo && ultimo.fin === null ? ultimo.operario : null;
+  const ahora = new Date();
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -70,7 +80,10 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
             {ETIQUETA_ESTADO_ETAPA[etapa.estado]}
           </span>
           {maquinaActual && (
-            <p className="text-lg font-semibold text-strong">Máquina: {maquinaActual}</p>
+            <p className="text-lg font-semibold text-strong">
+              Máquina: {maquinaActual}
+              {trabajando && ` · ${trabajando}`}
+            </p>
           )}
           <p className="text-base">
             Trabajado:{" "}
@@ -82,7 +95,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           {etapa.producido !== null && etapa.unidadProducido && (
             <p className="text-base">
               Cargado: {n1.format(etapa.producido)} {ETIQUETA_UNIDAD[etapa.unidadProducido]}
-              {etapa.merma !== null && ` · merma ${n1.format(etapa.merma)} kg`}
+              {etapa.merma !== null && ` · scrap ${n1.format(etapa.merma)} kg`}
             </p>
           )}
         </div>
@@ -106,10 +119,20 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           sector={etapa.sector}
           acciones={acciones}
           grande
-          valoresCierre={{ producido: etapa.producido, unidad: etapa.unidadProducido, merma: etapa.merma }}
+          acumulado={{ producido: etapa.producido, unidad: etapa.unidadProducido, merma: etapa.merma }}
           maquinas={delSector.map((m) => ({ id: m.id, nombre: m.nombre }))}
-          maquinaSugerida={maquinaSugerida(maquinas, etapa.sector, o.datos.extrusion.maquina)}
+          maquinaSugerida={etapa.maquinaId ?? maquinaSugerida(maquinas, etapa.sector, o.datos.extrusion.maquina)}
+          operarios={operariosDelSector(operarios, etapa.sector).map((x) => ({ id: x.id, nombre: x.nombre }))}
+          // Quien inicio sesion en la tablet del sector es quien esta en la maquina; si no, el del ultimo tramo.
+          operarioSugerido={u.sector === etapa.sector ? u.id : (ultimo?.operarioId ?? null)}
         />
+      )}
+
+      {tramos.length > 0 && (
+        <section className="rounded-btn border border-line p-4">
+          <p className="mb-3 text-base font-semibold uppercase tracking-wide text-foreground/70">Cargas de esta tarea</p>
+          <ListaTramos tramos={tramos} ahora={ahora} grande />
+        </section>
       )}
 
       <section className="rounded-btn border border-line p-4">

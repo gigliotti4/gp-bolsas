@@ -11,10 +11,12 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import type { ItemEntrada, ResultadoItem } from "@/lib/pricing/types";
 import type { ParametrosUsd } from "@/lib/pricing/tarifas";
 import type { OtCalculo, OtDatos } from "@/lib/ot/input";
 import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO } from "../lib/ot/opciones";
+import { CIERRES_TRAMO, MOTIVOS_PARADA } from "../lib/ot/tramos";
 import { ESTADOS_PRESUPUESTO, TIPOS_EVENTO_PRESUPUESTO } from "../lib/presupuesto-estados";
 import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE } from "../lib/facturacion";
 import { CANALES_VENTA } from "../lib/canales";
@@ -375,23 +377,6 @@ export const maquinas = pgTable(
 );
 
 /**
- * Personal de la planta (no son usuarios: la tablet es una por sector). Sirve
- * para saber quien trabajo en cada maquina y para las ausencias.
- */
-export const operarios = pgTable(
-  "operarios",
-  {
-    id: serial("id").primaryKey(),
-    nombre: text("nombre").notNull(),
-    /** Null: trabaja en varios sectores. */
-    sector: text("sector", { enum: SECTORES }),
-    activo: boolean("activo").notNull().default(true),
-    creadoEn: timestamp("creado_en").notNull().defaultNow(),
-  },
-  (t) => [uniqueIndex("operarios_nombre_uq").on(t.nombre)],
-);
-
-/**
  * Etapas de produccion de una OT: una por sector, en orden fijo
  * (extrusion -> impresion -> confeccion). Se crean al pasar la OT a
  * produccion y las trabaja la tablet de cada sector.
@@ -430,6 +415,44 @@ export const otEtapas = pgTable(
   (t) => [
     uniqueIndex("ot_etapas_orden_sector_uq").on(t.ordenId, t.sector),
     index("ot_etapas_sector_estado_idx").on(t.sector, t.estado),
+  ],
+);
+
+/**
+ * Tramos de trabajo de una etapa: cada vez que la maquina arranca y para (o
+ * cambia el turno) queda uno, con maquina, operario, lo producido y el scrap
+ * desde la carga anterior y, si se paro, el motivo. De aca sale la produccion
+ * por dia y las horas de cada maquina. Hay a lo sumo uno abierto por etapa.
+ */
+export const otTramos = pgTable(
+  "ot_tramos",
+  {
+    id: serial("id").primaryKey(),
+    etapaId: integer("etapa_id")
+      .notNull()
+      .references(() => otEtapas.id, { onDelete: "cascade" }),
+    /** Null: extrusion de un tercero o etapa iniciada antes de registrar la maquina. */
+    maquinaId: integer("maquina_id").references(() => maquinas.id),
+    /** Quien trabaja: un usuario de planta (los usuarios con sector son el personal). */
+    operarioId: integer("operario_id").references(() => usuarios.id),
+    inicio: timestamp("inicio").notNull(),
+    /** Null mientras la maquina sigue trabajando. */
+    fin: timestamp("fin"),
+    /** Lo producido en el tramo (null: se cerro sin carga, p. ej. al cancelar la OT). */
+    producido: doublePrecision("producido"),
+    unidad: text("unidad", { enum: UNIDADES_PRODUCIDO }),
+    /** Siempre en kg. */
+    scrap: doublePrecision("scrap"),
+    /** Como termino: parada (con motivo), cambio de turno o fin de la etapa. */
+    cierre: text("cierre", { enum: CIERRES_TRAMO }),
+    motivo: text("motivo", { enum: MOTIVOS_PARADA }),
+    nota: text("nota"),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [
+    index("ot_tramos_etapa_idx").on(t.etapaId),
+    index("ot_tramos_inicio_idx").on(t.inicio),
+    uniqueIndex("ot_tramos_abierto_uq").on(t.etapaId).where(sql`${t.fin} is null`),
   ],
 );
 
@@ -770,7 +793,7 @@ export type Usuario = typeof usuarios.$inferSelect;
 export type PresupuestoEvento = typeof presupuestoEventos.$inferSelect;
 export type OtEtapa = typeof otEtapas.$inferSelect;
 export type Maquina = typeof maquinas.$inferSelect;
-export type Operario = typeof operarios.$inferSelect;
+export type OtTramo = typeof otTramos.$inferSelect;
 export type Cliente = typeof clientes.$inferSelect;
 export type NuevoCliente = typeof clientes.$inferInsert;
 export type Vendedor = typeof vendedores.$inferSelect;

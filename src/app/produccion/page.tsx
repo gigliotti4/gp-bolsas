@@ -35,7 +35,12 @@ function Tarjeta({ t, hoy }: { t: TareaCola; hoy: string }) {
       </div>
       <p className="text-lg font-semibold text-strong">{t.cliente}</p>
       <p className="text-base">{t.orden.trabajo}</p>
-      {t.maquina && <p className="text-base font-semibold text-strong">{t.maquina}</p>}
+      {t.maquina && (
+        <p className="text-base font-semibold text-strong">
+          {t.maquina}
+          {t.operario && ` · ${t.operario}`}
+        </p>
+      )}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 text-base">
         <span className="font-semibold text-brand">{datoClaveSector(t.orden.datos, t.orden.calculo, t.etapa.sector)}</span>
         <span className={vencida ? "font-semibold text-danger" : ""}>Entrega {fechaCorta(t.orden.fechaEntrega)}</span>

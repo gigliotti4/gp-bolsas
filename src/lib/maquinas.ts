@@ -91,6 +91,39 @@ export function elegirMaquinaInicio(
   return { ok: true, maquinaId: m.id };
 }
 
+/**
+ * Personal de planta: los usuarios con sector (cada operario tiene su usuario,
+ * con el sector de su tablet). Los de oficina no tienen sector.
+ */
+export type OperarioMinimo = { id: number; nombre: string; sector: Sector | null; activo: boolean };
+
+/** Personal activo del sector, por nombre. */
+export function operariosDelSector<O extends OperarioMinimo>(operarios: readonly O[], sector: Sector): O[] {
+  return operarios
+    .filter((o) => o.activo && o.sector === sector)
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * Quien trabaja en la maquina (al iniciar, reanudar o en el cambio de turno).
+ * Si el sector tiene personal cargado hay que elegir; si no, queda sin dato.
+ */
+export function elegirOperario(
+  valor: string | null | undefined,
+  operarios: readonly OperarioMinimo[],
+  sector: Sector,
+): { ok: true; operarioId: number | null } | { ok: false; error: string } {
+  const v = (valor ?? "").trim();
+  const delSector = operariosDelSector(operarios, sector);
+  if (v === "") {
+    if (delSector.length === 0) return { ok: true, operarioId: null };
+    return { ok: false, error: "Elegí quién trabaja en la máquina." };
+  }
+  const o = delSector.find((x) => x.id === Number(v));
+  if (!o) return { ok: false, error: "Esa persona no es de este sector o no está trabajando." };
+  return { ok: true, operarioId: o.id };
+}
+
 // --- Formularios de /maquinas --------------------------------------------------
 
 const nombre = (max: number) =>
@@ -138,11 +171,3 @@ export function maquinaDesdeCampos(campos: {
     diasPorSemana: campos.diasPorSemana ?? undefined,
   });
 }
-
-export const operarioSchema = z.object({
-  nombre: nombre(80),
-  /** Null: trabaja en varios sectores. */
-  sector: z.enum(SECTORES).nullable(),
-  activo: z.boolean(),
-});
-export type OperarioForm = z.infer<typeof operarioSchema>;

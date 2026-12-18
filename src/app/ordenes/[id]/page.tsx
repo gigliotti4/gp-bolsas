@@ -8,7 +8,9 @@ import { colorFilmTexto, fechaCorta, formatearMinutos, medidaTexto, tintasTexto 
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { etapasDeOrden } from "@/lib/produccion";
-import { listarMaquinas } from "@/lib/maquinas-datos";
+import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
+import { tramosDeOrden } from "@/lib/tramos-datos";
+import { ListaTramos } from "@/components/produccion/ListaTramos";
 import { remitosDeOrden } from "@/lib/comprobantes";
 import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
 import { hoyIso } from "@/lib/facturacion";
@@ -62,13 +64,15 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const [orden, etapas, remitos, imagen, historial, maquinas] = await Promise.all([
+  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos] = await Promise.all([
     cargarOrden(n),
     etapasDeOrden(n),
     remitosDeOrden(n),
     imagenDeOrden(n),
     historialDe("ot", n),
     listarMaquinas(),
+    listarOperarios(),
+    tramosDeOrden(n),
   ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
@@ -77,6 +81,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const c = o.calculo;
   const editable = ESTADOS_OT_EDITABLES.includes(o.estado);
   const kgTxt = (v: number) => `${n2.format(v)} kg`;
+  const ahora = new Date();
 
   return (
     <div className="flex max-w-6xl flex-col gap-6">
@@ -117,12 +122,22 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             etapas={etapas}
             calculo={c}
             estadoOt={o.estado}
-            ahora={new Date()}
+            ahora={ahora}
             soloLectura={!puedeEditar || !tienePermiso(usuario, "produccion.tablet")}
             puedeResolver={puedeEditar}
             maquinas={maquinas}
             maquinaOt={d.extrusion.maquina}
+            operarios={operarios}
+            tramos={tramos}
           />
+          {tramos.length > 0 && (
+            <details className="rounded-btn border border-line p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-strong">Tramos de trabajo ({tramos.length})</summary>
+              <div className="mt-2">
+                <ListaTramos tramos={tramos} ahora={ahora} conSector />
+              </div>
+            </details>
+          )}
         </div>
       )}
 

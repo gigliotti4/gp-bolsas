@@ -14,6 +14,8 @@ import { validarImagen } from "@/lib/imagen-ot";
 import { calcularOt } from "@/lib/ot/calculo";
 import { aplicarAccion, diferenciaEtapas, etapasNuevas, ordenDeSector, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { ordenSchema, transporteSchema } from "@/lib/ot/input";
+import { planTramos } from "@/lib/ot/tramos";
+import { guardarPlanTramos, tramoAbierto } from "@/lib/tramos-datos";
 import { prefijoMes, ultimoNumero, siguienteNumero } from "@/lib/ot/numero";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, type EstadoOt } from "@/lib/ot/opciones";
 import { cambiosOt, diferencias, resumenEdicion } from "@/lib/historial";
@@ -287,7 +289,11 @@ export async function cambiarEstadoOrden(formData: FormData) {
             .set({ ...r.cambios, actualizadoEn: ahora })
             .where(and(eq(otEtapas.id, e.id), eq(otEtapas.estado, "en_curso")))
             .returning({ id: otEtapas.id });
-          if (ok) pausadas.push(ETIQUETA_SECTOR[e.sector]);
+          if (!ok) continue;
+          // El tramo abierto se cierra como parada, sin carga: lo producido lo carga el sector al retomar.
+          const plan = planTramos({ accion: "pausar", ahora, abierto: await tramoAbierto(tx, e.id), etapa: e });
+          if (plan.cerrar) await guardarPlanTramos(tx, e.id, { cerrar: { ...plan.cerrar, nota: "Se canceló la OT" } });
+          pausadas.push(ETIQUETA_SECTOR[e.sector]);
         }
       }
       await registrarHistorial(tx, {

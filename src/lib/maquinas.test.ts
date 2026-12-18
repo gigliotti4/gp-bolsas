@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   codigoExtrusoraDeOt,
   elegirMaquinaInicio,
+  elegirOperario,
   extrusionDeTercero,
   FUERA_DE_PLANTA,
   horasSemana,
@@ -9,7 +10,7 @@ import {
   maquinaSchema,
   maquinasDelSector,
   maquinaSugerida,
-  operarioSchema,
+  operariosDelSector,
   type MaquinaMinima,
 } from "./maquinas";
 
@@ -145,10 +146,28 @@ describe("maquinaSchema", () => {
   });
 });
 
-describe("operarioSchema", () => {
-  it("el sector es opcional (varios sectores)", () => {
-    expect(operarioSchema.safeParse({ nombre: "Gastón", sector: null, activo: true }).success).toBe(true);
-    expect(operarioSchema.safeParse({ nombre: "Nico", sector: "impresion", activo: true }).success).toBe(true);
-    expect(operarioSchema.safeParse({ nombre: "Nico", sector: "pañol", activo: true }).success).toBe(false);
+describe("operariosDelSector y elegirOperario", () => {
+  // El personal son los usuarios con sector; los de oficina (sin sector) no trabajan en las maquinas.
+  const gente = [
+    { id: 1, nombre: "Walter", sector: "extrusion" as const, activo: true },
+    { id: 2, nombre: "Dalila", sector: null, activo: true },
+    { id: 3, nombre: "Nicolás", sector: "impresion" as const, activo: true },
+    { id: 4, nombre: "Beto", sector: "extrusion" as const, activo: false },
+    { id: 5, nombre: "Marino", sector: "extrusion" as const, activo: true },
+  ];
+  it("los activos del sector, por nombre; sin los de oficina", () => {
+    expect(operariosDelSector(gente, "extrusion").map((o) => o.nombre)).toEqual(["Marino", "Walter"]);
+    expect(operariosDelSector(gente, "confeccion")).toEqual([]);
+  });
+  it("con personal en el sector hay que elegir; sin personal queda sin dato", () => {
+    expect(elegirOperario("", gente, "extrusion")).toEqual({ ok: false, error: "Elegí quién trabaja en la máquina." });
+    expect(elegirOperario("", gente, "confeccion")).toEqual({ ok: true, operarioId: null });
+    expect(elegirOperario("1", gente, "extrusion")).toEqual({ ok: true, operarioId: 1 });
+  });
+  it("rechaza a alguien de otro sector, de oficina o que no esta activo", () => {
+    expect(elegirOperario("3", gente, "extrusion").ok).toBe(false);
+    expect(elegirOperario("2", gente, "extrusion").ok).toBe(false);
+    expect(elegirOperario("4", gente, "extrusion").ok).toBe(false);
+    expect(elegirOperario("99", gente, "extrusion").ok).toBe(false);
   });
 });

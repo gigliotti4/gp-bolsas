@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { clientes, maquinas, ordenesTrabajo, otEtapas, type OtEtapa } from "@/db/schema";
+import { clientes, maquinas, ordenesTrabajo, otEtapas, otTramos, usuarios, type OtEtapa } from "@/db/schema";
 import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
 import type { Sector } from "@/lib/ot/opciones";
@@ -39,6 +39,8 @@ export type TareaCola = {
   cliente: string;
   /** Maquina en la que se esta trabajando (null si no se inicio o la hace un tercero). */
   maquina: string | null;
+  /** Quien trabaja ahora (tramo abierto), si se cargo. */
+  operario: string | null;
   /** Todas las etapas anteriores terminadas: se puede trabajar. */
   habilitada: boolean;
 };
@@ -64,12 +66,16 @@ export async function colaSector(sector: Sector): Promise<TareaCola[]> {
       calculo: ordenesTrabajo.calculo,
       cliente: clientes.razonSocial,
       maquina: maquinas.nombre,
+      operario: usuarios.nombre,
       habilitada,
     })
     .from(otEtapas)
     .innerJoin(ordenesTrabajo, eq(otEtapas.ordenId, ordenesTrabajo.id))
     .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
     .leftJoin(maquinas, eq(otEtapas.maquinaId, maquinas.id))
+    // Quien trabaja ahora: el operario del tramo abierto (a lo sumo uno por etapa).
+    .leftJoin(otTramos, and(eq(otTramos.etapaId, otEtapas.id), isNull(otTramos.fin)))
+    .leftJoin(usuarios, eq(otTramos.operarioId, usuarios.id))
     .where(and(eq(otEtapas.sector, sector), ne(otEtapas.estado, "terminada"), eq(ordenesTrabajo.estado, "en_produccion")))
     .orderBy(asc(ordenesTrabajo.fechaEntrega), asc(ordenesTrabajo.numero));
   return filas.map((f) => ({
@@ -85,6 +91,7 @@ export async function colaSector(sector: Sector): Promise<TareaCola[]> {
     },
     cliente: f.cliente,
     maquina: f.maquina,
+    operario: f.operario,
     habilitada: Boolean(f.habilitada),
   }));
 }
