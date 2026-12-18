@@ -21,6 +21,8 @@ import {
 import { ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
 import { registrarHistorial } from "@/lib/historial-datos";
 import { numeroDeTexto } from "@/lib/facturacion";
+import { elegirMaquinaInicio } from "@/lib/maquinas";
+import { listarMaquinas } from "@/lib/maquinas-datos";
 
 const VERBO_ACCION: Record<AccionEtapa, string> = {
   iniciar: "inició",
@@ -95,6 +97,15 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
     cierre = r.data;
   }
 
+  // Al iniciar se registra en que maquina se trabaja (validada contra las activas del sector).
+  let maquina: { id: number | null; nombre: string | null } | undefined;
+  if (accion === "iniciar") {
+    const lista = await listarMaquinas();
+    const elegida = elegirMaquinaInicio(String(formData.get("maquina") ?? ""), lista, etapa.sector);
+    if (!elegida.ok) return { error: elegida.error };
+    maquina = { id: elegida.maquinaId, nombre: lista.find((m) => m.id === elegida.maquinaId)?.nombre ?? null };
+  }
+
   const ahora = new Date();
   const r = aplicarAccion(etapa, accion, ahora, cierre);
   if (!r.ok) return { error: r.error };
@@ -109,7 +120,12 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
       // Si otra tablet cambio la tarea mientras tanto, no se pisa.
       const filas = await tx
         .update(otEtapas)
-        .set({ ...cambios, ...(lineaCierre ? { observaciones: anexarEnSql(lineaCierre) } : {}), actualizadoEn: ahora })
+        .set({
+          ...cambios,
+          ...(maquina ? { maquinaId: maquina.id } : {}),
+          ...(lineaCierre ? { observaciones: anexarEnSql(lineaCierre) } : {}),
+          actualizadoEn: ahora,
+        })
         .where(and(eq(otEtapas.id, etapaId), eq(otEtapas.estado, etapa.estado)))
         .returning({ id: otEtapas.id });
       if (filas.length === 0) return false;
@@ -126,6 +142,7 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
         if (otFilas.length === 0) throw new OrdenCambio();
       }
       let resumen = `${ETIQUETA_SECTOR[etapa.sector]}: ${VERBO_ACCION[accion]} la etapa`;
+      if (maquina) resumen += maquina.nombre ? ` en ${maquina.nombre}` : etapa.sector === "extrusion" ? " fuera de planta (tercero)" : "";
       if (cierre) {
         resumen += ` (producido ${numeroAr.format(cierre.producido)} ${ETIQUETA_UNIDAD[cierre.unidad]}, merma ${numeroAr.format(cierre.merma)})`;
       }

@@ -6,6 +6,7 @@ import type { LucideIcon } from "lucide-react";
 import { accionEtapa, type EtapaState } from "@/app/produccion/actions";
 import { ETIQUETA_ACCION, type AccionEtapa } from "@/lib/ot/etapas";
 import { ETIQUETA_UNIDAD, UNIDADES_POR_SECTOR, type Sector, type UnidadProducido } from "@/lib/ot/opciones";
+import { FUERA_DE_PLANTA } from "@/lib/maquinas";
 
 const ICONO: Record<AccionEtapa, LucideIcon> = {
   iniciar: Play,
@@ -32,6 +33,8 @@ export function AccionesEtapa({
   acciones,
   grande = false,
   valoresCierre,
+  maquinas = [],
+  maquinaSugerida = null,
 }: {
   etapaId: number;
   sector: Sector;
@@ -39,6 +42,10 @@ export function AccionesEtapa({
   grande?: boolean;
   /** Para reabrir y volver a terminar: lo cargado la vez anterior. */
   valoresCierre?: { producido: number | null; unidad: UnidadProducido | null; merma: number | null };
+  /** Maquinas activas del sector: al iniciar hay que elegir una. */
+  maquinas?: { id: number; nombre: string }[];
+  /** La que se propone (en extrusion, la de la OT). */
+  maquinaSugerida?: number | null;
 }) {
   const [state, action, pending] = useActionState<EtapaState, FormData>(accionEtapa, undefined);
   const [cerrando, setCerrando] = useState(false);
@@ -59,9 +66,25 @@ export function AccionesEtapa({
                 <Check size={grande ? 24 : 18} aria-hidden="true" /> {ETIQUETA_ACCION[a]}
               </button>
             ) : (
-              <form key={a} action={action}>
+              <form key={a} action={action} className={a === "iniciar" && maquinas.length > 0 ? "flex flex-wrap items-end gap-3" : undefined}>
                 <input type="hidden" name="etapaId" value={etapaId} />
                 <input type="hidden" name="accion" value={a} />
+                {a === "iniciar" && maquinas.length > 0 && (
+                  <label className="etiqueta">
+                    Máquina
+                    <select name="maquina" required defaultValue={maquinaSugerida ?? ""} className={`input ${grande ? "min-w-64 text-xl" : ""}`}>
+                      <option value="" disabled>
+                        Elegí la máquina…
+                      </option>
+                      {maquinas.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.nombre}
+                        </option>
+                      ))}
+                      {sector === "extrusion" && <option value={FUERA_DE_PLANTA}>Fuera de planta (la hace un tercero)</option>}
+                    </select>
+                  </label>
+                )}
                 <button type="submit" disabled={pending} className={`${btn} ${a === "iniciar" || a === "reanudar" ? "btn-primary" : "btn-secondary"} disabled:opacity-60`}>
                   {(() => {
                     const Icono = ICONO[a];

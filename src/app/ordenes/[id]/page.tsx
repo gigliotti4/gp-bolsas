@@ -8,6 +8,7 @@ import { colorFilmTexto, fechaCorta, formatearMinutos, medidaTexto, tintasTexto 
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { etapasDeOrden } from "@/lib/produccion";
+import { listarMaquinas } from "@/lib/maquinas-datos";
 import { remitosDeOrden } from "@/lib/comprobantes";
 import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
 import { hoyIso } from "@/lib/facturacion";
@@ -61,12 +62,13 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const [orden, etapas, remitos, imagen, historial] = await Promise.all([
+  const [orden, etapas, remitos, imagen, historial, maquinas] = await Promise.all([
     cargarOrden(n),
     etapasDeOrden(n),
     remitosDeOrden(n),
     imagenDeOrden(n),
     historialDe("ot", n),
+    listarMaquinas(),
   ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
@@ -118,6 +120,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             ahora={new Date()}
             soloLectura={!puedeEditar || !tienePermiso(usuario, "produccion.tablet")}
             puedeResolver={puedeEditar}
+            maquinas={maquinas}
+            maquinaOt={d.extrusion.maquina}
           />
         </div>
       )}

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { clientes, ordenesTrabajo, otEtapas, type OtEtapa } from "@/db/schema";
+import { clientes, maquinas, ordenesTrabajo, otEtapas, type OtEtapa } from "@/db/schema";
 import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
 import type { Sector } from "@/lib/ot/opciones";
@@ -37,6 +37,8 @@ export type TareaCola = {
     calculo: OtCalculo;
   };
   cliente: string;
+  /** Maquina en la que se esta trabajando (null si no se inicio o la hace un tercero). */
+  maquina: string | null;
   /** Todas las etapas anteriores terminadas: se puede trabajar. */
   habilitada: boolean;
 };
@@ -61,11 +63,13 @@ export async function colaSector(sector: Sector): Promise<TareaCola[]> {
       datos: ordenesTrabajo.datos,
       calculo: ordenesTrabajo.calculo,
       cliente: clientes.razonSocial,
+      maquina: maquinas.nombre,
       habilitada,
     })
     .from(otEtapas)
     .innerJoin(ordenesTrabajo, eq(otEtapas.ordenId, ordenesTrabajo.id))
     .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
+    .leftJoin(maquinas, eq(otEtapas.maquinaId, maquinas.id))
     .where(and(eq(otEtapas.sector, sector), ne(otEtapas.estado, "terminada"), eq(ordenesTrabajo.estado, "en_produccion")))
     .orderBy(asc(ordenesTrabajo.fechaEntrega), asc(ordenesTrabajo.numero));
   return filas.map((f) => ({
@@ -80,6 +84,7 @@ export async function colaSector(sector: Sector): Promise<TareaCola[]> {
       calculo: f.calculo,
     },
     cliente: f.cliente,
+    maquina: f.maquina,
     habilitada: Boolean(f.habilitada),
   }));
 }

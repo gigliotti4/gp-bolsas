@@ -11,6 +11,7 @@ import {
   tramoLargo,
 } from "@/lib/ot/etapas";
 import { formatearMinutos } from "@/lib/ot/formato";
+import { extrusionDeTercero, maquinasDelSector, maquinaSugerida, type MaquinaMinima } from "@/lib/maquinas";
 import {
   ETIQUETA_ESTADO_ETAPA,
   ETIQUETA_SECTOR,
@@ -42,6 +43,8 @@ export function PanelEtapas({
   ahora,
   soloLectura = false,
   puedeResolver = false,
+  maquinas = [],
+  maquinaOt = null,
 }: {
   etapas: OtEtapa[];
   calculo: OtCalculo;
@@ -53,6 +56,10 @@ export function PanelEtapas({
   puedeResolver?: boolean;
   /** Hora de la consulta, para avisar de un tramo en curso demasiado largo. */
   ahora: Date;
+  /** Todas las maquinas: nombre de la de cada etapa y, al iniciar, las del sector. */
+  maquinas?: MaquinaMinima[];
+  /** Extrusora que pide la OT (para proponerla al iniciar). */
+  maquinaOt?: string | null;
 }) {
   return (
     <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -79,6 +86,14 @@ export function PanelEtapas({
             </div>
 
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+              <dt className="text-foreground/70">Máquina</dt>
+              <dd className="text-right font-semibold text-strong">
+                {e.maquinaId
+                  ? (maquinas.find((m) => m.id === e.maquinaId)?.nombre ?? "—")
+                  : e.estado !== "pendiente" && e.sector === "extrusion" && extrusionDeTercero(maquinaOt)
+                    ? "Fuera de planta"
+                    : "—"}
+              </dd>
               <dt className="text-foreground/70">Iniciada</dt>
               <dd className="text-right font-semibold text-strong">
                 {e.iniciadaEn ? fechaHora.format(e.iniciadaEn) : "—"}
@@ -158,6 +173,8 @@ export function PanelEtapas({
                   unidad: e.unidadProducido,
                   merma: e.merma,
                 }}
+                maquinas={maquinasDelSector(maquinas, e.sector).map((m) => ({ id: m.id, nombre: m.nombre }))}
+                maquinaSugerida={maquinaSugerida(maquinas, e.sector, maquinaOt)}
               />
             )}
           </article>

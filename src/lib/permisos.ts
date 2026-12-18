@@ -20,6 +20,7 @@ export const PERMISOS = [
   "facturacion",
   "ventas",
   "produccion.tablet",
+  "produccion.control",
   "vendedores",
   "parametros",
   "actividad",
@@ -44,6 +45,7 @@ export const DETALLE_PERMISO: Record<Permiso, { etiqueta: string; grupo: GrupoPe
   facturacion: { etiqueta: "Registrar facturas y remitos", grupo: "Órdenes de trabajo" },
   ventas: { etiqueta: "Ver el historial de ventas de iPN", grupo: "Administración" },
   "produccion.tablet": { etiqueta: "Usar la tablet de producción", grupo: "Producción" },
+  "produccion.control": { etiqueta: "Control de producción: máquinas y personal de la planta", grupo: "Producción" },
   vendedores: { etiqueta: "Vendedores, comisiones y ver la comisión de cada presupuesto", grupo: "Administración" },
   parametros: { etiqueta: "Parámetros y costos", grupo: "Administración" },
   actividad: { etiqueta: "Ver la actividad de los usuarios (historial de presupuestos y OT)", grupo: "Administración" },
@@ -84,7 +86,7 @@ export function permisosAGuardar(rol: RolPermisos, elegidos: readonly Permiso[])
 }
 
 /** Permisos que dan acceso a la oficina (menu lateral). Sin ninguno, el usuario va a la tablet o a "sin acceso". */
-const DE_OFICINA: readonly Permiso[] = ["presupuestos.ver", "clientes.ver", "articulos.ver", "ordenes.ver", "ventas", "vendedores", "parametros", "actividad"];
+const DE_OFICINA: readonly Permiso[] = ["presupuestos.ver", "clientes.ver", "articulos.ver", "ordenes.ver", "ventas", "vendedores", "parametros", "actividad", "produccion.control"];
 
 export function tieneOficina(permisos: readonly Permiso[]): boolean {
   return DE_OFICINA.some((p) => permisos.includes(p));

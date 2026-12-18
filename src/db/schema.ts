@@ -350,6 +350,48 @@ export const historial = pgTable(
 );
 
 /**
+ * Maquinas de la planta (control de produccion). No se borran: se desactivan,
+ * asi las etapas viejas conservan en que maquina se hicieron. Las horas por
+ * dia y los dias por semana son la base para medir cuanto trabajo cada una.
+ */
+export const maquinas = pgTable(
+  "maquinas",
+  {
+    id: serial("id").primaryKey(),
+    sector: text("sector", { enum: SECTORES }).notNull(),
+    nombre: text("nombre").notNull(),
+    /** En extrusion, el numero con que la OT nombra la maquina ("1", "2", "3"): precarga la tablet. */
+    codigo: text("codigo"),
+    /** Posicion en los listados de la planta. */
+    orden: integer("orden").notNull().default(0),
+    horasPorDia: doublePrecision("horas_por_dia").notNull(),
+    diasPorSemana: integer("dias_por_semana").notNull().default(5),
+    /** La mejor del sector: los reportes la miran aparte. */
+    principal: boolean("principal").notNull().default(false),
+    activa: boolean("activa").notNull().default(true),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("maquinas_nombre_uq").on(t.nombre)],
+);
+
+/**
+ * Personal de la planta (no son usuarios: la tablet es una por sector). Sirve
+ * para saber quien trabajo en cada maquina y para las ausencias.
+ */
+export const operarios = pgTable(
+  "operarios",
+  {
+    id: serial("id").primaryKey(),
+    nombre: text("nombre").notNull(),
+    /** Null: trabaja en varios sectores. */
+    sector: text("sector", { enum: SECTORES }),
+    activo: boolean("activo").notNull().default(true),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("operarios_nombre_uq").on(t.nombre)],
+);
+
+/**
  * Etapas de produccion de una OT: una por sector, en orden fijo
  * (extrusion -> impresion -> confeccion). Se crean al pasar la OT a
  * produccion y las trabaja la tablet de cada sector.
@@ -365,6 +407,8 @@ export const otEtapas = pgTable(
     /** Posicion en la secuencia (1..3). */
     orden: integer("orden").notNull(),
     estado: text("estado", { enum: ESTADOS_ETAPA }).notNull().default("pendiente"),
+    /** Maquina en la que se hizo (la elige la tablet al iniciar). Null: sin dato o extrusion de un tercero. */
+    maquinaId: integer("maquina_id").references(() => maquinas.id),
     /** Primer "iniciar". */
     iniciadaEn: timestamp("iniciada_en"),
     /** Inicio del tramo abierto; null si no esta en curso. */
@@ -725,6 +769,8 @@ export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 export type Usuario = typeof usuarios.$inferSelect;
 export type PresupuestoEvento = typeof presupuestoEventos.$inferSelect;
 export type OtEtapa = typeof otEtapas.$inferSelect;
+export type Maquina = typeof maquinas.$inferSelect;
+export type Operario = typeof operarios.$inferSelect;
 export type Cliente = typeof clientes.$inferSelect;
 export type NuevoCliente = typeof clientes.$inferInsert;
 export type Vendedor = typeof vendedores.$inferSelect;

@@ -11,6 +11,8 @@ import { fechaCorta, formatearMinutos } from "@/lib/ot/formato";
 import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
 import { cargarTarea } from "@/lib/produccion";
 import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
+import { maquinasDelSector, maquinaSugerida } from "@/lib/maquinas";
+import { listarMaquinas } from "@/lib/maquinas-datos";
 import { Cronometro } from "../Cronometro";
 
 export default function TareaPage({ params }: PageProps<"/produccion/[etapaId]">) {
@@ -31,7 +33,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   if (!Number.isInteger(n)) notFound();
   const t = await cargarTarea(n);
   if (!t) notFound();
-  const imagen = await imagenDeOrden(t.orden.o.id);
+  const [imagen, maquinas] = await Promise.all([imagenDeOrden(t.orden.o.id), listarMaquinas()]);
   // La tablet de un sector solo ve las tareas de ese sector.
   if (!esAdmin && t.etapa.sector !== u.sector) notFound();
 
@@ -43,6 +45,8 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   const enProduccion = o.estado === "en_produccion";
   const volver = esAdmin && !u.sector ? `/produccion?sector=${etapa.sector}` : "/produccion";
   const enCurso = etapa.estado === "en_curso";
+  const delSector = maquinasDelSector(maquinas, etapa.sector);
+  const maquinaActual = etapa.maquinaId ? maquinas.find((m) => m.id === etapa.maquinaId)?.nombre : null;
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -65,6 +69,9 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           <span className={`rounded-btn px-3 py-2 text-lg font-semibold ${enCurso ? "bg-brand text-white" : "bg-tint text-brand"}`}>
             {ETIQUETA_ESTADO_ETAPA[etapa.estado]}
           </span>
+          {maquinaActual && (
+            <p className="text-lg font-semibold text-strong">Máquina: {maquinaActual}</p>
+          )}
           <p className="text-base">
             Trabajado:{" "}
             <span className="font-semibold text-strong">
@@ -100,6 +107,8 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           acciones={acciones}
           grande
           valoresCierre={{ producido: etapa.producido, unidad: etapa.unidadProducido, merma: etapa.merma }}
+          maquinas={delSector.map((m) => ({ id: m.id, nombre: m.nombre }))}
+          maquinaSugerida={maquinaSugerida(maquinas, etapa.sector, o.datos.extrusion.maquina)}
         />
       )}
 
