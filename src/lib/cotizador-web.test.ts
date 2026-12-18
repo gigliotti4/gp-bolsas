@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import {
+  CONDICION_WEB,
+  MARGEN_WEB,
+  PRODUCTOS_WEB,
+  SLUGS_PRODUCTO_WEB,
+  cotizarPedido,
+  entradaDesdePedido,
+  pedidoWebSchema,
+  resumenPedido,
+  type PedidoWeb,
+} from "./cotizador-web";
+import { calcularItem, precioVenta } from "./pricing/engine";
+import { PARAMETROS_USD_DEFECTO, tarifasDesdeUsd } from "./pricing/tarifas";
+
+const tarifas = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1645);
+
+const base: PedidoWeb = {
+  producto: "bolsas-tipo-rinon",
+  ancho: 40,
+  largo: 50,
+  espesor: "estandar",
+  colores: 1,
+  caras: 1,
+  cantidad: 5000,
+};
+
+describe("cotizador web", () => {
+  it("cotiza todos los productos del sitio con precio positivo", () => {
+    for (const producto of SLUGS_PRODUCTO_WEB) {
+      const c = cotizarPedido({ ...base, producto }, tarifas);
+      expect(c.precio, producto).toBeGreaterThan(0);
+      expect(c.subtotal).toBeCloseTo(c.precio * c.cantidad, 1);
+    }
+  });
+
+  it("usa el motor del presupuesto: contado, con factura y el margen web", () => {
+    const entrada = entradaDesdePedido(base);
+    expect(entrada).toMatchObject({ material: "A/D", micrones: 60, tipo: "Ab 1 Lado", perforacion: "Riñon", margen: MARGEN_WEB });
+    // Bolsa lateral: el motor recibe alto (ancho del film) x ancho de la bolsa.
+    expect([entrada.ancho, entrada.largo]).toEqual([50, 40]);
+    const r = calcularItem(entrada, tarifas, { conFactura: true });
+    expect(cotizarPedido(base, tarifas).precio).toBeCloseTo(precioVenta(r, "Unid", CONDICION_WEB), 2);
+  });
+
+  it("mas espesor o mas colores cuesta mas", () => {
+    const estandar = cotizarPedido(base, tarifas).precio;
+    expect(cotizarPedido({ ...base, espesor: "reforzada" }, tarifas).precio).toBeGreaterThan(estandar);
+    expect(cotizarPedido({ ...base, colores: 3 }, tarifas).precio).toBeGreaterThan(estandar);
+  });
+
+  it("las bolsas de tubo o con fondo respetan ancho x largo", () => {
+    const camiseta = entradaDesdePedido({ ...base, producto: "bolsas-tipo-camiseta" });
+    const fuelle = entradaDesdePedido({ ...base, producto: "bolsas-rinon-con-fuelle" });
+    expect([camiseta.ancho, camiseta.largo, fuelle.ancho, fuelle.largo]).toEqual([40, 50, 40, 50]);
+  });
+
+  it("los productos sin impresion ignoran los colores y no cobran polimero", () => {
+    const c = cotizarPedido({ ...base, producto: "bolsas-de-consorcio", ancho: 60, largo: 90, colores: 4, caras: 2 }, tarifas);
+    expect(c.entrada.colores).toBe(0);
+    expect(c.polimero).toBe(0);
+    expect(cotizarPedido({ ...base, colores: 2 }, tarifas).polimero).toBeGreaterThan(0);
+  });
+
+  it("las frases genericas vienen impresas a 1 color y 1 cara", () => {
+    const e = entradaDesdePedido({ ...base, producto: "bolsas-ecommerce-con-frases", colores: 0 });
+    expect([e.colores, e.caras, e.pega, e.solapa]).toEqual([1, 1, "Inviolable", true]);
+  });
+
+  it("las laminas separadoras tienen medida fija y la bobina va por kilo sin largo", () => {
+    expect(entradaDesdePedido({ ...base, producto: "laminas-separadoras", ancho: 90, largo: 90 })).toMatchObject({ ancho: 20, largo: 25 });
+    const bobina = cotizarPedido({ ...base, producto: "bobinas-tubo", largo: 0, cantidad: 250.5 }, tarifas);
+    expect(bobina.unidadVenta).toBe("Kg");
+    expect(bobina.entrada.largo).toBe(0);
+  });
+
+  it("valida el pedido y el contacto", () => {
+    expect(pedidoWebSchema.safeParse({ ...base, largo: 0 }).success).toBe(false);
+    expect(pedidoWebSchema.safeParse({ ...base, producto: "bobinas-tubo", largo: 0 }).success).toBe(true);
+    expect(pedidoWebSchema.safeParse({ ...base, cantidad: 10.5 }).success).toBe(false);
+    expect(pedidoWebSchema.safeParse({ ...base, producto: "otra-cosa" }).success).toBe(false);
+    const contacto = { nombre: "Ana", telefono: "11 5555-1234" };
+    expect(pedidoWebSchema.safeParse({ ...base, contacto }).success).toBe(true);
+    expect(pedidoWebSchema.safeParse({ ...base, contacto: { ...contacto, telefono: "123" } }).success).toBe(false);
+    expect(pedidoWebSchema.safeParse({ ...base, contacto: { ...contacto, email: "no-es-mail" } }).success).toBe(false);
+    const vacios = pedidoWebSchema.parse({ ...base, contacto: { ...contacto, email: "", empresa: " " } });
+    expect(vacios.contacto).toEqual({ nombre: "Ana", telefono: "11 5555-1234", empresa: undefined, email: undefined, cuit: undefined });
+  });
+
+  it("arma un resumen legible", () => {
+    expect(resumenPedido(base)).toBe("Bolsas tipo riñón 40x50, estándar, 1 color 1 cara, 5.000 u.");
+    expect(resumenPedido({ ...base, producto: "bobinas-tubo", colores: 0, cantidad: 300 })).toBe(
+      "Bobinas tubo 40 cm de ancho, estándar, lisa, 300 kg",
+    );
+  });
+
+  it("cada perfil usa materiales que existen en las tarifas", () => {
+    for (const perfil of Object.values(PRODUCTOS_WEB)) {
+      expect(tarifas.coefMaterial[perfil.material], perfil.nombre).toBeDefined();
+    }
+  });
+});

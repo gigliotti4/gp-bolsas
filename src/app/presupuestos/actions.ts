@@ -4,7 +4,7 @@ import { and, eq, like, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { ESTADOS_PRESUPUESTO, clientes, comprobantes, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
+import { ESTADOS_PRESUPUESTO, clientes, comprobantes, pedidosWeb, presupuestoEventos, presupuestoItems, presupuestos } from "@/db/schema";
 import { requerirPermiso, type UsuarioSesion } from "@/lib/auth";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { ETIQUETA_TIPO_COMPROBANTE, calcularImportes, formatearNumeroComprobante, parsearComprobante } from "@/lib/facturacion";
@@ -200,6 +200,10 @@ export async function guardarPresupuesto(
     redirect(`/presupuestos/${id}`);
   }
 
+  // Si sale de un pedido del cotizador web, ese pedido queda presupuestado.
+  const pedidoWebTexto = formData.get("pedidoWebId");
+  const pedidoWebId = pedidoWebTexto === null ? NaN : Number(pedidoWebTexto);
+
   // El año de la fabrica: el 31/12 a la noche en Argentina ya es 1/1 en UTC.
   const anio = fechaIso(new Date()).slice(0, 4);
   let nuevoId: number | null = null;
@@ -232,13 +236,22 @@ export async function guardarPresupuesto(
           .returning({ id: presupuestos.id });
 
         await tx.insert(presupuestoItems).values(filasItems(pres.id, calculo.items));
+        const desdeWeb = Number.isInteger(pedidoWebId)
+          ? await tx
+              .update(pedidosWeb)
+              .set({ estado: "convertido", presupuestoId: pres.id, atendidoPor: usuario.id, atendidoEn: new Date() })
+              .where(and(eq(pedidosWeb.id, pedidoWebId), eq(pedidosWeb.estado, "nuevo")))
+              .returning({ id: pedidosWeb.id })
+          : [];
         const n = calculo.items.length;
         await registrarHistorial(tx, {
           entidad: "presupuesto",
           entidadId: pres.id,
           accion: "crear",
           usuarioId: usuario.id,
-          resumen: `Creó el presupuesto ${numero} para ${cliente.razonSocial} (${n} ${n === 1 ? "ítem" : "ítems"})`,
+          resumen:
+            `Creó el presupuesto ${numero} para ${cliente.razonSocial} (${n} ${n === 1 ? "ítem" : "ítems"})` +
+            (desdeWeb.length > 0 ? ` desde el pedido web #${pedidoWebId}` : ""),
         });
         return pres.id;
       });
@@ -249,6 +262,7 @@ export async function guardarPresupuesto(
   }
 
   revalidatePath("/presupuestos");
+  if (Number.isInteger(pedidoWebId)) revalidatePath("/presupuestos/web");
   redirect(`/presupuestos/${nuevoId}`);
 }
 

@@ -269,7 +269,14 @@ function Desglose({ r, unidadVenta }: { r: ResultadoItem; unidadVenta: "Unid" | 
 export type InicialEditor = {
   /** Si viene, se edita ese presupuesto (borrador); si no, se crea uno nuevo. */
   presupuestoId?: number;
-  clienteId: number;
+  /** null: todavia sin cliente (pedido del cotizador web). */
+  clienteId: number | null;
+  /** Pedido web del que sale el presupuesto: al guardar queda marcado como presupuestado. */
+  pedidoWebId?: number;
+  /** Texto para el alta del cliente (empresa o nombre del pedido web). */
+  altaClienteSugerida?: string;
+  /** Contacto del pedido web para precargar el alta del cliente. */
+  datosClienteSugeridos?: { cuit?: string; telefono?: string; email?: string; contacto?: string; canal?: string };
   condicion: Condicion;
   conFactura: boolean;
   validezDias: number;
@@ -350,12 +357,16 @@ export function EditorPresupuesto({
   if (state?.contextoNuevo && state.contextoNuevo !== ctx) setCtx(state.contextoNuevo);
   const { tarifas } = ctx;
 
-  const [clienteId, setClienteId] = useState(inicial ? String(inicial.clienteId) : "");
+  const [clienteId, setClienteId] = useState(inicial?.clienteId ? String(inicial.clienteId) : "");
   // El polimero se precarga segun el cliente (primera compra) hasta que el usuario lo toca.
   // Al editar se respeta lo guardado; al duplicar se vuelve a mirar si el cliente ya compro.
   const editando = inicial?.presupuestoId !== undefined;
   const [cobraPolimero, setCobraPolimero] = useState(() =>
-    editando ? (inicial?.cobraPolimero ?? false) : inicial ? !clientesConCompras.includes(inicial.clienteId) : false,
+    editando || inicial?.clienteId === null
+      ? (inicial?.cobraPolimero ?? false)
+      : inicial
+        ? !clientesConCompras.includes(inicial.clienteId)
+        : false,
   );
   const [polimeroTocado, setPolimeroTocado] = useState(editando);
   const conCompras = useMemo(() => new Set(clientesConCompras), [clientesConCompras]);
@@ -536,6 +547,7 @@ export function EditorPresupuesto({
       {inicial?.presupuestoId !== undefined && (
         <input type="hidden" name="presupuestoId" value={inicial.presupuestoId} />
       )}
+      {inicial?.pedidoWebId !== undefined && <input type="hidden" name="pedidoWebId" value={inicial.pedidoWebId} />}
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-btn border border-line bg-tint px-4 py-3 text-sm">
         <span>
@@ -573,6 +585,15 @@ export function EditorPresupuesto({
             required
             onNuevo={puedeCrearCliente ? setAltaCliente : undefined}
           />
+          {puedeCrearCliente && clienteId === "" && inicial?.altaClienteSugerida && (
+            <button
+              type="button"
+              onClick={() => setAltaCliente(inicial.altaClienteSugerida ?? "")}
+              className="mt-1 text-left text-xs font-semibold text-brand hover:underline"
+            >
+              Dar de alta a «{inicial.altaClienteSugerida}» como cliente nuevo
+            </button>
+          )}
         </Campo>
         <Campo etiqueta="Condición de venta">
           <select value={condicion} onChange={(e) => setCondicion(e.target.value as Condicion)} className="input">
@@ -1007,7 +1028,12 @@ export function EditorPresupuesto({
         </div>
       </section>
       {altaCliente !== null && (
-        <ModalNuevoCliente textoInicial={altaCliente} onCerrar={cerrarAlta} onCreado={clienteCreado} />
+        <ModalNuevoCliente
+          textoInicial={altaCliente}
+          datosIniciales={inicial?.datosClienteSugeridos}
+          onCerrar={cerrarAlta}
+          onCreado={clienteCreado}
+        />
       )}
     </form>
   );

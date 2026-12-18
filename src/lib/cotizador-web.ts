@@ -1,0 +1,333 @@
+import { z } from "zod";
+import { armarDescripcion } from "./descripcion-item";
+import { calcularItem, precioVenta } from "./pricing/engine";
+import {
+  METROS_POR_DEFECTO,
+  PricingError,
+  type CategoriaItem,
+  type Condicion,
+  type ItemEntrada,
+  type PegaItem,
+  type PerforacionItem,
+  type Tarifas,
+  type TipoItem,
+  type UnidadVenta,
+} from "./pricing/types";
+
+/**
+ * Cotizador del sitio web (gpbolsas.com.ar). El visitante elige pocas cosas
+ * (producto, medida, espesor, impresion, cantidad) y el resto sale del perfil
+ * de cada producto, armado con los articulos y ventas reales de iPN
+ * (material y micrones mas usados por tipo de bolsa, dic-2026).
+ *
+ * Puro, sin base ni Next: lo usa el endpoint publico /api/cotizador-web y los tests.
+ * Al visitante solo le llega el precio final: nunca las tarifas ni el desglose.
+ */
+
+/** Condicion de venta con la que se muestra el precio en la web. */
+export const CONDICION_WEB: Condicion = "Contado";
+/** El precio web es con factura (+ IVA aparte): el IVA del material es credito fiscal. */
+export const CON_FACTURA_WEB = true;
+/** Rentabilidad del precio web: la misma que propone el editor de presupuestos. */
+export const MARGEN_WEB = 0.15;
+
+export const ESPESORES_WEB = ["liviana", "estandar", "reforzada"] as const;
+export type EspesorWeb = (typeof ESPESORES_WEB)[number];
+export const ETIQUETA_ESPESOR: Record<EspesorWeb, string> = {
+  liviana: "Liviana",
+  estandar: "Estándar",
+  reforzada: "Reforzada",
+};
+
+export type PerfilProductoWeb = {
+  /** Nombre como en el sitio. */
+  nombre: string;
+  categoria: CategoriaItem;
+  tipo: TipoItem;
+  unidadVenta: UnidadVenta;
+  material: string;
+  colorMaster: string;
+  /** Confeccion de la lista del cliente (adicional del cotizador). "" = ninguna. */
+  adicional: string;
+  perforacion?: PerforacionItem;
+  pega?: PegaItem;
+  solapa?: boolean;
+  /** Micrones por espesor. */
+  micrones: Record<EspesorWeb, number>;
+  /** Si el cliente puede pedirla impresa con su logo. */
+  impresion: boolean;
+  /** Medida fija (ancho x largo en cm): el visitante no la elige. */
+  medidaFija?: { ancho: number; largo: number };
+  /** Bobinas: sin largo, se venden por kilo. */
+  sinLargo?: boolean;
+};
+
+/**
+ * Perfiles por slug del sitio. Micrones: los tres valores mas usados en iPN para
+ * ese tipo de bolsa (el del medio es el mas comun). Material: el mas vendido.
+ * El master (color) no se cobra en la web: el precio es estimado.
+ */
+export const PRODUCTOS_WEB = {
+  "bolsas-tipo-camiseta": {
+    nombre: "Bolsas tipo camiseta",
+    categoria: "bolsa",
+    tipo: "Tubo",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "Camiseta",
+    micrones: { liviana: 25, estandar: 40, reforzada: 60 },
+    impresion: true,
+  },
+  "bolsas-tipo-rinon": {
+    nombre: "Bolsas tipo riñón",
+    categoria: "bolsa",
+    tipo: "Ab 1 Lado",
+    unidadVenta: "Unid",
+    material: "A/D",
+    colorMaster: "Natural",
+    adicional: "Lateral",
+    perforacion: "Riñon",
+    micrones: { liviana: 50, estandar: 60, reforzada: 80 },
+    impresion: true,
+  },
+  "bolsas-rinon-con-fuelle": {
+    nombre: "Bolsas riñón con fuelle",
+    categoria: "bolsa",
+    tipo: "Fuelle",
+    unidadVenta: "Unid",
+    material: "A/D",
+    colorMaster: "Natural",
+    adicional: "Fondo",
+    perforacion: "Riñon",
+    micrones: { liviana: 40, estandar: 50, reforzada: 60 },
+    impresion: true,
+  },
+  "bolsas-ecommerce": {
+    nombre: "Bolsas e-commerce",
+    categoria: "bolsa",
+    tipo: "Ab 1 Lado",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Bco",
+    adicional: "Lateral",
+    pega: "Inviolable",
+    solapa: true,
+    micrones: { liviana: 50, estandar: 60, reforzada: 70 },
+    impresion: true,
+  },
+  "bolsas-ecommerce-con-frases": {
+    nombre: "Bolsas e-commerce con frases genéricas",
+    categoria: "bolsa",
+    tipo: "Ab 1 Lado",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Bco",
+    adicional: "Lateral",
+    pega: "Inviolable",
+    solapa: true,
+    micrones: { liviana: 50, estandar: 60, reforzada: 70 },
+    // Las frases ya vienen impresas (1 color, 1 cara); no lleva el logo del cliente.
+    impresion: false,
+  },
+  "bolsas-de-consorcio": {
+    nombre: "Bolsas de consorcio",
+    categoria: "bolsa",
+    tipo: "Tubo",
+    unidadVenta: "Unid",
+    material: "Rec Tuti",
+    colorMaster: "Negro",
+    adicional: "Fondo",
+    micrones: { liviana: 45, estandar: 55, reforzada: 60 },
+    impresion: false,
+  },
+  "bolsas-de-residuos": {
+    nombre: "Bolsas para residuos",
+    categoria: "bolsa",
+    tipo: "Tubo",
+    unidadVenta: "Unid",
+    material: "A/D",
+    colorMaster: "Negro",
+    adicional: "Fondo",
+    micrones: { liviana: 20, estandar: 25, reforzada: 30 },
+    impresion: false,
+  },
+  "bobinas-tubo": {
+    nombre: "Bobinas tubo",
+    categoria: "bobina",
+    tipo: "Tubo",
+    unidadVenta: "Kg",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "",
+    micrones: { liviana: 28, estandar: 40, reforzada: 60 },
+    impresion: true,
+    sinLargo: true,
+  },
+  "laminas-separadoras": {
+    nombre: "Láminas separadoras",
+    categoria: "bolsa",
+    tipo: "Lamina",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "",
+    micrones: { liviana: 20, estandar: 25, reforzada: 30 },
+    impresion: false,
+    medidaFija: { ancho: 20, largo: 25 },
+  },
+} as const satisfies Record<string, PerfilProductoWeb>;
+
+export type ProductoWeb = keyof typeof PRODUCTOS_WEB;
+export const SLUGS_PRODUCTO_WEB = Object.keys(PRODUCTOS_WEB) as [ProductoWeb, ...ProductoWeb[]];
+
+/** Productos con frases ya impresas de fabrica. */
+const FRASES_IMPRESAS: ReadonlySet<ProductoWeb> = new Set(["bolsas-ecommerce-con-frases"]);
+
+/** Texto opcional: vacio queda como ausente. */
+const textoOpcional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((v) => (v ? v : undefined))
+    .optional();
+
+export const contactoWebSchema = z.object({
+  nombre: z.string().trim().min(2, "Escribí tu nombre.").max(80),
+  telefono: z
+    .string()
+    .trim()
+    .max(30)
+    .refine((t) => t.replace(/\D/g, "").length >= 8, "Escribí un teléfono o WhatsApp válido."),
+  empresa: textoOpcional(120),
+  email: z
+    .string()
+    .trim()
+    .max(120)
+    .optional()
+    .transform((v) => (v ? v : undefined))
+    .pipe(z.email("El email no es válido.").optional()),
+  cuit: textoOpcional(20),
+});
+export type ContactoWeb = z.infer<typeof contactoWebSchema>;
+
+/** Lo que manda el sitio. Sin contacto solo se cotiza; con contacto ademas se guarda el pedido. */
+export const pedidoWebSchema = z
+  .object({
+    producto: z.enum(SLUGS_PRODUCTO_WEB),
+    ancho: z.number().min(5, "El ancho es como mínimo 5 cm.").max(200, "El ancho es como máximo 200 cm."),
+    largo: z.number().min(0).max(300, "El largo es como máximo 300 cm."),
+    espesor: z.enum(ESPESORES_WEB),
+    colores: z.number().int().min(0).max(6),
+    caras: z.number().int().min(1).max(2),
+    cantidad: z.number().positive("La cantidad debe ser mayor a 0.").max(10_000_000),
+    comentario: textoOpcional(500),
+    contacto: contactoWebSchema.optional(),
+  })
+  .superRefine((p, ctx) => {
+    const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
+    if (!perfil.sinLargo && !perfil.medidaFija && p.largo < 5) {
+      ctx.addIssue({ code: "custom", path: ["largo"], message: "El largo es como mínimo 5 cm." });
+    }
+    if (perfil.unidadVenta === "Unid" && !Number.isInteger(p.cantidad)) {
+      ctx.addIssue({ code: "custom", path: ["cantidad"], message: "La cantidad va sin decimales." });
+    }
+  });
+export type PedidoWeb = z.infer<typeof pedidoWebSchema>;
+
+/** Impresion efectiva: los productos sin impresion la ignoran; los de frases traen 1 color en 1 cara. */
+function impresionDe(p: Pick<PedidoWeb, "producto" | "colores" | "caras">): { colores: number; caras: number } {
+  if (FRASES_IMPRESAS.has(p.producto)) return { colores: 1, caras: 1 };
+  const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
+  if (!perfil.impresion || p.colores === 0) return { colores: 0, caras: 1 };
+  return { colores: p.colores, caras: p.caras };
+}
+
+/**
+ * Bolsa lateral (Ab 1 Lado con confeccion Lateral): el motor, como el Excel, carga
+ * "ancho del film (= alto de la bolsa) x ancho de la bolsa". Misma regla que el editor.
+ */
+function esLateral(perfil: PerfilProductoWeb): boolean {
+  return perfil.categoria === "bolsa" && (perfil.adicional === "Lateral" || (perfil.tipo === "Ab 1 Lado" && perfil.adicional !== "Fondo"));
+}
+
+/**
+ * Item del motor que corresponde al pedido de la web (el mismo que precarga el editor).
+ * En la web la medida es como la dice el cliente: ancho (boca) x largo (alto).
+ */
+export function entradaDesdePedido(p: PedidoWeb): ItemEntrada {
+  const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
+  const bolsa = perfil.medidaFija ?? { ancho: p.ancho, largo: perfil.sinLargo ? 0 : p.largo };
+  const medida = esLateral(perfil) ? { ancho: bolsa.largo, largo: bolsa.ancho } : bolsa;
+  const { colores, caras } = impresionDe(p);
+  return {
+    categoria: perfil.categoria,
+    tipo: perfil.tipo,
+    unidadVenta: perfil.unidadVenta,
+    ancho: medida.ancho,
+    largo: medida.largo,
+    micrones: perfil.micrones[p.espesor],
+    material: perfil.material,
+    masterPct: 0,
+    colorMaster: perfil.colorMaster,
+    colores,
+    caras,
+    confeccion: "",
+    adicional: perfil.adicional,
+    extra: 0,
+    margen: MARGEN_WEB,
+    perforacion: perfil.perforacion,
+    pega: perfil.pega,
+    solapa: perfil.solapa,
+    metros: METROS_POR_DEFECTO,
+    polimero: colores > 0 ? { ancho: medida.ancho, largo: medida.largo || medida.ancho } : undefined,
+  };
+}
+
+export type CotizacionWeb = {
+  /** Precio por unidad (o por kg), con factura, sin IVA, condicion contado. */
+  precio: number;
+  unidadVenta: UnidadVenta;
+  cantidad: number;
+  /** precio x cantidad, sin IVA. */
+  subtotal: number;
+  /** Polimero de impresion, por unica vez (0 si no se imprime). */
+  polimero: number;
+  /** Cantidad que sale de una tirada de 1000 m de film: referencia de pedido minimo. */
+  cantidadTirada: number;
+  /** Descripcion armada como en el presupuesto ("Bs Riñon Ab 1/Lado A/D ... "). */
+  descripcion: string;
+  entrada: ItemEntrada;
+};
+
+const centavos = (n: number) => Math.round(n * 100) / 100;
+
+/** Cotiza el pedido con las tarifas del momento. Lanza PricingError si el motor no puede. */
+export function cotizarPedido(p: PedidoWeb, tarifas: Tarifas): CotizacionWeb {
+  const entrada = entradaDesdePedido(p);
+  const r = calcularItem(entrada, tarifas, { conFactura: CON_FACTURA_WEB });
+  const precio = centavos(precioVenta(r, entrada.unidadVenta, CONDICION_WEB));
+  if (!(precio > 0)) throw new PricingError("No se pudo calcular el precio de esa bolsa.");
+  return {
+    precio,
+    unidadVenta: entrada.unidadVenta,
+    cantidad: p.cantidad,
+    subtotal: centavos(precio * p.cantidad),
+    polimero: centavos(r.polimero ?? 0),
+    cantidadTirada: r.cantidadSugerida ?? 0,
+    descripcion: armarDescripcion(entrada),
+    entrada,
+  };
+}
+
+/** Resumen corto del pedido para listados ("Bolsas tipo riñón 40x50, estándar, 1 color 1 cara, 5.000 u."). */
+export function resumenPedido(p: Pick<PedidoWeb, "producto" | "ancho" | "largo" | "espesor" | "colores" | "caras" | "cantidad">): string {
+  const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
+  const medida = perfil.medidaFija ?? { ancho: p.ancho, largo: p.largo };
+  const medidaTexto = perfil.sinLargo ? `${medida.ancho} cm de ancho` : `${medida.ancho}x${medida.largo}`;
+  const { colores, caras } = impresionDe(p);
+  const impresion = colores === 0 ? "lisa" : `${colores} color${colores > 1 ? "es" : ""} ${caras} cara${caras > 1 ? "s" : ""}`;
+  const cantidad = `${p.cantidad.toLocaleString("es-AR")} ${perfil.unidadVenta === "Kg" ? "kg" : "u."}`;
+  return `${perfil.nombre} ${medidaTexto}, ${ETIQUETA_ESPESOR[p.espesor].toLowerCase()}, ${impresion}, ${cantidad}`;
+}

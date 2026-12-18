@@ -8,6 +8,7 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { facturadoPorPresupuesto, totalCompletoSql } from "@/lib/comprobantes";
 import { produccionTerminada, resumenDesdeFacturado } from "@/lib/facturacion";
 import { totalesNvPorPresupuesto } from "@/lib/notas-venta";
+import { pedidosWebNuevos } from "@/lib/pedidos-web";
 import { ETIQUETA_ESTADO_PRESUPUESTO } from "@/lib/presupuesto-estados";
 import { BuscadorPresupuestos } from "./BuscadorPresupuestos";
 
@@ -63,7 +64,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
     .limit(200);
   const aceptados = veFacturacion ? filas.filter((f) => f.estado === "aceptado").map((f) => f.id) : [];
   // Con nota de venta emitida se factura el total de la nota (puede estar ajustada a lo entregado).
-  const [facturado, totalesNv, ots] = await Promise.all([
+  const [facturado, totalesNv, ots, nuevosWeb] = await Promise.all([
     facturadoPorPresupuesto(aceptados),
     totalesNvPorPresupuesto(aceptados),
     aceptados.length > 0
@@ -72,12 +73,25 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos"
           .from(ordenesTrabajo)
           .where(inArray(ordenesTrabajo.presupuestoId, aceptados))
       : Promise.resolve([]),
+    pedidosWebNuevos(),
   ]);
   // Al terminar la produccion (todas sus OT terminadas) se factura.
   const listo = (id: number) => produccionTerminada(ots.filter((o) => o.presupuestoId === id).map((o) => o.estado));
 
   return (
     <>
+      <Link
+        href="/presupuestos/web"
+        className={`mb-4 flex items-center justify-between rounded-btn border px-4 py-3 text-sm hover:underline ${
+          nuevosWeb > 0 ? "border-brand bg-tint font-semibold text-brand" : "border-line"
+        }`}
+      >
+        <span>
+          Pedidos del cotizador web
+          {nuevosWeb > 0 ? `: ${nuevosWeb} ${nuevosWeb === 1 ? "nuevo sin atender" : "nuevos sin atender"}` : ""}
+        </span>
+        <span aria-hidden>→</span>
+      </Link>
       <BuscadorPresupuestos
         key={estado}
         q={q}

@@ -14,6 +14,8 @@ export async function proxy(request: NextRequest) {
   // /login siempre es accesible: la pagina misma redirige si la sesion es valida en la base.
   // (Redirigir aca causaba un bucle con cookies de usuarios borrados o desactivados.)
   if (pathname === "/login") return NextResponse.next();
+  // Cotizador del sitio web: publico, sin sesion (la ruta solo devuelve precios y guarda pedidos).
+  if (pathname === "/api/cotizador-web") return NextResponse.next();
   if (uid === null) {
     return NextResponse.redirect(new URL("/login", request.url));
   }

@@ -21,6 +21,8 @@ import { CANALES_VENTA } from "../lib/canales";
 import { ESTADOS_NOTA_VENTA, UNIDADES_NOTA_VENTA } from "../lib/nota-venta";
 import type { Permiso } from "../lib/permisos";
 import { ACCIONES_HISTORIAL, ENTIDADES_HISTORIAL, type CambioHistorial } from "../lib/historial";
+import { ESTADOS_PEDIDO_WEB } from "../lib/pedidos-web-estados";
+import type { PedidoWeb } from "../lib/cotizador-web";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
 export const ROLES = ["admin", "vendedor", "operario"] as const;
@@ -678,6 +680,46 @@ export const notasVentaItems = pgTable(
   (t) => [index("notas_venta_items_nota_idx").on(t.notaId)],
 );
 
+/**
+ * Pedidos del cotizador del sitio web (gpbolsas.com.ar): bandeja "Pedidos web"
+ * de Presupuestos. Guarda lo que eligio el visitante, su contacto y el precio
+ * estimado que vio. El vendedor lo convierte en presupuesto (presupuesto_id) o lo descarta.
+ */
+export const pedidosWeb = pgTable(
+  "pedidos_web",
+  {
+    id: serial("id").primaryKey(),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+    estado: text("estado", { enum: ESTADOS_PEDIDO_WEB }).notNull().default("nuevo"),
+    /** Lo que mando el sitio, sin el contacto. */
+    pedido: jsonb("pedido").$type<Omit<PedidoWeb, "contacto">>().notNull(),
+    /** Item del motor con el que se cotizo (precarga el editor de presupuestos). */
+    entrada: jsonb("entrada").$type<ItemEntrada>().notNull(),
+    descripcion: text("descripcion").notNull(),
+    resumen: text("resumen").notNull(),
+    /** Precio que vio el visitante: con factura, sin IVA, condicion contado. */
+    precio: doublePrecision("precio").notNull(),
+    unidadVenta: text("unidad_venta").notNull(),
+    cantidad: doublePrecision("cantidad").notNull(),
+    subtotal: doublePrecision("subtotal").notNull(),
+    polimero: doublePrecision("polimero").notNull().default(0),
+    dolar: doublePrecision("dolar").notNull(),
+    parametrosId: integer("parametros_id")
+      .notNull()
+      .references(() => parametrosCosto.id),
+    nombre: text("nombre").notNull(),
+    telefono: text("telefono").notNull(),
+    empresa: text("empresa"),
+    email: text("email"),
+    cuit: text("cuit"),
+    comentario: text("comentario"),
+    presupuestoId: integer("presupuesto_id").references(() => presupuestos.id, { onDelete: "set null" }),
+    atendidoPor: integer("atendido_por").references(() => usuarios.id),
+    atendidoEn: timestamp("atendido_en"),
+  },
+  (t) => [index("pedidos_web_estado_idx").on(t.estado, t.creadoEn)],
+);
+
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 
 export type Usuario = typeof usuarios.$inferSelect;
@@ -702,3 +744,4 @@ export type VentaIpnItemFila = typeof ventasIpnItems.$inferSelect;
 export type NotaVenta = typeof notasVenta.$inferSelect;
 export type NotaVentaItem = typeof notasVentaItems.$inferSelect;
 export type HistorialFila = typeof historial.$inferSelect;
+export type PedidoWebFila = typeof pedidosWeb.$inferSelect;

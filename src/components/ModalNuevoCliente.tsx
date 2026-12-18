@@ -11,6 +11,8 @@ import { BotonIcono } from "./BotonIcono";
 type Props = {
   /** Lo que se habia tipeado en el buscador: precarga la razon social o el CUIT. */
   textoInicial?: string;
+  /** Datos de contacto ya conocidos (p. ej. de un pedido del cotizador web). */
+  datosIniciales?: { cuit?: string; telefono?: string; email?: string; contacto?: string; canal?: string };
   onCerrar: () => void;
   onCreado: (c: ClienteCreado) => void;
 };
@@ -26,7 +28,7 @@ function precarga(texto: string) {
  * Alta rapida de un cliente desde el cotizador. Se monta abierto y va en un
  * portal a <body> para no quedar anidado dentro del <form> del presupuesto.
  */
-export function ModalNuevoCliente({ textoInicial = "", onCerrar, onCreado }: Props) {
+export function ModalNuevoCliente({ textoInicial = "", datosIniciales = {}, onCerrar, onCreado }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, action, pending] = useActionState<AltaRapidaState, FormData>(crearClienteRapido, undefined);
   const inicial = precarga(textoInicial);
@@ -89,7 +91,7 @@ export function ModalNuevoCliente({ textoInicial = "", onCerrar, onCreado }: Pro
             CUIT / CUIL
             <input
               name="cuit"
-              defaultValue={inicial.cuit}
+              defaultValue={inicial.cuit || datosIniciales.cuit}
               inputMode="numeric"
               placeholder="20-12345678-9"
               className="input"
@@ -111,20 +113,20 @@ export function ModalNuevoCliente({ textoInicial = "", onCerrar, onCreado }: Pro
           </label>
           <label className="etiqueta">
             Teléfono
-            <input name="telefono" type="tel" className="input" />
+            <input name="telefono" type="tel" className="input" defaultValue={datosIniciales.telefono} />
           </label>
           <label className="etiqueta">
             Email
-            <input name="email" type="email" className="input" aria-invalid={err.email ? true : undefined} />
+            <input name="email" type="email" className="input" defaultValue={datosIniciales.email} aria-invalid={err.email ? true : undefined} />
             {error("email")}
           </label>
           <label className="etiqueta">
             Contacto
-            <input name="contacto" className="input" />
+            <input name="contacto" className="input" defaultValue={datosIniciales.contacto} />
           </label>
           <label className="etiqueta">
             Canal por el que llegó
-            <select name="canal" defaultValue="" className="input">
+            <select name="canal" defaultValue={datosIniciales.canal ?? ""} className="input">
               <option value="">Sin indicar</option>
               {CANALES_VENTA.map((c) => (
                 <option key={c} value={c}>

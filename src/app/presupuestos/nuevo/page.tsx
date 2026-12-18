@@ -10,8 +10,9 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
 import { presupuestoAlAlcance } from "@/lib/permisos";
+import { cargarPedidoWeb } from "@/lib/pedidos-web";
 import { cargarPresupuesto, clientesConCompras } from "@/lib/presupuestos";
-import { aInicialEditor } from "../inicial-editor";
+import { aInicialEditor, inicialDesdePedidoWeb } from "../inicial-editor";
 import { EditorPresupuesto } from "./EditorPresupuesto";
 
 export default function NuevoPresupuestoPage({ searchParams }: PageProps<"/presupuestos/nuevo">) {
@@ -30,8 +31,9 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
   const clientesVisibles = tienePermiso(usuario, "clientes.todos") ? undefined : eq(clientes.vendedorId, usuario.vendedorId ?? -1);
   const sp = await searchParams;
   const idDuplicar = typeof sp.duplicar === "string" ? Number(sp.duplicar) : NaN;
+  const idPedidoWeb = typeof sp.pedidoWeb === "string" ? Number(sp.pedidoWeb) : NaN;
 
-  const [ctx, filas, origen, articulos, codigosUsados, conCompras] = await Promise.all([
+  const [ctx, filas, origen, articulos, codigosUsados, conCompras, pedidoWeb] = await Promise.all([
     contextoCotizacion(),
     db
       .select({
@@ -49,7 +51,10 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
     articulosParaEditor(),
     codigosUsadosEnPresupuestos(),
     clientesConCompras(),
+    Number.isInteger(idPedidoWeb) ? cargarPedidoWeb(idPedidoWeb) : Promise.resolve(null),
   ]);
+  // Solo se presupuesta un pedido web que sigue en la bandeja.
+  if (Number.isInteger(idPedidoWeb) && (!pedidoWeb || pedidoWeb.estado !== "nuevo")) notFound();
 
   // Solo se duplica un presupuesto que el usuario puede ver.
   if (origen && !presupuestoAlAlcance(usuario, origen.p.vendedorId)) notFound();
@@ -74,13 +79,22 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
           parámetros de hoy.
         </p>
       )}
+      {pedidoWeb && (
+        <p className="mb-4 rounded-btn bg-tint px-4 py-3 text-sm">
+          Presupuesto del <strong>pedido web #{pedidoWeb.id}</strong> de {pedidoWeb.nombre}
+          {pedidoWeb.empresa ? ` (${pedidoWeb.empresa})` : ""}, tel. {pedidoWeb.telefono}. Elegí el cliente o dalo de alta. Los
+          precios se recalcularon con el dólar y los parámetros de hoy; el visitante vio{" "}
+          {new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(pedidoWeb.precio)} por{" "}
+          {pedidoWeb.unidadVenta === "Kg" ? "kg" : "unidad"} (contado).
+        </p>
+      )}
       <EditorPresupuesto
         articulos={articulos}
         codigosUsados={codigosUsados}
         clientesConCompras={conCompras}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
-        inicial={origen ? aInicialEditor(origen, false) : undefined}
+        inicial={origen ? aInicialEditor(origen, false) : pedidoWeb ? inicialDesdePedidoWeb(pedidoWeb) : undefined}
         puedeCrearCliente={puedeCrearCliente}
       />
     </>
