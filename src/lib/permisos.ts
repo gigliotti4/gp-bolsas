@@ -45,7 +45,7 @@ export const DETALLE_PERMISO: Record<Permiso, { etiqueta: string; grupo: GrupoPe
   facturacion: { etiqueta: "Registrar facturas y remitos", grupo: "Órdenes de trabajo" },
   ventas: { etiqueta: "Ver el historial de ventas de iPN", grupo: "Administración" },
   "produccion.tablet": { etiqueta: "Usar la tablet de producción", grupo: "Producción" },
-  "produccion.control": { etiqueta: "Control de producción: máquinas y personal de la planta", grupo: "Producción" },
+  "produccion.control": { etiqueta: "Control de producción: tablero, máquinas y personal de la planta", grupo: "Producción" },
   vendedores: { etiqueta: "Vendedores, comisiones y ver la comisión de cada presupuesto", grupo: "Administración" },
   parametros: { etiqueta: "Parámetros y costos", grupo: "Administración" },
   actividad: { etiqueta: "Ver la actividad de los usuarios (historial de presupuestos y OT)", grupo: "Administración" },

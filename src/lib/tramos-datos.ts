@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, eq, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, isNull, lt, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { maquinas, otEtapas, otTramos, usuarios, type OtTramo } from "@/db/schema";
+import { maquinas, ordenesTrabajo, otEtapas, otTramos, usuarios, type OtTramo } from "@/db/schema";
 import type { Sector } from "./ot/opciones";
 import type { PlanTramos, TramoAbierto } from "./ot/tramos";
 
@@ -51,18 +51,32 @@ export async function guardarPlanTramos(ejecutor: Ejecutor, etapaId: number, pla
   }
 }
 
-export type TramoConNombres = OtTramo & { maquina: string | null; operario: string | null; sector: Sector };
+export type TramoConNombres = OtTramo & {
+  maquina: string | null;
+  operario: string | null;
+  sector: Sector;
+  ordenId: number;
+  numeroOt: string;
+};
 
 async function tramosDonde(filtro: SQL): Promise<TramoConNombres[]> {
   const filas = await db
-    .select({ t: otTramos, maquina: maquinas.nombre, operario: usuarios.nombre, sector: otEtapas.sector })
+    .select({
+      t: otTramos,
+      maquina: maquinas.nombre,
+      operario: usuarios.nombre,
+      sector: otEtapas.sector,
+      ordenId: otEtapas.ordenId,
+      numeroOt: ordenesTrabajo.numero,
+    })
     .from(otTramos)
     .innerJoin(otEtapas, eq(otTramos.etapaId, otEtapas.id))
+    .innerJoin(ordenesTrabajo, eq(otEtapas.ordenId, ordenesTrabajo.id))
     .leftJoin(maquinas, eq(otTramos.maquinaId, maquinas.id))
     .leftJoin(usuarios, eq(otTramos.operarioId, usuarios.id))
     .where(filtro)
     .orderBy(asc(otTramos.inicio), asc(otTramos.id));
-  return filas.map((f) => ({ ...f.t, maquina: f.maquina, operario: f.operario, sector: f.sector }));
+  return filas.map((f) => ({ ...f.t, maquina: f.maquina, operario: f.operario, sector: f.sector, ordenId: f.ordenId, numeroOt: f.numeroOt }));
 }
 
 /** Tramos de una etapa, con el nombre de la maquina y del operario, del mas viejo al mas nuevo. */
@@ -73,4 +87,12 @@ export function tramosDeEtapa(etapaId: number): Promise<TramoConNombres[]> {
 /** Tramos de todas las etapas de una OT. */
 export function tramosDeOrden(ordenId: number): Promise<TramoConNombres[]> {
   return tramosDonde(eq(otEtapas.ordenId, ordenId));
+}
+
+/**
+ * Tramos que tocan el lapso [desde, hasta): los que empezaron antes de `hasta`
+ * y siguen abiertos o terminaron desde `desde` (para el tablero de control).
+ */
+export function tramosEntre(desde: Date, hasta: Date): Promise<TramoConNombres[]> {
+  return tramosDonde(and(lt(otTramos.inicio, hasta), or(isNull(otTramos.fin), gte(otTramos.fin, desde)))!);
 }

@@ -20,6 +20,7 @@ const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean
   { href: "/parametros", label: "Parámetros y costos", permiso: "parametros" },
   { href: "/actividad", label: "Actividad", permiso: "actividad" },
   { href: "/usuarios", label: "Usuarios", soloAdmin: true },
+  { href: "/control", label: "Control de producción", permiso: "produccion.control" },
   { href: "/maquinas", label: "Máquinas y personal", permiso: "produccion.control" },
   { href: "/produccion", label: "Producción (tablet)", permiso: "produccion.tablet" },
 ];

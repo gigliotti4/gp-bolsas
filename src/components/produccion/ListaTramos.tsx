@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { marcaHora } from "@/lib/ot/etapas";
 import { formatearMinutos } from "@/lib/ot/formato";
 import { ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
@@ -22,17 +23,20 @@ function comoTermino(t: TramoConNombres): string {
 
 /**
  * Tramos de trabajo (cada arranque y parada de la maquina) con lo cargado en
- * cada uno. Con `conSector` agrega la columna del sector (detalle de la OT).
+ * cada uno. Con `conSector` agrega la columna del sector (detalle de la OT) y
+ * con `conOt`, la de la OT (tablero de control).
  */
 export function ListaTramos({
   tramos,
   ahora,
   conSector = false,
+  conOt = false,
   grande = false,
 }: {
   tramos: TramoConNombres[];
   ahora: Date;
   conSector?: boolean;
+  conOt?: boolean;
   grande?: boolean;
 }) {
   if (tramos.length === 0) return null;
@@ -41,6 +45,7 @@ export function ListaTramos({
       <table className={`w-full ${grande ? "text-base" : "text-sm"}`}>
         <thead>
           <tr className="border-b border-line text-left text-foreground/70">
+            {conOt && <th className="py-1 pr-3 font-semibold">OT</th>}
             {conSector && <th className="py-1 pr-3 font-semibold">Sector</th>}
             <th className="py-1 pr-3 font-semibold">Desde</th>
             <th className="py-1 pr-3 font-semibold">Hasta</th>
@@ -55,6 +60,13 @@ export function ListaTramos({
         <tbody>
           {tramos.map((t) => (
             <tr key={t.id} className="border-b border-line align-top">
+              {conOt && (
+                <td className="py-1 pr-3 whitespace-nowrap">
+                  <Link href={`/ordenes/${t.ordenId}`} className="font-semibold text-brand hover:underline">
+                    {t.numeroOt}
+                  </Link>
+                </td>
+              )}
               {conSector && <td className="py-1 pr-3">{ETIQUETA_SECTOR[t.sector]}</td>}
               <td className="py-1 pr-3 whitespace-nowrap">{marcaHora(t.inicio)}</td>
               <td className="py-1 pr-3 whitespace-nowrap">{t.fin ? marcaHora(t.fin) : "—"}</td>
