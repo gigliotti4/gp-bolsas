@@ -381,6 +381,25 @@ export const maquinas = pgTable(
  * (extrusion -> impresion -> confeccion). Se crean al pasar la OT a
  * produccion y las trabaja la tablet de cada sector.
  */
+/**
+ * Pantallas de TV de la planta: cada una muestra lo que tiene que hacer un sector, sin login.
+ * La tele entra con su codigo (/tv/CODIGO); quitar la pantalla o cambiarle el codigo la corta.
+ */
+export const pantallas = pgTable(
+  "pantallas",
+  {
+    id: serial("id").primaryKey(),
+    nombre: text("nombre").notNull(),
+    sector: text("sector", { enum: SECTORES }).notNull(),
+    /** LARGO_CODIGO caracteres de ALFABETO_CODIGO (src/lib/pantalla.ts), sin guion. */
+    codigo: text("codigo").notNull(),
+    /** Ultima vez que la tele pidio la pantalla (se anota cada 5 minutos como mucho). */
+    ultimoAccesoEn: timestamp("ultimo_acceso_en"),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("pantallas_codigo_uq").on(t.codigo)],
+);
+
 export const otEtapas = pgTable(
   "ot_etapas",
   {
@@ -793,6 +812,7 @@ export type Usuario = typeof usuarios.$inferSelect;
 export type PresupuestoEvento = typeof presupuestoEventos.$inferSelect;
 export type OtEtapa = typeof otEtapas.$inferSelect;
 export type Maquina = typeof maquinas.$inferSelect;
+export type Pantalla = typeof pantallas.$inferSelect;
 export type OtTramo = typeof otTramos.$inferSelect;
 export type Cliente = typeof clientes.$inferSelect;
 export type NuevoCliente = typeof clientes.$inferInsert;

@@ -134,6 +134,13 @@
       "when": 1797604140673,
       "tag": "0018_personal_usuarios",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797856620604,
+      "tag": "0019_pantallas",
+      "breakpoints": true
     }
   ]
 }

@@ -3,8 +3,11 @@ import { AppShell } from "@/components/AppShell";
 import Link from "next/link";
 import { requerirPermiso } from "@/lib/auth";
 import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
+import { ZONA_HORARIA } from "@/lib/ot/formato";
+import { listarPantallas } from "@/lib/pantallas-datos";
 import { ETIQUETA_SECTOR, SECTORES } from "@/lib/ot/opciones";
 import { FilaMaquina, NuevaMaquinaForm } from "./MaquinaForms";
+import { FilaPantalla, NuevaPantallaForm, type PantallaFila } from "./Pantallas";
 
 export default function MaquinasPage() {
   return (
@@ -18,10 +21,33 @@ export default function MaquinasPage() {
 
 const TH = "px-3 py-3";
 
+const fechaHora = new Intl.DateTimeFormat("es-AR", {
+  timeZone: ZONA_HORARIA,
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+/** La tele pide la pantalla cada 30 s y el acceso se anota cada 5 min: 10 min sin noticias es que se apago o perdio conexion. */
+const CONECTADA_MS = 10 * 60_000;
+
 async function Contenido() {
   const u = await requerirPermiso("produccion.control");
-  const [maquinas, personal] = await Promise.all([listarMaquinas(), listarOperarios()]);
+  const [maquinas, personal, teles] = await Promise.all([listarMaquinas(), listarOperarios(), listarPantallas()]);
   const activos = personal.filter((o) => o.activo).length;
+  const ahora = new Date();
+  const filasPantallas: PantallaFila[] = teles.map((p) => {
+    const conectada = p.ultimoAccesoEn !== null && ahora.getTime() - p.ultimoAccesoEn.getTime() < CONECTADA_MS;
+    return {
+      id: p.id,
+      nombre: p.nombre,
+      sector: p.sector,
+      codigo: p.codigo,
+      conectada,
+      conexion: conectada ? "Conectada" : p.ultimoAccesoEn ? `Última vez ${fechaHora.format(p.ultimoAccesoEn)}` : "Nunca se conectó",
+    };
+  });
 
   return (
     <div className="flex flex-col gap-10">
@@ -108,6 +134,38 @@ async function Contenido() {
             );
           })}
         </div>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg">Pantallas de TV</h2>
+        <p className="max-w-3xl text-sm">
+          Cada sector puede tener una tele que muestra qué hace cada máquina, qué sigue y qué viene de otro sector. Se
+          actualiza sola cada 30 segundos y no pide usuario: la tele entra con el enlace de su pantalla, o abriendo{" "}
+          <span className="font-mono font-semibold text-strong">/tv</span> y escribiendo el código. Si un código se filtra,
+          dale uno nuevo: la tele que tenía el anterior deja de ver la pantalla.
+        </p>
+        {filasPantallas.length > 0 && (
+          <div className="overflow-x-auto rounded-btn border border-line">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-tint text-xs uppercase tracking-wide">
+                <tr>
+                  <th className={TH}>Nombre</th>
+                  <th className={TH}>Sector</th>
+                  <th className={TH}>Código</th>
+                  <th className={TH}>Enlace</th>
+                  <th className={TH}>Conexión</th>
+                  <th className={TH} />
+                </tr>
+              </thead>
+              <tbody>
+                {filasPantallas.map((p) => (
+                  <FilaPantalla key={p.id} p={p} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <NuevaPantallaForm />
       </section>
     </div>
   );

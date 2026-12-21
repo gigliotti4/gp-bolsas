@@ -3,7 +3,8 @@ import type { NextRequest } from "next/server";
 import { COOKIE_SESION, verificarSesion } from "@/lib/session-token";
 
 /**
- * Redireccion rapida: sin una cookie de sesion valida solo se puede ver /login.
+ * Redireccion rapida: sin una cookie de sesion valida solo se puede ver /login
+ * y las rutas publicas de abajo (cotizador del sitio y pantallas de TV).
  * Es una primera barrera optimista. La verificacion real (usuario existente,
  * activo y con el rol correcto) se repite en cada pagina y accion.
  */
@@ -16,6 +17,8 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/login") return NextResponse.next();
   // Cotizador del sitio web: publico, sin sesion (la ruta solo devuelve precios y guarda pedidos).
   if (pathname === "/api/cotizador-web") return NextResponse.next();
+  // Pantallas de TV de la planta: entran con el codigo de la pantalla, sin sesion (solo muestran la cola de un sector).
+  if (pathname === "/tv" || pathname.startsWith("/tv/")) return NextResponse.next();
   if (uid === null) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
