@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
 import "./globals.css";
+import { COLOR_MARCA } from "@/lib/pwa";
 
 const montserrat = Montserrat({
   variable: "--font-montserrat",
@@ -10,7 +11,12 @@ const montserrat = Montserrat({
 export const metadata: Metadata = {
   title: "GP Bolsas | Cotizador",
   description: "Sistema interno de cotizaciones de GP Bolsas",
+  applicationName: "GP Bolsas",
+  // Se instala como app (src/lib/pwa.ts); en iPhone y iPad, "Agregar a inicio".
+  appleWebApp: { capable: true, title: "GP Bolsas", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: COLOR_MARCA };
 
 const SCRIPT_TEMA = `(function(){try{var t=localStorage.getItem("tema");var d=t==="oscuro"||((!t||t==="sistema")&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light"}catch(e){}})()`;
 

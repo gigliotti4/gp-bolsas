@@ -1,9 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { COLOR_TV } from "@/lib/pwa";
 
 export const metadata: Metadata = {
   title: "Pantalla de producción | GP Bolsas",
   robots: { index: false, follow: false },
+  // App propia de las teles (no la del sistema): a pantalla completa, abre la ultima pantalla.
+  manifest: "/tv/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "GP Bolsas TV", statusBarStyle: "black-translucent" },
 };
+
+export const viewport: Viewport = { themeColor: COLOR_TV };
 
 /**
  * Pantallas de TV de la planta: siempre en tema oscuro (refleja menos bajo las luces

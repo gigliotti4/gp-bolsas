@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { COOKIE_ULTIMA_PANTALLA } from "@/lib/pwa";
 
 const CADA_MS = 30_000;
 /** Cada tanto se recarga la pagina entera, para no arrastrar memoria dias enteros. */
@@ -38,6 +39,11 @@ export function Refresco({ codigo, actualizado }: { codigo: string; actualizado:
   const router = useRouter();
   const [sinConexion, setSinConexion] = useState(false);
   const ofrecerPantallaCompleta = useSyncExternalStore(suscribirPantallaCompleta, faltaPantallaCompleta, () => false);
+
+  useEffect(() => {
+    // La app instalada de las teles abre directo en esta pantalla la proxima vez.
+    document.cookie = `${COOKIE_ULTIMA_PANTALLA}=${codigo}; path=/tv; max-age=31536000; SameSite=Lax`;
+  }, [codigo]);
 
   useEffect(() => {
     window.addEventListener("keydown", pedirPantallaCompleta);
