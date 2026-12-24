@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 const CADA_MS = 30_000;
@@ -8,16 +8,45 @@ const CADA_MS = 30_000;
 const RECARGA_COMPLETA_MS = 6 * 60 * 60_000;
 const cargadaEn = Date.now();
 
+function suscribirPantallaCompleta(avisar: () => void) {
+  document.addEventListener("fullscreenchange", avisar);
+  return () => document.removeEventListener("fullscreenchange", avisar);
+}
+/** El navegador deja pasar a pantalla completa y todavia no esta. */
+const faltaPantallaCompleta = () => document.fullscreenEnabled && !document.fullscreenElement;
+
+/**
+ * Pasa a pantalla completa (sin la barra del navegador) con cualquier tecla del
+ * control o un toque: el navegador solo lo permite despues de un gesto de alguien.
+ */
+function pedirPantallaCompleta(e: KeyboardEvent | PointerEvent) {
+  if (e instanceof KeyboardEvent && e.key === "Escape") return;
+  if (!faltaPantallaCompleta()) return;
+  void document.documentElement.requestFullscreen?.().catch(() => {});
+}
+
 /**
  * La tele no tiene quien la toque: pide la pantalla de nuevo cada 30 segundos y
  * al volver a estar visible. Antes prueba la conexion con un pedido chico: si el
  * refresco de Next falla, el navegador salta a su pagina de error y la tele queda
  * sin datos. Sin conexion deja lo ultimo y lo avisa. Tambien pide que la pantalla
- * no se apague (Wake Lock), donde el navegador lo permite.
+ * no se apague (Wake Lock), donde el navegador lo permite. Con OK en el control
+ * pasa a pantalla completa; la recarga de cada 6 horas no se hace en pantalla
+ * completa, porque la sacaria de ahi y no hay quien vuelva a apretar OK.
  */
 export function Refresco({ codigo, actualizado }: { codigo: string; actualizado: string }) {
   const router = useRouter();
   const [sinConexion, setSinConexion] = useState(false);
+  const ofrecerPantallaCompleta = useSyncExternalStore(suscribirPantallaCompleta, faltaPantallaCompleta, () => false);
+
+  useEffect(() => {
+    window.addEventListener("keydown", pedirPantallaCompleta);
+    window.addEventListener("pointerdown", pedirPantallaCompleta);
+    return () => {
+      window.removeEventListener("keydown", pedirPantallaCompleta);
+      window.removeEventListener("pointerdown", pedirPantallaCompleta);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelado = false;
@@ -38,7 +67,7 @@ export function Refresco({ codigo, actualizado }: { codigo: string; actualizado:
       if (cancelado) return;
       setSinConexion(!ok);
       if (!ok) return;
-      if (Date.now() - cargadaEn > RECARGA_COMPLETA_MS) window.location.reload();
+      if (Date.now() - cargadaEn > RECARGA_COMPLETA_MS && !document.fullscreenElement) window.location.reload();
       else router.refresh();
     }
 
@@ -74,6 +103,9 @@ export function Refresco({ codigo, actualizado }: { codigo: string; actualizado:
       Sin conexión con el sistema: se ve lo último, de las {actualizado}. Se reintenta solo.
     </p>
   ) : (
-    <p>Actualizado a las {actualizado} · se actualiza solo cada 30 segundos</p>
+    <p>
+      Actualizado a las {actualizado} · se actualiza solo cada 30 segundos
+      {ofrecerPantallaCompleta && <strong className="text-strong"> · Apretá OK en el control para verla en pantalla completa</strong>}
+    </p>
   );
 }
