@@ -1,0 +1,56 @@
+# GP Bolsas en el servidor propio (droplet gp-bolsas de DigitalOcean): Postgres 18, las
+# migraciones y la app. Vive en /srv/gp-bolsas junto a .env (secretos, chmod 600, lo crea
+# preparar.sh) y lo levanta recibir.sh con la version publicada:
+#
+#   VERSION=<commit> docker compose -f /srv/gp-bolsas/compose.yaml up -d --wait
+#
+# Las imagenes no se arman aca: las arma GitHub Actions y las manda por SSH (ver recibir.sh).
+# Caddy (Caddyfile) pone el dominio con HTTPS y le pasa los pedidos a la app por 127.0.0.1:3000.
+# Sin zona horaria propia (UTC), como en Vercel: el sistema calcula la hora de la fabrica.
+
+name: gp-bolsas
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?falta POSTGRES_PASSWORD}
+      POSTGRES_DB: gp_bolsas
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gp", "-d", "gp_bolsas"]
+      interval: 5s
+      retries: 20
+
+  # Aplica las migraciones de drizzle/ y termina; la app nueva arranca solo si salieron bien
+  # (si fallan, sigue atendiendo la version anterior).
+  migrar:
+    image: gp-bolsas-migrar:${VERSION:?falta VERSION}
+    environment:
+      DATABASE_URL: postgres://gp:${POSTGRES_PASSWORD}@postgres:5432/gp_bolsas
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    image: gp-bolsas-app:${VERSION:?falta VERSION}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://gp:${POSTGRES_PASSWORD}@postgres:5432/gp_bolsas
+      SESSION_SECRET: ${SESSION_SECRET:?falta SESSION_SECRET}
+      COTIZADOR_WEB_ORIGENES: ${COTIZADOR_WEB_ORIGENES:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      start_period: 20s
+      retries: 6
+    depends_on:
+      migrar: { condition: service_completed_successfully }
+
+volumes:
+  postgres:

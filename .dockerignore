@@ -1,0 +1,13 @@
+# Lo que no entra en la imagen del servidor (Dockerfile).
+.git
+.github
+.claude
+.vercel
+.next
+node_modules
+.data
+coverage
+*.tsbuildinfo
+npm-debug.log*
+# Secretos: el servidor recibe las variables al arrancar, nunca adentro de la imagen.
+.env*

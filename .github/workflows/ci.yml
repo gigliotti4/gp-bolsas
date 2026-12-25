@@ -1,15 +1,12 @@
-# Integracion continua y migraciones automaticas.
+# Integracion continua y publicacion.
 #
-# verificar  en cada push y pull request: migraciones desde cero en un Postgres 18
-#            (la version de Neon), migracion faltante, tipos, lint, tests y build.
-# migrar     solo en push a main (Neon produccion) o a pruebas (rama pruebas de Neon),
-#            despues de verificar. Usa el secreto DATABASE_URL_UNPOOLED del entorno
-#            de GitHub "produccion" o "pruebas".
-#
-# Vercel despliega solo en cada push. Para que produccion no publique codigo nuevo
-# antes de migrar, en Vercel > Settings > Deployment Checks se exigen
-# "CI / verificar" y "CI / migrar": Vercel compila, pero no pasa el deploy a
-# produccion hasta que esos dos checks den OK.
+# verificar  en cada push y pull request: migraciones desde cero en un Postgres 18,
+#            migracion faltante, tipos, lint, tests y build.
+# desplegar  solo en push a main, despues de verificar: arma las imagenes (Dockerfile) y las
+#            manda al droplet gp-bolsas por SSH. La llave (secreto DEPLOY_SSH_KEY del entorno
+#            de GitHub "servidor") solo puede correr servidor/recibir.sh, que migra y publica.
+# migrar     solo en push a pruebas: migraciones en la rama pruebas de Neon (el entorno de
+#            pruebas de Vercel), con el secreto DATABASE_URL_UNPOOLED del entorno "pruebas".
 
 name: CI
 
@@ -73,10 +70,10 @@ jobs:
 
   migrar:
     needs: verificar
-    if: github.event_name == 'push' && (github.ref_name == 'main' || github.ref_name == 'pruebas')
+    if: github.event_name == 'push' && github.ref_name == 'pruebas'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ github.ref_name == 'main' && 'produccion' || 'pruebas' }}
+    environment: pruebas
     # Nunca dos migraciones a la vez sobre la misma base, y nunca cortar una a la mitad.
     concurrency:
       group: migrar-${{ github.ref_name }}
@@ -97,3 +94,48 @@ jobs:
             exit 1
           fi
           npm run db:migrate
+
+  desplegar:
+    needs: verificar
+    if: github.event_name == 'push' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: servidor
+    # Una publicacion por vez; si llegan dos pushes seguidos, el segundo espera.
+    concurrency:
+      group: desplegar
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Armar las imagenes
+        run: |
+          for destino in app migrar; do
+            docker buildx build --target "$destino" --load \
+              --cache-from type=gha --cache-to type=gha,mode=max \
+              -t "gp-bolsas-$destino:$GITHUB_SHA" .
+          done
+
+      - name: Clave SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          # Sin los \r que puede dejar el pegado desde Windows: ssh no lee la llave con ellos.
+          printf '%s\n' "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+
+      - name: Publicar en el droplet
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: |
+          docker save "gp-bolsas-app:$GITHUB_SHA" "gp-bolsas-migrar:$GITHUB_SHA" | gzip -1 |
+            ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "deploy@$DEPLOY_HOST" "$GITHUB_SHA"
+
+      - name: Borrar la clave
+        if: always()
+        run: rm -f ~/.ssh/deploy

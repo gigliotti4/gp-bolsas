@@ -1,0 +1,8 @@
+# Caddy en el droplet gp-bolsas (/etc/caddy/Caddyfile, lo instala preparar.sh). Saca y renueva
+# solo el certificado HTTPS; el dominio necesita un registro A en el DNS de gpbolsas.com.ar
+# (Hostinger) que apunte a la IP del droplet.
+
+sistema.gpbolsas.com.ar {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+}
