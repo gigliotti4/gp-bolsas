@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "origin": {
+    "base_url": "https://api.anthropic.com",
+    "organization_id": "3006348f-00d5-4072-bd7c-62b89598252c",
+    "workspace_id": "wrkspc_015u776EcuqJ8mrJ8MPuAvYA"
+  },
+  "resources": {
+    "./anthropic/agents/asistente-web.md": {
+      "kind": "agent",
+      "id": "agent_01FSvhi2f79nNgyXwke3eLXe",
+      "version": "1",
+      "hash": "20c55555f55f5263576fc57fa83d9c71",
+      "stamp": "1"
+    },
+    "./anthropic/environments/asistente-web.yaml": {
+      "kind": "environment",
+      "id": "env_016Wb9KCAWRKRMTStE5pfcLT",
+      "hash": "eb193c95deabb47ce92d05ab26e7448e",
+      "stamp": "2026-12-26T00:07:19.304117Z"
+    }
+  }
+}

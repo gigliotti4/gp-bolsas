@@ -184,3 +184,25 @@ cuenta; esa asignacion de cuentas es inferida y falta confirmarla con el dueno.
 El historial se ve en **Ventas (iPN)** (quien tenga el permiso de facturacion): busqueda por cliente, CUIT, numero,
 vendedor o articulo, filtros por tipo, cuenta y meses, totales del filtro y el detalle de cada comprobante con sus
 renglones y costos. La ficha de cada cliente muestra sus ultimas compras con un enlace a todas.
+
+## Asistente del sitio (Gepé)
+
+Chat de gpbolsas.com.ar hecho con Claude Managed Agents (beta de Anthropic, modelo Claude Haiku 5.5): Anthropic corre el agente y este servidor contesta sus dos herramientas, `cotizar` (el motor del cotizador web) y `dejar_pedido` (la bandeja "Pedidos web"; el visitante confirma un resumen antes de que se guarde). Las charlas quedan en `/presupuestos/web/charlas`.
+
+Definicion versionada en `anthropic/` (se aplica con el CLI `ant`, que guarda los ids en `claude-lock.json`):
+
+```bash
+docker compose exec -T app npx tsx scripts/generar-agente-asistente.ts   # despues de tocar src/lib/asistente-web.ts
+ant apply --dry-run anthropic/agents/asistente-web.md anthropic/environments/asistente-web.yaml
+ant apply anthropic/agents/asistente-web.md anthropic/environments/asistente-web.yaml   # crea o actualiza (pide confirmar)
+```
+
+En el servidor, en `/srv/gp-bolsas/.env`: `ANTHROPIC_API_KEY` (clave del mismo workspace de la Console donde se hizo `ant apply`), `ASISTENTE_AGENTE_ID` y `ASISTENTE_ENTORNO_ID` (de `claude-lock.json`) y `ASISTENTE_WEB_ACTIVO=1`; despues `volver.sh "$(cat version)"` para que la app tome las variables. `ASISTENTE_WEB_ACTIVO=0` lo apaga (el chat avisa que no esta disponible y ofrece WhatsApp). Cada charla tiene un tope de gasto de USD 0,20 que corta Anthropic, 30 mensajes y limites por IP; conviene ademas un limite de gasto mensual en la Console. En el sitio: `PUBLIC_ASISTENTE_API` y `PUBLIC_ASISTENTE_ACTIVO=true` en `.env.production`.
+
+Probarlo sin el sitio (base local, credencial de `ant auth login`):
+
+```bash
+docker compose exec -T -e ASISTENTE_WEB_ACTIVO=1 -e ASISTENTE_AGENTE_ID=agent_... -e ASISTENTE_ENTORNO_ID=env_... \
+  -e ANTHROPIC_AUTH_TOKEN="$(ant auth print-credentials --access-token)" \
+  app npx tsx --conditions=react-server --env-file-if-exists=.env.local scripts/probar-asistente.ts "Hola" "Bolsas camiseta 40x50 con logo, 5000"
+```

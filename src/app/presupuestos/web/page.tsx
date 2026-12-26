@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
+import { CharlaAsistente } from "@/components/CharlaAsistente";
+import { NOMBRE_ASISTENTE } from "@/lib/asistente-web";
+import { mensajesDeConversaciones } from "@/lib/asistente-web-datos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { listarPedidosWeb } from "@/lib/pedidos-web";
 import { ESTADOS_PEDIDO_WEB, ETIQUETA_ESTADO_PEDIDO_WEB, type EstadoPedidoWeb } from "@/lib/pedidos-web-estados";
@@ -40,6 +43,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
       ? (sp.estado as EstadoPedidoWeb | "todos")
       : "nuevo";
   const pedidos = await listarPedidosWeb(estado);
+  const charlas = await mensajesDeConversaciones(pedidos.flatMap((p) => (p.conversacionId ? [p.conversacionId] : [])));
 
   const filtros: { valor: EstadoPedidoWeb | "todos"; etiqueta: string }[] = [
     ...ESTADOS_PEDIDO_WEB.map((e) => ({ valor: e, etiqueta: ETIQUETA_ESTADO_PEDIDO_WEB[e] })),
@@ -49,9 +53,9 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
   return (
     <>
       <p className="mb-4 text-sm">
-        Lo que cotizaron los clientes en gpbolsas.com.ar. El precio es el que vieron en la web (contado, con factura, sin
-        IVA, con el dólar y los parámetros de ese momento). <strong>Crear presupuesto</strong> abre el editor con la bolsa
-        cargada para elegir o dar de alta el cliente.
+        Lo que cotizaron los clientes en gpbolsas.com.ar, en el cotizador o charlando con {NOMBRE_ASISTENTE}, el asistente del sitio. El precio es el que
+        vieron en la web (contado, con factura, sin IVA, con el dólar y los parámetros de ese momento).{" "}
+        <strong>Crear presupuesto</strong> abre el editor con la bolsa cargada para elegir o dar de alta el cliente.
       </p>
       <nav className="mb-4 flex flex-wrap gap-2 text-sm" aria-label="Filtrar por estado">
         {filtros.map((f) => (
@@ -63,7 +67,10 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
             {f.etiqueta}
           </Link>
         ))}
-        <Link href="/presupuestos" className="ml-auto self-center text-sm hover:underline">
+        <Link href="/presupuestos/web/charlas" className="ml-auto self-center text-sm hover:underline">
+          Charlas con {NOMBRE_ASISTENTE}
+        </Link>
+        <Link href="/presupuestos" className="self-center text-sm hover:underline">
           ← Presupuestos
         </Link>
       </nav>
@@ -81,7 +88,8 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
                   #{p.id} · {p.empresa ? `${p.empresa} (${p.nombre})` : p.nombre}
                 </p>
                 <p className="text-xs">
-                  {fecha.format(p.creadoEn)} · {ETIQUETA_ESTADO_PEDIDO_WEB[p.estado]}
+                  {fecha.format(p.creadoEn)} · {p.origen === "asistente" ? `Chat con ${NOMBRE_ASISTENTE}` : "Cotizador"} ·{" "}
+                  {ETIQUETA_ESTADO_PEDIDO_WEB[p.estado]}
                   {p.presupuestoId && p.presupuestoNumero && (
                     <>
                       {" "}
@@ -112,6 +120,14 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
                 {p.cuit && <span>CUIT {p.cuit}</span>}
               </p>
               {p.comentario && <p className="mt-2 rounded-btn bg-tint px-3 py-2 whitespace-pre-line">{p.comentario}</p>}
+              {p.conversacionId && (
+                <details className="mt-2">
+                  <summary className="cursor-pointer font-semibold text-brand">Ver la charla con {NOMBRE_ASISTENTE}</summary>
+                  <div className="mt-2">
+                    <CharlaAsistente mensajes={charlas.get(p.conversacionId) ?? []} />
+                  </div>
+                </details>
+              )}
               {puedeEditar && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {p.estado === "nuevo" && (

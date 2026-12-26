@@ -17,6 +17,8 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/login") return NextResponse.next();
   // Cotizador del sitio web: publico, sin sesion (la ruta solo devuelve precios y guarda pedidos).
   if (pathname === "/api/cotizador-web") return NextResponse.next();
+  // Asistente virtual del sitio: publico, sin sesion (cotiza y deja pedidos, como el cotizador).
+  if (pathname === "/api/asistente-web") return NextResponse.next();
   // Pantallas de TV de la planta: entran con el codigo de la pantalla, sin sesion (solo muestran la cola de un sector).
   if (pathname === "/tv" || pathname.startsWith("/tv/")) return NextResponse.next();
   if (uid === null) {

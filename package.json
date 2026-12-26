@@ -17,6 +17,7 @@
     "db:copiar-a-pg": "tsx --env-file-if-exists=.env.local --env-file-if-exists=.env.production.local src/db/copiar-pglite-a-pg.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@electric-sql/pglite": "^0.6.2",
     "@react-pdf/renderer": "^4.9.2",
     "bcryptjs": "^3.0.3",

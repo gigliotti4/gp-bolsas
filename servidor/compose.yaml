@@ -42,6 +42,11 @@ services:
       DATABASE_URL: postgres://gp:${POSTGRES_PASSWORD}@postgres:5432/gp_bolsas
       SESSION_SECRET: ${SESSION_SECRET:?falta SESSION_SECRET}
       COTIZADOR_WEB_ORIGENES: ${COTIZADOR_WEB_ORIGENES:-}
+      # Asistente del sitio (Gepé): apagado salvo ASISTENTE_WEB_ACTIVO=1 con la clave y los ids de claude-lock.json.
+      ASISTENTE_WEB_ACTIVO: ${ASISTENTE_WEB_ACTIVO:-0}
+      ASISTENTE_AGENTE_ID: ${ASISTENTE_AGENTE_ID:-}
+      ASISTENTE_ENTORNO_ID: ${ASISTENTE_ENTORNO_ID:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:

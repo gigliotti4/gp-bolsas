@@ -141,6 +141,13 @@
       "when": 1797856620604,
       "tag": "0019_pantallas",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798241470766,
+      "tag": "0020_asistente_web",
+      "breakpoints": true
     }
   ]
 }

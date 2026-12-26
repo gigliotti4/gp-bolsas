@@ -11,11 +11,15 @@ export async function guardarPedidoWeb(
   pedido: PedidoWeb & { contacto: NonNullable<PedidoWeb["contacto"]> },
   cot: CotizacionWeb,
   ctx: ContextoCotizacion,
+  asistente?: { conversacionId: number; evento: string },
 ): Promise<number> {
   const { contacto, ...resto } = pedido;
   const [fila] = await db
     .insert(pedidosWeb)
     .values({
+      origen: asistente ? "asistente" : "cotizador",
+      conversacionId: asistente?.conversacionId ?? null,
+      eventoAsistente: asistente?.evento ?? null,
       pedido: resto,
       entrada: cot.entrada,
       descripcion: cot.descripcion,
@@ -34,8 +38,17 @@ export async function guardarPedidoWeb(
       cuit: contacto.cuit ?? null,
       comentario: pedido.comentario ?? null,
     })
+    // El mismo llamado del asistente puede llegar dos veces: devuelve el pedido que ya esta.
+    .onConflictDoNothing({ target: pedidosWeb.eventoAsistente })
     .returning({ id: pedidosWeb.id });
-  return fila.id;
+  if (fila) return fila.id;
+  const [existente] = await db
+    .select({ id: pedidosWeb.id })
+    .from(pedidosWeb)
+    .where(eq(pedidosWeb.eventoAsistente, asistente?.evento ?? ""))
+    .limit(1);
+  if (!existente) throw new Error("No se pudo guardar el pedido web.");
+  return existente.id;
 }
 
 export type PedidoWebListado = PedidoWebFila & { presupuestoNumero: string | null; atendidoPorNombre: string | null };

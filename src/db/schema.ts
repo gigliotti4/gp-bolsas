@@ -23,7 +23,7 @@ import { CANALES_VENTA } from "../lib/canales";
 import { ESTADOS_NOTA_VENTA, UNIDADES_NOTA_VENTA } from "../lib/nota-venta";
 import type { Permiso } from "../lib/permisos";
 import { ACCIONES_HISTORIAL, ENTIDADES_HISTORIAL, type CambioHistorial } from "../lib/historial";
-import { ESTADOS_PEDIDO_WEB } from "../lib/pedidos-web-estados";
+import { ESTADOS_PEDIDO_WEB, ORIGENES_PEDIDO_WEB, ROLES_MENSAJE_ASISTENTE } from "../lib/pedidos-web-estados";
 import type { PedidoWeb } from "../lib/cotizador-web";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
@@ -802,8 +802,59 @@ export const pedidosWeb = pgTable(
     presupuestoId: integer("presupuesto_id").references(() => presupuestos.id, { onDelete: "set null" }),
     atendidoPor: integer("atendido_por").references(() => usuarios.id),
     atendidoEn: timestamp("atendido_en"),
+    /** "cotizador" (el formulario de /cotizador/) o "asistente" (el chat del sitio). */
+    origen: text("origen", { enum: ORIGENES_PEDIDO_WEB }).notNull().default("cotizador"),
+    /** Charla del asistente en la que el visitante dejo el pedido. */
+    conversacionId: integer("conversacion_id").references(() => asistenteConversaciones.id, { onDelete: "set null" }),
+    /**
+     * Evento de Managed Agents (sevt_...) del llamado a dejar_pedido: el mismo llamado
+     * puede llegar dos veces (reconexion, reinicio) y no tiene que duplicar el pedido.
+     */
+    eventoAsistente: text("evento_asistente"),
   },
-  (t) => [index("pedidos_web_estado_idx").on(t.estado, t.creadoEn)],
+  (t) => [
+    index("pedidos_web_estado_idx").on(t.estado, t.creadoEn),
+    uniqueIndex("pedidos_web_evento_asistente_idx").on(t.eventoAsistente),
+  ],
+);
+
+/**
+ * Charla del asistente virtual del sitio (una sesion de Claude Managed Agents).
+ * El navegador guarda el token; la sesion vive en Anthropic y aca queda la copia
+ * de lo que se dijo, para la bandeja.
+ */
+export const asistenteConversaciones = pgTable(
+  "asistente_conversaciones",
+  {
+    id: serial("id").primaryKey(),
+    /** Token al azar que guarda el navegador del visitante (no es el id de la sesion). */
+    token: text("token").notNull(),
+    /** Sesion de Managed Agents (sesn_...); null hasta el primer mensaje. */
+    sesionId: text("sesion_id"),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+    actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
+    /** Mensajes que escribio el visitante (tope por charla). */
+    mensajes: integer("mensajes").notNull().default(0),
+    /** Pagina del sitio donde se abrio el chat. */
+    pagina: text("pagina"),
+    /** Por que no sigue: "presupuesto" (tope de gasto), "rechazo", "error"; null = abierta. */
+    cierre: text("cierre"),
+  },
+  (t) => [uniqueIndex("asistente_conversaciones_token_idx").on(t.token), index("asistente_conversaciones_fecha_idx").on(t.actualizadoEn)],
+);
+
+export const asistenteMensajes = pgTable(
+  "asistente_mensajes",
+  {
+    id: serial("id").primaryKey(),
+    conversacionId: integer("conversacion_id")
+      .notNull()
+      .references(() => asistenteConversaciones.id, { onDelete: "cascade" }),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+    rol: text("rol", { enum: ROLES_MENSAJE_ASISTENTE }).notNull(),
+    texto: text("texto").notNull(),
+  },
+  (t) => [index("asistente_mensajes_conversacion_idx").on(t.conversacionId, t.id)],
 );
 
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
@@ -834,3 +885,5 @@ export type NotaVenta = typeof notasVenta.$inferSelect;
 export type NotaVentaItem = typeof notasVentaItems.$inferSelect;
 export type HistorialFila = typeof historial.$inferSelect;
 export type PedidoWebFila = typeof pedidosWeb.$inferSelect;
+export type AsistenteConversacion = typeof asistenteConversaciones.$inferSelect;
+export type AsistenteMensaje = typeof asistenteMensajes.$inferSelect;
