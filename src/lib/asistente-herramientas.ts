@@ -4,9 +4,11 @@ import type { Llamada } from "./asistente-turno";
 import {
   CONTACTO_GP,
   HERRAMIENTA_COTIZAR,
+  HERRAMIENTA_OPCIONES,
   HERRAMIENTA_PEDIDO,
   MAX_PEDIDOS_CONVERSACION,
   leerEntradaHerramienta,
+  leerOpciones,
   resultadoCotizacion,
   resumenConfirmacion,
 } from "./asistente-web";
@@ -57,6 +59,14 @@ export function herramientasAsistente(opts: { conversacionId: number; permitirGu
         return {
           texto: `Pedido registrado con el número ${numero}. Ventas lo va a contactar al ${pedido.contacto.telefono} para confirmar precio, plazo de entrega y diseño.`,
           salida: { t: "pedido", numero },
+        };
+      }
+      if (ll.nombre === HERRAMIENTA_OPCIONES) {
+        const o = leerOpciones(ll.entrada);
+        if (!o.ok) return { texto: `Botones inválidos: ${o.error}.`, error: true };
+        return {
+          texto: "Listo: el visitante ve los botones. No escribas nada más; esperá su respuesta.",
+          salida: { t: "opciones", v: o.opciones, ...(o.otra ? { otra: o.otra } : {}) },
         };
       }
       return { texto: `Herramienta desconocida: ${ll.nombre}.`, error: true };

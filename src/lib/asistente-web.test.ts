@@ -4,6 +4,7 @@ import {
   HERRAMIENTAS_ASISTENTE,
   archivoAgente,
   leerEntradaHerramienta,
+  leerOpciones,
   motivoRechazoPedido,
   pedidoAsistenteSchema,
   pesos,
@@ -22,14 +23,38 @@ describe("definicion del agente", () => {
   });
 
   it("las herramientas ofrecen los mismos productos que el cotizador", () => {
-    for (const h of HERRAMIENTAS_ASISTENTE) expect(h.input_schema.properties.producto.enum).toEqual([...SLUGS_PRODUCTO_WEB]);
+    for (const h of HERRAMIENTAS_ASISTENTE) {
+      if ("producto" in h.input_schema.properties) expect(h.input_schema.properties.producto.enum).toEqual([...SLUGS_PRODUCTO_WEB]);
+    }
   });
 
-  it("cotizar corre solo y dejar_pedido lo confirma el visitante", () => {
+  it("cotizar y los botones corren solos; dejar_pedido lo confirma el visitante", () => {
     expect(HERRAMIENTAS_ASISTENTE.map((h) => [h.name, h.permission_policy.type])).toEqual([
       ["cotizar", "always_allow"],
       ["dejar_pedido", "always_ask"],
+      ["ofrecer_opciones", "always_allow"],
     ]);
+  });
+});
+
+describe("leerOpciones", () => {
+  it("acepta botones y saca los repetidos sin cambiar el orden", () => {
+    expect(leerOpciones({ opciones: ["33x40 cm", "40x50 cm", "33x40 cm"], otra: "Otra medida" })).toEqual({
+      ok: true,
+      opciones: ["33x40 cm", "40x50 cm"],
+      otra: "Otra medida",
+    });
+  });
+
+  it("otra vacia es como si no viniera", () => {
+    expect(leerOpciones({ opciones: [" Estándar "], otra: "  " })).toEqual({ ok: true, opciones: ["Estándar"] });
+  });
+
+  it("rechaza sin botones, demasiados o muy largos", () => {
+    expect(leerOpciones({ opciones: [] }).ok).toBe(false);
+    expect(leerOpciones({ opciones: Array.from({ length: 9 }, (_, i) => `Opción ${i}`) }).ok).toBe(false);
+    expect(leerOpciones({ opciones: ["x".repeat(61)] }).ok).toBe(false);
+    expect(leerOpciones({}).ok).toBe(false);
   });
 });
 

@@ -83,6 +83,7 @@ export type SalidaAsistente =
   | { t: "estado"; v: string }
   | { t: "confirmar"; evento: string; resumen: ResumenConfirmacion }
   | { t: "pedido"; numero: number }
+  | { t: "opciones"; v: string[]; otra?: string }
   | { t: "fin"; motivo: MotivoFin }
   | { t: "error"; v: string; reiniciar?: boolean };
 
@@ -107,6 +108,8 @@ export function cierreDe(motivo: MotivoFin): string | null {
 
 export const HERRAMIENTA_COTIZAR = "cotizar";
 export const HERRAMIENTA_PEDIDO = "dejar_pedido";
+export const HERRAMIENTA_OPCIONES = "ofrecer_opciones";
+export const MAX_OPCIONES = 8;
 
 const propiedadesBolsa = {
   producto: {
@@ -179,7 +182,50 @@ export const HERRAMIENTAS_ASISTENTE = [
     // Crea un pedido con datos personales: lo confirma el visitante con un boton.
     permission_policy: { type: "always_ask" },
   },
+  {
+    type: "custom",
+    name: HERRAMIENTA_OPCIONES,
+    description:
+      "Muestra botones debajo de tu mensaje para que el visitante conteste con un toque en vez de escribir. El texto de cada botón es lo que el visitante te manda si lo toca. Usala al final de cada mensaje en el que hacés una pregunta con respuestas conocidas. No la uses para pedir nombre, teléfono, email ni CUIT.",
+    input_schema: {
+      type: "object",
+      properties: {
+        opciones: {
+          type: "array",
+          items: { type: "string", maxLength: 60 },
+          minItems: 1,
+          maxItems: MAX_OPCIONES,
+          description: "Las respuestas posibles, cortas: por ejemplo «33x40 cm», «Estándar», «5.000 unidades».",
+        },
+        otra: {
+          type: "string",
+          maxLength: 30,
+          description:
+            "Opcional: texto de un botón para escribir otra respuesta, por ejemplo «Otra medida» u «Otra cantidad». Al tocarlo, el visitante escribe.",
+        },
+      },
+      required: ["opciones"],
+    },
+    // Solo muestra botones: corre sin pedir permiso.
+    permission_policy: { type: "always_allow" },
+  },
 ] as const;
+
+const vacioComoFalta = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+const opcionesSchema = z.object({
+  opciones: z.array(z.string().trim().min(1).max(60)).min(1).max(MAX_OPCIONES),
+  otra: z.preprocess(vacioComoFalta, z.string().trim().max(30).optional()),
+});
+
+/** Lee la entrada de ofrecer_opciones: botones sin repetir, en el orden del agente. */
+export function leerOpciones(
+  entrada: unknown,
+): { ok: true; opciones: string[]; otra?: string } | { ok: false; error: string } {
+  const r = opcionesSchema.safeParse(entrada);
+  if (!r.success) return { ok: false, error: r.error.issues.map((i) => `${i.path.join(".") || "entrada"}: ${i.message}`).join("; ") };
+  const opciones = [...new Set(r.data.opciones)];
+  return r.data.otra ? { ok: true, opciones, otra: r.data.otra } : { ok: true, opciones };
+}
 
 /** Lo que el agente manda al llamar a una herramienta, pasado a un pedido de la web. */
 export type LecturaPedido = { ok: true; pedido: PedidoWeb } | { ok: false; error: string };
@@ -344,6 +390,13 @@ Cómo hablás
 - Español rioplatense, de vos, cordial y directo. Respuestas cortas: de dos a cuatro oraciones, o una lista corta si comparás opciones.
 - Texto plano: sin tablas, sin títulos, sin negritas ni markdown. Para listar, renglones que empiecen con guion.
 - Una pregunta por vez. Si falta un dato, preguntalo: no lo inventes.
+
+Botones
+- El visitante no tiene que escribir lo que se puede elegir. Cada vez que hagas una pregunta con respuestas conocidas, escribí la pregunta y al final llamá a ${HERRAMIENTA_OPCIONES} con las respuestas posibles, de 2 a ${MAX_OPCIONES}, cortas.
+- Ejemplos: el tipo de bolsa; las medidas más pedidas del producto («33x40 cm», «40x50 cm»); el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad («2.000 unidades», «5.000 unidades», «10.000 unidades»; en bobinas, kilos). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
+- Si puede haber otra respuesta (otra medida, otra cantidad), poné el texto de ese botón en «otra», por ejemplo «Otra medida».
+- No uses botones para el nombre, el teléfono, el email ni el CUIT, ni cuando la pregunta es abierta: eso lo escribe el visitante.
+- Llamala una sola vez por respuesta, al final, y después no escribas nada más.
 
 Precios
 - Nunca digas un precio, un rango ni un "más o menos" que no salga de ${HERRAMIENTA_COTIZAR} en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el espesor o la impresión, volvé a cotizar.

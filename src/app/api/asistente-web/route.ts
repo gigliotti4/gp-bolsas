@@ -136,8 +136,11 @@ export async function POST(request: NextRequest) {
         accion,
         herramientas: herramientasAsistente({ conversacionId: conv.id, permitirGuardar: () => limiteGuardar.permitir(ip) }),
         emitir: (s) => {
+          if (s.t === "opciones") {
+            vistos.push({ rol: "sistema", texto: `Botones: ${[...s.v, ...(s.otra ? [s.otra] : [])].join(" | ")}` });
+          }
           if (s.t === "confirmar") {
-            vistos.push({ rol: "sistema", texto: `Resumen para confirmar: ${s.resumen.bolsa}. ${s.resumen.nombre}, ${s.resumen.telefono}.` });
+            vistos.push({ rol: "sistema", texto: `Resumen para confirmar: ${s.resumen.bolsa.replace(/\.$/, "")} · ${s.resumen.nombre}, ${s.resumen.telefono}.` });
           }
           emitir(s);
         },

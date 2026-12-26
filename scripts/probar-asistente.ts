@@ -41,6 +41,7 @@ async function main() {
           ultimoResumen = s.evento;
           console.log(`\n[resumen para confirmar] ${JSON.stringify(s.resumen)}`);
         } else if (s.t === "pedido") console.log(`\n[pedido #${s.numero}]`);
+        else if (s.t === "opciones") console.log(`\n[botones] ${s.v.join(" | ")}${s.otra ? ` | (${s.otra})` : ""}`);
       },
     });
     await agregarMensajes(conv.id, r.mensajes.map((texto) => ({ rol: "asistente" as const, texto })));
