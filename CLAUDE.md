@@ -96,3 +96,21 @@ Vitest usa `pool: "vmThreads"` a propósito: con forks/threads falla en Windows.
 **UI**: acciones de fila o de ítem con `BotonIcono` (`src/components/BotonIcono.tsx`: solo icono de lucide-react, `title` + `aria-label` obligatorios), nunca texto "Editar/Quitar". Los botones principales llevan icono y texto. Tema claro/oscuro por `data-theme` en `<html>` (script inline en `layout.tsx` + `SelectorTema`); usar solo los tokens de `globals.css` (`bg-surface`, `bg-tint`, `border-line`, `text-strong`, `text-brand`, `text-danger`, `.aviso-error`, `.aviso-atencion`), no colores fijos de Tailwind.
 
 **Formularios**: server actions con `useActionState`; los editores complejos (presupuesto, OT) serializan el estado como JSON en un campo `payload` y el servidor lo valida con el mismo schema Zod que usa el navegador. Tras guardar: `revalidatePath` de la lista y el detalle, y `redirect`.
+
+## Agentes
+
+En `.claude/agents/` hay revisores del proyecto: leen codigo, corren tests y consultan **solo la base de pruebas, solo con SELECT**; no editan, no commitean y no tocan produccion. Cada uno devuelve un informe con hallazgos por gravedad y deja sus scripts en `.data/revision/<tema>/`. Se pueden lanzar varios a la vez porque no levantan servidores.
+
+| Agente | Cuando usarlo |
+|---|---|
+| `revisor-presupuestos` | despues de tocar el cotizador, el motor de precios, los estados o el PDF del presupuesto |
+| `revisor-ot` | despues de tocar el alta o la edicion de OT, el calculo, el PDF, la imagen o la produccion por etapas en la tablet |
+| `revisor-planta` | despues de tocar maquinas, tramos (paradas, cambio de turno, scrap), el tablero `/control` o las pantallas de TV |
+| `revisor-facturacion` | despues de tocar notas de venta, facturas, remitos, saldos, comisiones o el historial de iPN |
+| `revisor-cotizador-web` | despues de tocar la API publica, la bandeja de pedidos web o la pagina `/cotizador/` de `gpbolsas-web`, y antes de subir el sitio |
+| `revisor-accesos` | despues de agregar paginas, actions o rutas, o de tocar permisos; revisa todos los modulos a lo ancho |
+| `revisor-pase-produccion` | antes de mergear `pruebas` a `main`: migraciones y su riesgo con datos reales, variables, permisos y datos a cargar |
+
+Para programar se usan los agentes generales del usuario (`~/.claude/agents/`): `planificador` (plan sin editar), `implementador` (ejecuta un plan) y `contexto` (busqueda rapida).
+
+**Oficina de agentes**: cada revisor guarda su informe en `.data/revision/<tema>/informe-AAAA-MM-DD-HHMM.md` con una linea `Veredicto: ...` debajo del titulo. `/jefe` (`.claude/skills/jefe/`) reparte una revision: sin argumento revisa lo que cambio desde la ultima vez (`.data/revision/oficina/ultima-ref`), `todo` manda a todos, `pase` prepara el pase a produccion y tambien acepta nombres de modulos; corre `tsc` y los tests una sola vez, manda a los revisores en paralelo, junta los informes en `.data/revision/oficina/resumen-*.md` y no arregla nada sin que se lo pidan. `scripts/oficina-nocturna.sh` corre `/jefe noche` sin nadie mirando (`claude -p` con `--permission-mode dontAsk` y una lista cerrada de permisos: leer, tests adentro de Docker, git de solo lectura y escribir en `.data/revision/`) y no hace nada si no hubo cambios; `scripts/oficina-nocturna.sh ref` da la referencia que guarda el jefe. El panel "Oficina de agentes" (un mod de Claude Code, `/oficina`) muestra en vivo que revisor trabaja, en que paso anda y el veredicto de su ultimo informe; `/oficina informe planta` muestra el informe entero. El mismo panel vuelca el estado en `.data/oficina/estado.json` y `node scripts/oficina-web.mjs` lo muestra como un plano de la oficina en http://localhost:8010 (solo desde la PC, solo lectura): una sala por agente, la actividad del dia y, al tocar una sala, en que anda y su ultimo informe.

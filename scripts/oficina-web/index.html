@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Oficina de agentes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#121619;--panel:#1b2126;--panel2:#232a30;--line:#2f383f;--ink:#eef2f4;--sub:#9aa7ae;
+--ok:#3ddc84;--done:#6cb8ff;--bad:#ff6b5e;--acc:#ff8a1f;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:radial-gradient(ellipse at 50% 40%,#1d2429 0,var(--bg) 70%);color:var(--ink);font:15px/1.45 Outfit,system-ui,sans-serif;overflow-x:clip}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:14px max(2vw,16px);border-bottom:1px solid var(--line);background:rgba(18,22,25,.85)}
+h1{font-size:22px;margin:0;font-weight:800;line-height:1.1}
+h1 small{display:block;font-size:13px;font-weight:400;color:var(--sub)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.chip{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px;white-space:nowrap}
+.chip b{font-weight:600}
+.chip.vivo{border-color:color-mix(in srgb,var(--ok) 50%,var(--line))}
+.chip.vivo::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 8px var(--ok)}
+.chip.muerto::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--sub);margin-right:6px}
+main{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start;padding:12px max(2vw,16px) 24px}
+aside{display:flex;flex-direction:column;gap:12px}
+#plano{display:block;width:100%;height:auto;max-height:calc(100vh - 100px);user-select:none}
+.sala{cursor:pointer}
+.sala:hover .piso{filter:brightness(1.08)}
+.sala.sel .piso{filter:brightness(1.15)}
+.etq rect{fill:rgba(20,25,29,.92);stroke:#3a454d}
+.sala.sel .etq rect{stroke:var(--acc);stroke-width:1.5}
+.etq text{font-family:Outfit,system-ui,sans-serif;fill:var(--ink)}
+.etq .est{fill:var(--sub)}
+.trabaja .cuerpo{animation:bob .7s ease-in-out infinite alternate}
+@keyframes bob{to{transform:translateY(-2px)}}
+.pantalla.on{animation:brillo 1.6s ease-in-out infinite alternate}
+@keyframes brillo{to{opacity:.7}}
+.zz{animation:zz 2.4s ease-in-out infinite;opacity:0}
+@keyframes zz{0%{opacity:0;transform:translate(0,0)}30%{opacity:.9}100%{opacity:0;transform:translate(6px,-12px)}}
+@media (prefers-reduced-motion:reduce){.trabaja .cuerpo,.pantalla.on,.zz{animation:none}.zz{opacity:.8}}
+.card{background:rgba(27,33,38,.94);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.card h2{font-size:13px;font-weight:600;color:var(--sub);margin:0 0 8px}
+#hoy{max-height:42vh;overflow:auto}
+#ficha[hidden]{display:none}
+.fila{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:2px 0}
+.fila span:last-child{font-weight:600;text-align:right}
+.ev{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px;font-size:13px;padding:3px 0;border-top:1px solid var(--line)}
+.ev:first-of-type{border-top:0}
+.ev time{color:var(--sub);font-variant-numeric:tabular-nums}
+.ev.inicio p::before{content:"▶ ";color:var(--ok)}
+.ev.termino p::before{content:"✓ ";color:var(--done)}
+.ev.fallo p::before,.ev.parado p::before{content:"✗ ";color:var(--bad)}
+.ev p{margin:0;overflow-wrap:anywhere}
+.vacio{color:var(--sub);font-size:13px;margin:0}
+#ficha h3{margin:0;font-size:20px;line-height:1.15}
+#ficha .tipo{color:var(--sub);font-size:13px;font-family:ui-monospace,monospace}
+#ficha p{margin:8px 0 0}
+#ficha .ver{font-size:14px;background:var(--panel2);border-radius:8px;padding:8px 10px;margin-top:8px}
+#ficha pre{white-space:pre-wrap;font-size:12.5px;line-height:1.45;background:#0f1316;border:1px solid var(--line);border-radius:8px;padding:10px;max-height:32vh;overflow:auto;margin:8px 0 0}
+.botones{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button{font:inherit;font-size:14px;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.cerrar{margin-left:auto}
+#aviso{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#3a2a14;border:1px solid #7a5520;color:#ffd9a6;padding:6px 14px;border-radius:8px;font-size:13px}
+#aviso[hidden]{display:none}
+@media (max-width:1100px){
+ main{grid-template-columns:minmax(0,1fr)}
+ #hoy{max-height:none}
+ #plano{max-height:none}
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Oficina de agentes<small>GP Bolsas · en vivo desde Claude Code</small></h1>
+<div class="chips">
+<span class="chip" id="cTrab"></span>
+<span class="chip" id="cHoy"></span>
+<span class="chip" id="cNoche"></span>
+<span class="chip" id="cSesion"></span>
+</div>
+</header>
+<main>
+<svg id="plano" viewBox="-405 -95 940 590" role="img" aria-label="Plano de la oficina con una sala por agente"></svg>
+<div id="aviso" hidden></div>
+<aside>
+<section class="card" id="ficha" hidden aria-live="polite"></section>
+<section class="card" id="hoy"><h2>Hoy</h2><div id="hoyLista"></div></section>
+<section class="card" id="actividad"><h2>Actividad</h2><div id="actDatos"></div></section>
+<p class="vacio">Tocá una sala para ver qué hace ese agente y su último informe.</p>
+</aside>
+</main>
+<script>
+{
+const SALAS=[
+{id:'presupuestos',nombre:'Presupuestos',tipo:'revisor-presupuestos',x:0,y:0,piso:'madera',rol:'Revisa el cotizador: precios, estados, PDF y nota de venta.',cmd:'/jefe presupuestos'},
+{id:'ot',nombre:'OT',tipo:'revisor-ot',x:4,y:0,piso:'madera',rol:'Revisa las órdenes de trabajo: cálculo, PDF y etapas.',cmd:'/jefe ot'},
+{id:'planta',nombre:'Planta',tipo:'revisor-planta',x:8,y:0,piso:'madera',rol:'Revisa máquinas, tramos, tablero y teles.',cmd:'/jefe planta'},
+{id:'facturacion',nombre:'Facturación',tipo:'revisor-facturacion',x:12,y:0,piso:'madera',rol:'Revisa notas de venta, facturas, saldos y comisiones.',cmd:'/jefe facturacion'},
+{id:'cotizador-web',nombre:'Cotizador web',tipo:'revisor-cotizador-web',x:0,y:4,piso:'madera',rol:'Revisa la API pública, los pedidos web y el sitio.',cmd:'/jefe cotizador-web'},
+{id:'accesos',nombre:'Accesos',tipo:'revisor-accesos',x:4,y:4,piso:'madera',rol:'Revisa quién puede ver y hacer qué en todo el sistema.',cmd:'/jefe accesos'},
+{id:'pase',nombre:'Pase a producción',tipo:'revisor-pase-produccion',x:8,y:4,piso:'madera',rol:'Arma la lista para pasar pruebas a main.',cmd:'/jefe pase'},
+{id:'direccion',nombre:'Dirección',tipo:'jefe',x:12,y:4,piso:'alfombra',rol:'El jefe: reparte las revisiones y junta los informes.',cmd:'/jefe'},
+{id:'planificacion',nombre:'Planificación',tipo:'planificador',x:0,y:8,piso:'gris',rol:'Lee el código y arma un plan paso a paso. No edita.',cmd:'Usá el agente planificador para…'},
+{id:'taller',nombre:'Taller',tipo:'implementador',x:4,y:8,piso:'gris',rol:'Programa un plan ya decidido: código, tests y linters.',cmd:'Usá el agente implementador para…'},
+{id:'archivo',nombre:'Archivo',tipo:'contexto',x:8,y:8,piso:'gris',rol:'Busca rápido en el código dónde está cada cosa.',cmd:'Usá el agente contexto para buscar…'},
+{id:'recepcion',nombre:'Recepción',tipo:'visitas',x:12,y:8,piso:'baldosa',rol:'Los agentes que no son del plantel (Explore, general-purpose…).',cmd:''}
+];
+const CONOCIDOS=new Set(SALAS.map(s=>s.tipo));
+const PISO={madera:['#d9c09c','#cdb48f'],alfombra:['#c9b9d6','#bba9ca'],gris:['#c8cfd2','#bcc4c8'],baldosa:['#e3ddd2','#d6cfc2']};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=(x,y,z=0)=>[(x-y)*32,(x+y)*16-z*34];
+const pts=a=>a.map(p=>iso(...p).map(n=>n.toFixed(1)).join(',')).join(' ');
+const poly=(a,f,extra='')=>`<polygon points="${pts(a)}" fill="${f}" ${extra}/>`;
+function caja(x,y,w,d,h,c,z=0){
+return poly([[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]],c[0])+
+poly([[x,y+d,z],[x+w,y+d,z],[x+w,y+d,z+h],[x,y+d,z+h]],c[1])+
+poly([[x+w,y,z],[x+w,y+d,z],[x+w,y+d,z+h],[x+w,y,z+h]],c[2]);
+}
+const MADERA=['#b98b5e','#8e6a45','#a57b52'];
+const PARED=['#efe6d6','#e2d6c2','#d4c6ae'];
+
+let datos=null,sel=null,informeAbierto=null,ultimaFicha='',ultimoMinuto=-1;
+
+function base(){
+let s='';
+// losa
+s+=poly([[0,12,0],[16,12,0],[16,12,-0.35],[0,12,-0.35]],'#5b4a3a');
+s+=poly([[16,0,0],[16,12,0],[16,12,-0.35],[16,0,-0.35]],'#6b5845');
+s+=poly([[0,0,0],[16,0,0],[16,12,0],[0,12,0]],'#7c6853');
+// paredes de afuera con ventanas
+s+=caja(0,-0.18,16,0.18,1.7,PARED);
+s+=caja(-0.18,-0.18,0.18,12.18,1.7,PARED);
+for(let i=0;i<4;i++){const x=i*4+1.2;s+=poly([[x,0,0.75],[x+1.6,0,0.75],[x+1.6,0,1.4],[x,0,1.4]],'#9fd3ef','stroke="#e9f6fc" stroke-width="1.5"')}
+for(let i=0;i<3;i++){const y=i*4+1.2;s+=poly([[0,y,0.75],[0,y+1.6,0.75],[0,y+1.6,1.4],[0,y,1.4]],'#8cc6e6','stroke="#e9f6fc" stroke-width="1.5"')}
+// cartel
+const [cx,cy]=iso(9,0,1.95);
+s+=`<text x="${cx}" y="${cy}" transform="rotate(26.6 ${cx} ${cy})" font-size="15" font-weight="800" fill="#e9dcc6" font-family="Outfit,sans-serif" text-anchor="middle" letter-spacing="1">OFICINA GP BOLSAS</text>`;
+const [ex,ey]=iso(16,12,0);
+s+=`<text x="${ex-20}" y="${ey+30}" font-size="11" fill="#9aa7ae" font-family="Outfit,sans-serif" text-anchor="middle" letter-spacing="2">ENTRADA</text>`;
+return s;
+}
+function particiones(r){
+let s='';const h=0.6,t=0.12;
+if(r.y>0){s+=caja(r.x,r.y-t/2,1.4,t,h,PARED)+caja(r.x+2.6,r.y-t/2,1.4,t,h,PARED)}
+if(r.x>0){s+=caja(r.x-t/2,r.y,t,1.4,h,PARED)+caja(r.x-t/2,r.y+2.6,t,1.4,h,PARED)}
+return s;
+}
+function decoracion(r){
+let s='';
+const planta=(x,y)=>caja(x,y,0.35,0.35,0.3,['#c96f3b','#9e532a','#b45f30'])+(()=>{const[a,b]=iso(x+0.17,y+0.17,0.55);return `<ellipse cx="${a}" cy="${b}" rx="9" ry="12" fill="#3f9b5a"/><ellipse cx="${a+4}" cy="${b-5}" rx="5" ry="8" fill="#56b56f"/>`})();
+if(r.piso==='alfombra'){s+=poly([[r.x+0.6,r.y+0.8,0.01],[r.x+3.4,r.y+0.8,0.01],[r.x+3.4,r.y+3.4,0.01],[r.x+0.6,r.y+3.4,0.01]],'#8f5f8f','opacity=".55"')}
+if(r.id==='archivo'){s+=caja(r.x+3.2,r.y+0.3,0.6,2.6,1.1,['#a0764d','#7c5a39','#8f6843']);for(let i=0;i<3;i++)s+=poly([[r.x+3.8,r.y+0.5+i*0.8,0.2],[r.x+3.8,r.y+1.0+i*0.8,0.2],[r.x+3.8,r.y+1.0+i*0.8,0.9],[r.x+3.8,r.y+0.5+i*0.8,0.9]],['#d9534f','#5b8def','#f0ad4e'][i])}
+if(r.id==='planificacion'){s+=poly([[r.x+0.5,r.y+0.06,0.5],[r.x+2.2,r.y+0.06,0.5],[r.x+2.2,r.y+0.06,1.3],[r.x+0.5,r.y+0.06,1.3]],'#f7f9fa','stroke="#9aa7ae"')}
+if(r.id==='recepcion'){s+=caja(r.x+0.5,r.y+2.9,2.2,0.6,0.35,['#4d7a8c','#3a5e6c','#44697a'])}
+if(r.id==='taller'){s+=caja(r.x+3.1,r.y+0.4,0.6,0.5,0.45,['#d64541','#a63430','#bd3c39'])}
+s+=planta(r.x+3.4,r.y+3.4);
+return s;
+}
+function pinguino(x,y,o){
+const [px,py]=iso(x,y,0);
+const ojos=o.duerme?`<path d="M-3.4 -28 h2.4 M1 -28 h2.4" stroke="#111" stroke-width="1.2"/>`:`<circle cx="-2.2" cy="-28" r="1.2" fill="#111"/><circle cx="2.2" cy="-28" r="1.2" fill="#111"/>`;
+const bufanda=o.bufanda?`<path d="M-8 -21 Q0 -17 8 -21 L8 -18 Q0 -14 -8 -18Z" fill="#e8433a"/>`:'';
+const gorro=o.gorro?`<path d="M-7 -33 Q0 -42 7 -33Z" fill="${o.gorro}"/><rect x="-8" y="-34" width="16" height="2.4" rx="1.2" fill="${o.gorro}"/>`:'';
+let globo='';
+if(o.globo){const [t,c]=o.globo;globo=`<g transform="translate(13 -16)"><rect x="-2" y="-11" width="${t.length*6+10}" height="15" rx="7" fill="#fff"/><text x="3" y="0" font-size="10" font-weight="600" fill="${c}" font-family="Outfit,sans-serif">${esc(t)}</text></g>`}
+const zz=o.duerme?`<text class="zz" x="8" y="-34" font-size="9" fill="#cfd8dc" font-family="Outfit,sans-serif">z</text>`:'';
+return `<g transform="translate(${px.toFixed(1)} ${py.toFixed(1)})" class="${o.trabaja?'trabaja':''}">
+<ellipse cx="0" cy="0" rx="9" ry="3.2" fill="rgba(0,0,0,.22)"/>
+<g class="cuerpo"><ellipse cx="-4" cy="-1" rx="4" ry="2" fill="#ff8a1f"/><ellipse cx="4" cy="-1" rx="4" ry="2" fill="#ff8a1f"/>
+<ellipse cx="0" cy="-13" rx="9.5" ry="12.5" fill="#1d2731"/><ellipse cx="-9" cy="-13" rx="2.6" ry="7" transform="rotate(14 -9 -13)" fill="#1d2731"/><ellipse cx="9" cy="-13" rx="2.6" ry="7" transform="rotate(-14 9 -13)" fill="#1d2731"/>
+<ellipse cx="0" cy="-11" rx="6.2" ry="9.5" fill="#f8fbfd"/>
+<circle cx="0" cy="-28" r="8" fill="#1d2731"/><ellipse cx="0" cy="-27" rx="5.6" ry="4.6" fill="#f8fbfd"/>${ojos}
+<path d="M-1.8 -25.6 L1.8 -25.6 L0 -23.2Z" fill="#ff8a1f"/>${bufanda}${gorro}</g>${zz}${globo}</g>`;
+}
+function escritorioYMonitor(r,estado){
+const x=r.x+1.2,y=r.y+1.9;
+let s=caja(x,y,1.6,0.8,0.42,MADERA);
+const mx=x+0.9,my=y+0.25,z=0.42;
+const color={trabajando:'#3ddc84',termino:'#6cb8ff',fallo:'#ff6b5e',parado:'#ff6b5e'}[estado]||'#2b3440';
+s+=caja(mx+0.22,my+0.05,0.12,0.12,0.12,['#444','#333','#3a3a3a'],z);
+s+=poly([[mx,my,z+0.12],[mx+0.56,my,z+0.12],[mx+0.56,my,z+0.5],[mx,my,z+0.5]],'#1c2228');
+s+=poly([[mx+0.04,my+0.001,z+0.15],[mx+0.52,my+0.001,z+0.15],[mx+0.52,my+0.001,z+0.47],[mx+0.04,my+0.001,z+0.47]],color,`class="pantalla ${estado==='trabajando'?'on':''}"`);
+if(estado==='trabajando'){const[a,b]=iso(mx+0.28,my+0.2,z+0.3);s+=`<circle cx="${a}" cy="${b}" r="16" fill="#3ddc84" opacity=".16"/>`}
+return s;
+}
+
+function estadoSala(r){
+const ses=datos?.sesion, viva=sesionViva();
+const esc_=ses?.escritorios??[];
+const ultimoDe=t=>[...esc_].reverse().find(e=>e.tipo===t);
+const informe=(datos?.informes??[]).find(i=>i.tipo===r.tipo);
+if(r.tipo==='jefe'){
+ const trab=viva?esc_.filter(e=>e.estado==='trabajando').length:0;
+ return {estado:trab?'trabajando':'libre',texto:trab?`repartiendo · ${trab} trabajando`:'esperando',x:null,informe:datos?.resumen?{veredicto:datos.resumen.veredicto,mtimeMs:datos.resumen.mtimeMs}:null};
+}
+if(r.tipo==='visitas'){
+ const v=viva?esc_.filter(e=>!CONOCIDOS.has(e.tipo)&&e.estado==='trabajando'):[];
+ return {estado:v.length?'trabajando':'libre',texto:v.length?`${v.length} de visita`:'sin visitas',visitas:v};
+}
+const x=ultimoDe(r.tipo);
+let estado='libre',texto='libre';
+if(x&&x.estado==='trabajando'&&viva){estado='trabajando';texto=`trabajando · ${dur(x.desde)}`}
+else if(x&&x.fin&&x.estado!=='trabajando'){estado=x.estado;texto={termino:'listo',fallo:'falló',parado:'lo pararon'}[x.estado]+` · ${hora(x.fin)}`}
+else if(informe){texto=`informe ${fecha(informe.mtimeMs)}`}
+return {estado,texto,x,informe};
+}
+function sesionViva(){return !!datos?.sesion&&(datos.ahora-datos.sesion.actualizado)<20000}
+const dur=ms=>{const m=Math.max(0,Math.round(((datos?.ahora??Date.now())-ms)/60000));return m<1?'recién':m<60?`${m} min`:`${Math.floor(m/60)} h ${m%60} min`};
+const hora=ms=>new Date(ms).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false});
+const fecha=ms=>new Date(ms).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'});
+const mismoDia=(a,b)=>new Date(a).toDateString()===new Date(b).toDateString();
+
+function dibujar(){
+const svg=document.getElementById('plano');
+let s=base(),etqs='';
+const orden=[...SALAS].sort((a,b)=>(a.x+a.y)-(b.x+b.y)||a.x-b.x);
+for(const r of orden){
+ const st=estadoSala(r);
+ const [f1,f2]=PISO[r.piso];
+ s+=`<g class="sala${sel===r.id?' sel':''}" data-id="${r.id}" tabindex="0" role="button" aria-label="${esc(r.nombre)}: ${esc(st.texto)}">`;
+ s+=`<g class="piso">${poly([[r.x+0.06,r.y+0.06,0.005],[r.x+3.94,r.y+0.06,0.005],[r.x+3.94,r.y+3.94,0.005],[r.x+0.06,r.y+3.94,0.005]],f1)}`;
+ for(let i=1;i<4;i++)s+=`<polyline points="${pts([[r.x+i,r.y+0.06,0.006],[r.x+i,r.y+3.94,0.006]])}" stroke="${f2}" fill="none"/>`;
+ s+=`</g>`;
+ s+=particiones(r)+decoracion(r);
+ const trabaja=st.estado==='trabajando';
+ const glob=trabaja?['···','#1f8a4c']:st.estado==='termino'?['✓','#2f6fd1']:(st.estado==='fallo'||st.estado==='parado')?['!','#c0392b']:null;
+ if(r.tipo==='visitas'){
+  (st.visitas??[]).slice(0,4).forEach((v,i)=>{s+=pinguino(r.x+1+i*0.7,r.y+1.4+(i%2)*0.5,{trabaja:true,gorro:'#7d8b93',globo:i===0?['···','#1f8a4c']:null})});
+  if(!(st.visitas??[]).length)s+=pinguino(r.x+1.8,r.y+1.45,{duerme:true,gorro:'#7d8b93'});
+  s+=caja(r.x+1.2,r.y+1.9,1.6,0.8,0.42,MADERA);
+ }else{
+  s+=pinguino(r.x+1.8,r.y+1.45,{trabaja,duerme:st.estado==='libre',bufanda:r.tipo.startsWith('revisor-'),gorro:r.tipo==='jefe'?'#2b2b2b':null,globo:glob});
+  s+=escritorioYMonitor(r,st.estado);
+ }
+ // etiqueta
+ const [lx,ly0]=iso(r.x+2,r.y+2,0);const ly=ly0-50;
+ const w=Math.max(r.nombre.length*7.2,st.texto.length*5.8)+26;
+ const punto={trabajando:'#3ddc84',termino:'#6cb8ff',fallo:'#ff6b5e',parado:'#ff6b5e'}[st.estado]||'#7d8b93';
+ etqs+=`<g class="sala${sel===r.id?' sel':''}" data-id="${r.id}" aria-hidden="true"><g class="etq" transform="translate(${(lx-w/2).toFixed(1)} ${(ly-30).toFixed(1)})"><rect width="${w.toFixed(0)}" height="30" rx="7"/><circle cx="10" cy="10.5" r="3.5" fill="${punto}"/><text x="18" y="14" font-size="12" font-weight="600">${esc(r.nombre)}</text><text class="est" x="10" y="25" font-size="9.5">${esc(st.texto)}</text></g></g>`;
+ s+=`</g>`;
+}
+svg.innerHTML=s+etqs;
+paneles();
+}
+
+function paneles(){
+const ses=datos?.sesion,viva=sesionViva();
+const esc_=ses?.escritorios??[];
+const trab=viva?esc_.filter(e=>e.estado==='trabajando').length:0;
+const eventosHoy=(ses?.eventos??[]).filter(e=>mismoDia(e.t,datos.ahora));
+const terminadosHoy=eventosHoy.filter(e=>e.clase==='termino').length;
+document.getElementById('cTrab').innerHTML=`▶ <b>${trab}</b> trabajando`;
+document.getElementById('cHoy').innerHTML=`✓ <b>${terminadosHoy}</b> informes hoy`;
+const noche=document.getElementById('cNoche');
+noche.textContent=datos?.nocturna?.programada?'Revisión nocturna programada':'Revisión nocturna sin programar';
+const cs=document.getElementById('cSesion');
+cs.className='chip '+(viva?'vivo':'muerto');
+cs.textContent=viva?'Claude Code conectado':'Claude Code cerrado: se ve lo último';
+const r=datos?.resumen;
+document.getElementById('actDatos').innerHTML=
+`<div class="fila"><span>Agentes trabajando</span><span>${trab}</span></div>`+
+`<div class="fila"><span>Informes hoy</span><span>${terminadosHoy}</span></div>`+
+`<div class="fila"><span>Informes guardados</span><span>${(datos?.informes??[]).length} de 7</span></div>`+
+`<div class="fila"><span>Último resumen del jefe</span><span>${r?esc(fecha(r.mtimeMs)):'todavía no'}</span></div>`+
+(r?`<p class="vacio" style="margin-top:6px">${esc(r.veredicto)}</p>`:'');
+const lista=[...eventosHoy].reverse().slice(0,14);
+document.getElementById('hoyLista').innerHTML=lista.length?lista.map(e=>`<div class="ev ${esc(e.clase)}"><time>${esc(hora(e.t))}</time><p>${esc(e.texto)}</p></div>`).join(''):'<p class="vacio">Nadie trabajó todavía hoy. Mandá una revisión con /jefe.</p>';
+ficha();
+}
+
+function ficha(){
+const f=document.getElementById('ficha');
+const r=SALAS.find(s=>s.id===sel);
+if(!r){f.hidden=true;ultimaFicha='';return}
+f.hidden=false;
+const st=estadoSala(r);
+const clave=JSON.stringify([sel,informeAbierto,st,datos?.resumen]);
+if(clave===ultimaFicha)return;
+ultimaFicha=clave;
+let detalle='';
+if(st.x&&st.estado==='trabajando'){
+ detalle=`<div class="ver"><b>En qué anda:</b> ${esc(st.x.herramienta?`${st.x.herramienta}${st.x.detalle?': '+st.x.detalle:''}`:(st.x.que||st.x.descripcion))}<br><span style="color:var(--sub)">${esc(st.x.descripcion)} · ${st.x.pasos} pasos${st.x.tokens?` · ${Math.round(st.x.tokens/1000)} mil tokens`:''}</span></div>`;
+}else if(st.x?.resumen){detalle=`<div class="ver"><b>Entregó:</b> ${esc(st.x.resumen)}</div>`}
+if(st.visitas?.length)detalle=st.visitas.map(v=>`<div class="ver"><b>${esc(v.tipo)}</b> · ${esc(v.descripcion)}<br><span style="color:var(--sub)">${esc(v.herramienta?`${v.herramienta}${v.detalle?': '+v.detalle:''}`:'')}</span></div>`).join('');
+const inf=st.informe;
+const tema=r.tipo==='jefe'?'oficina':(r.tipo.startsWith('revisor-')?r.id:null);
+f.innerHTML=`<div style="display:flex;gap:8px;align-items:flex-start"><div><h3>${esc(r.nombre)}</h3><div class="tipo">${esc(r.tipo)}</div></div><button class="cerrar" id="fCerrar" aria-label="Cerrar">Cerrar</button></div>
+<p>${esc(r.rol)}</p><p><b>${esc(st.texto)}</b></p>${detalle}
+${inf?`<div class="ver"><b>${r.tipo==='jefe'?'Último resumen':'Último informe'} (${esc(fecha(inf.mtimeMs))}):</b> ${esc(inf.veredicto)}</div>`:(tema?'<p class="vacio">Todavía no guardó ningún informe.</p>':'')}
+<div class="botones">${inf&&tema?`<button id="fVer">${informeAbierto===sel?'Ocultar informe':'Ver informe'}</button>`:''}${r.cmd?`<button id="fCopiar" data-c="${esc(r.cmd)}">Copiar ${esc(r.cmd.startsWith('/')?r.cmd:'pedido')}</button>`:''}</div>
+<pre id="fTexto" ${informeAbierto===sel?'':'hidden'}></pre>`;
+if(informeAbierto===sel&&tema)cargarInforme(tema);
+}
+async function cargarInforme(tema){
+const pre=document.getElementById('fTexto');if(!pre)return;
+try{const r=await fetch(`/informe?tema=${encodeURIComponent(tema)}`,{cache:'no-store'});pre.textContent=r.ok?await r.text():'Todavía no hay informe.'}catch(_){pre.textContent='No se pudo leer el informe.'}
+}
+
+document.getElementById('plano').addEventListener('click',e=>{const g=e.target.closest('.sala');if(g){sel=g.dataset.id;informeAbierto=null;dibujar()}});
+document.getElementById('plano').addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;const g=e.target.closest('.sala');if(g){e.preventDefault();sel=g.dataset.id;informeAbierto=null;dibujar()}});
+document.getElementById('ficha').addEventListener('click',e=>{
+const b=e.target.closest('button');if(!b)return;
+if(b.id==='fCerrar'){sel=null;informeAbierto=null;dibujar()}
+if(b.id==='fVer'){informeAbierto=informeAbierto===sel?null:sel;ficha()}
+if(b.id==='fCopiar'){navigator.clipboard?.writeText(b.dataset.c).then(()=>{b.textContent='Copiado'},()=>{b.textContent='Copialo a mano'})}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sel){sel=null;informeAbierto=null;dibujar()}});
+
+async function actualizar(){
+const aviso=document.getElementById('aviso');
+try{
+ const r=await fetch('/estado.json',{cache:'no-store'});
+ if(!r.ok)throw new Error(r.status);
+ const nuevo=await r.json();
+ const cambio=JSON.stringify({...nuevo,ahora:0})!==JSON.stringify({...(datos??{}),ahora:0});
+ datos=nuevo;aviso.hidden=true;
+ const minuto=Math.floor(nuevo.ahora/60000);
+ if(cambio||minuto!==ultimoMinuto||!document.getElementById('plano').firstChild)dibujar();
+ ultimoMinuto=minuto;
+}catch(_){aviso.textContent='Sin conexión con el servidor de la oficina (node scripts/oficina-web.mjs). Se reintenta solo.';aviso.hidden=false}
+}
+actualizar();
+setInterval(actualizar,2000);
+}
+</script>
+</body>
+</html>
