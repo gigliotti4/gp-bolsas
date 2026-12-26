@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import type { MotivoFin, SalidaAsistente } from "./asistente-web";
+import { separarBotones, type MotivoFin, type SalidaAsistente } from "./asistente-web";
 
 /**
  * Estado de una respuesta del asistente (un "turno"), armado solo con los eventos
@@ -37,6 +37,8 @@ export class TurnoAsistente {
   /** Mensajes del agente ya mostrados: sobreviven a la reconstruccion. */
   private emitidos = new Set<string>();
   private previas = new Set<string>();
+  /** Texto de cada vista previa y cuanto ya se mostro: desde el primer "[" (los botones) no se muestra. */
+  private parciales = new Map<string, { texto: string; mostrado: number }>();
   private enTurno = false;
   private inicio: string | null = null;
   private finFijo: MotivoFin | null = null;
@@ -118,7 +120,15 @@ export class TurnoAsistente {
     if (ev.type === "event_delta") {
       const c = ev.delta.content;
       if (!this.previas.has(ev.event_id) || c.type !== "text" || !c.text) return [];
-      return [{ t: "delta", id: ev.event_id, v: c.text }];
+      const p = this.parciales.get(ev.event_id) ?? { texto: "", mostrado: 0 };
+      p.texto += c.text;
+      this.parciales.set(ev.event_id, p);
+      const corte = p.texto.indexOf("[");
+      const hasta = corte >= 0 ? corte : p.texto.length;
+      if (hasta <= p.mostrado) return [];
+      const v = p.texto.slice(p.mostrado, hasta);
+      p.mostrado = hasta;
+      return [{ t: "delta", id: ev.event_id, v }];
     }
 
     const procesado = (ev as { processed_at?: string | null }).processed_at;
@@ -143,18 +153,23 @@ export class TurnoAsistente {
         if (!this.enTurno || this.emitidos.has(ev.id)) return [];
         this.emitidos.add(ev.id);
         this.previas.delete(ev.id);
-        const texto = ev.content
-          .map((b) => (b.type === "text" ? b.text : ""))
-          .join("")
-          .trim();
-        if (!texto) return [{ t: "mensaje", id: ev.id, v: "" }];
-        this.mensajes.push(texto);
-        return [{ t: "mensaje", id: ev.id, v: texto }];
+        this.parciales.delete(ev.id);
+        const { texto, opciones, otra } = separarBotones(
+          ev.content
+            .map((b) => (b.type === "text" ? b.text : ""))
+            .join("")
+            .trim(),
+        );
+        const salidas: SalidaAsistente[] = [{ t: "mensaje", id: ev.id, v: texto }];
+        if (texto) this.mensajes.push(texto);
+        if (opciones) salidas.push(otra ? { t: "opciones", v: opciones, otra } : { t: "opciones", v: opciones });
+        return salidas;
       }
       case "span.model_request_end":
         // Una vista previa que no tuvo su mensaje (error o interrupcion) se descarta.
         if (this.previas.size === 0) return [];
         this.previas.clear();
+        this.parciales.clear();
         return [{ t: "cerrar" }];
       case "session.status_running":
       case "session.status_rescheduled":

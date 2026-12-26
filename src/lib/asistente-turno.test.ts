@@ -36,6 +36,20 @@ describe("TurnoAsistente", () => {
     expect(turno.mensajes).toEqual(["Hola, ¿qué bolsa buscás?"]);
   });
 
+  it("los botones no se ven en la vista previa y salen aparte con el mensaje", () => {
+    const turno = turnoAbierto();
+    turno.registrar({ type: "event_start", event: { type: "agent.message", id: "sevt_m1" } } as unknown as EventoSesion);
+    const delta = (text: string) =>
+      turno.registrar({ type: "event_delta", event_id: "sevt_m1", delta: { type: "content_delta", content: { type: "text", text } } } as unknown as EventoSesion);
+    expect(delta("¿Qué medida?\n[bot")).toEqual([{ t: "delta", id: "sevt_m1", v: "¿Qué medida?\n" }]);
+    expect(delta("ones: 33x40 cm | 40x50 cm]")).toEqual([]);
+    expect(turno.registrar(mensaje("sevt_m1", "¿Qué medida?\n[botones: 33x40 cm | 40x50 cm | otra: Otra medida]"))).toEqual([
+      { t: "mensaje", id: "sevt_m1", v: "¿Qué medida?" },
+      { t: "opciones", v: ["33x40 cm", "40x50 cm"], otra: "Otra medida" },
+    ]);
+    expect(turno.mensajes).toEqual(["¿Qué medida?"]);
+  });
+
   it("una vista previa sin mensaje se cierra al terminar el pedido al modelo", () => {
     const turno = turnoAbierto();
     turno.registrar({ type: "event_start", event: { type: "agent.message", id: "sevt_m1" } } as unknown as EventoSesion);

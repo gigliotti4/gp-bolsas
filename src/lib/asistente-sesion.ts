@@ -159,16 +159,27 @@ export async function correrTurno(opts: {
     }
   };
 
+  let releyendo = false;
   const procesar = (ev: EventoSesion) => {
     if (ev.type === "session.error") console.error("asistente-web: error de sesion", JSON.stringify(ev).slice(0, 500));
     for (const salida of turno.registrar(ev)) emitir(salida);
-    avanzar();
+    if (!releyendo) avanzar();
   };
 
-  /** Relee el historial entero: sirve al conectar y despues de un corte. */
+  /**
+   * Relee el historial entero: sirve al conectar y despues de un corte. Lo pendiente se
+   * arranca recien al final: un llamado viejo aparece antes que su resultado, y si se
+   * arrancara al leerlo se volveria a correr una herramienta ya contestada.
+   */
   const releer = async () => {
     turno.reconstruir();
-    for await (const ev of s.events.list(sesionId)) procesar(ev);
+    releyendo = true;
+    try {
+      for await (const ev of s.events.list(sesionId)) procesar(ev);
+    } finally {
+      releyendo = false;
+    }
+    avanzar();
   };
 
   try {

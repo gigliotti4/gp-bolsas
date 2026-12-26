@@ -4,12 +4,12 @@ import {
   HERRAMIENTAS_ASISTENTE,
   archivoAgente,
   leerEntradaHerramienta,
-  leerOpciones,
   motivoRechazoPedido,
   pedidoAsistenteSchema,
   pesos,
   resultadoCotizacion,
   resumenConfirmacion,
+  separarBotones,
 } from "./asistente-web";
 import { SLUGS_PRODUCTO_WEB, type CotizacionWeb } from "./cotizador-web";
 
@@ -28,33 +28,42 @@ describe("definicion del agente", () => {
     }
   });
 
-  it("cotizar y los botones corren solos; dejar_pedido lo confirma el visitante", () => {
+  it("cotizar corre solo y dejar_pedido lo confirma el visitante", () => {
     expect(HERRAMIENTAS_ASISTENTE.map((h) => [h.name, h.permission_policy.type])).toEqual([
       ["cotizar", "always_allow"],
       ["dejar_pedido", "always_ask"],
-      ["ofrecer_opciones", "always_allow"],
     ]);
   });
 });
 
-describe("leerOpciones", () => {
-  it("acepta botones y saca los repetidos sin cambiar el orden", () => {
-    expect(leerOpciones({ opciones: ["33x40 cm", "40x50 cm", "33x40 cm"], otra: "Otra medida" })).toEqual({
-      ok: true,
-      opciones: ["33x40 cm", "40x50 cm"],
+describe("separarBotones", () => {
+  it("saca el renglon de botones del mensaje", () => {
+    expect(separarBotones("¿Qué medida necesitás?\n[botones: 28x35 cm | 33x40 cm | otra: Otra medida]")).toEqual({
+      texto: "¿Qué medida necesitás?",
+      opciones: ["28x35 cm", "33x40 cm"],
       otra: "Otra medida",
     });
   });
 
-  it("otra vacia es como si no viniera", () => {
-    expect(leerOpciones({ opciones: [" Estándar "], otra: "  " })).toEqual({ ok: true, opciones: ["Estándar"] });
+  it("sin botones deja el mensaje como esta", () => {
+    expect(separarBotones("Hola, ¿qué bolsa buscás?")).toEqual({ texto: "Hola, ¿qué bolsa buscás?" });
   });
 
-  it("rechaza sin botones, demasiados o muy largos", () => {
-    expect(leerOpciones({ opciones: [] }).ok).toBe(false);
-    expect(leerOpciones({ opciones: Array.from({ length: 9 }, (_, i) => `Opción ${i}`) }).ok).toBe(false);
-    expect(leerOpciones({ opciones: ["x".repeat(61)] }).ok).toBe(false);
-    expect(leerOpciones({}).ok).toBe(false);
+  it("acepta la marca sin cerrar y en mayusculas", () => {
+    expect(separarBotones("¿Espesor?\n[Botones: Liviana | Estándar | Reforzada")).toEqual({
+      texto: "¿Espesor?",
+      opciones: ["Liviana", "Estándar", "Reforzada"],
+    });
+  });
+
+  it("saca repetidos, vacios y largos, y corta en el maximo", () => {
+    const muchas = Array.from({ length: 10 }, (_, i) => `Opción ${i}`).join(" | ");
+    expect(separarBotones(`a\n[botones: ${muchas}]`).opciones).toHaveLength(8);
+    expect(separarBotones(`a\n[botones: Sí | Sí |  | ${"x".repeat(61)} | No]`).opciones).toEqual(["Sí", "No"]);
+  });
+
+  it("una marca sin opciones se saca igual", () => {
+    expect(separarBotones("Listo.\n[botones: ]")).toEqual({ texto: "Listo." });
   });
 });
 
