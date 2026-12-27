@@ -6,6 +6,7 @@ import type { Permiso } from "@/lib/permisos";
 import { logout } from "@/app/login/actions";
 import { Plus } from "lucide-react";
 import { SelectorTema } from "./SelectorTema";
+import { AvisosPedidos } from "./AvisosPedidos";
 
 /** Cada entrada pide un permiso (`src/lib/permisos.ts`); Usuarios es solo del admin. */
 const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean }[] = [
@@ -90,6 +91,13 @@ async function AccionInterna({ permiso, href, label }: { permiso: Permiso; href:
   );
 }
 
+/** Campanita de los pedidos web (sonido y aviso en vivo), para quien ve la bandeja. */
+async function Avisos() {
+  const usuario = await getUsuarioActual();
+  if (!tienePermiso(usuario, "presupuestos.ver")) return null;
+  return <AvisosPedidos />;
+}
+
 export function AppShell({
   active,
   title,
@@ -121,9 +129,14 @@ export function AppShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b border-line px-6 py-4">
+        <header className="flex items-center justify-between gap-4 border-b border-line px-6 py-4">
           <h1 className="text-xl">{title}</h1>
-          {action ?? <AccionConPermiso permiso="presupuestos.editar" href="/presupuestos/nuevo" label="Nuevo presupuesto" />}
+          <div className="flex items-center gap-3">
+            <Suspense fallback={null}>
+              <Avisos />
+            </Suspense>
+            {action ?? <AccionConPermiso permiso="presupuestos.editar" href="/presupuestos/nuevo" label="Nuevo presupuesto" />}
+          </div>
         </header>
         <main className="flex-1 bg-surface p-6">{children}</main>
       </div>

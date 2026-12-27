@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { Download } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { CharlaAsistente } from "@/components/CharlaAsistente";
 import { NOMBRE_ASISTENTE } from "@/lib/asistente-web";
 import { mensajesDeConversaciones } from "@/lib/asistente-web-datos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
-import { listarPedidosWeb } from "@/lib/pedidos-web";
+import { ETIQUETA_ARCHIVO_PEDIDO, pesoLegible } from "@/lib/archivos-pedido";
+import { archivosDePedidos, listarPedidosWeb } from "@/lib/pedidos-web";
 import { ESTADOS_PEDIDO_WEB, ETIQUETA_ESTADO_PEDIDO_WEB, type EstadoPedidoWeb } from "@/lib/pedidos-web-estados";
 import { descartarPedidoWeb, reabrirPedidoWeb } from "./actions";
 
@@ -44,6 +46,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
       : "nuevo";
   const pedidos = await listarPedidosWeb(estado);
   const charlas = await mensajesDeConversaciones(pedidos.flatMap((p) => (p.conversacionId ? [p.conversacionId] : [])));
+  const archivos = await archivosDePedidos(pedidos.map((p) => p.id));
 
   const filtros: { valor: EstadoPedidoWeb | "todos"; etiqueta: string }[] = [
     ...ESTADOS_PEDIDO_WEB.map((e) => ({ valor: e, etiqueta: ETIQUETA_ESTADO_PEDIDO_WEB[e] })),
@@ -82,7 +85,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
       ) : (
         <ul className="grid gap-3">
           {pedidos.map((p) => (
-            <li key={p.id} className="rounded-btn border border-line p-4 text-sm">
+            <li key={p.id} id={`pedido-${p.id}`} className="scroll-mt-4 rounded-btn border border-line p-4 text-sm target:border-brand target:ring-2 target:ring-brand/30">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <p className="font-semibold text-strong">
                   #{p.id} · {p.empresa ? `${p.empresa} (${p.nombre})` : p.nombre}
@@ -120,6 +123,34 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
                 {p.cuit && <span>CUIT {p.cuit}</span>}
               </p>
               {p.comentario && <p className="mt-2 rounded-btn bg-tint px-3 py-2 whitespace-pre-line">{p.comentario}</p>}
+              {(archivos.get(p.id)?.length ?? 0) > 0 && (
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {archivos.get(p.id)!.map((a) => (
+                    <figure key={a.id} className="w-48 rounded-btn border border-line p-2">
+                      <a href={`/presupuestos/web/archivo/${a.id}`} target="_blank" rel="noopener" title="Ver en grande">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- archivo servido por nuestra ruta, tamaño variable */}
+                        <img
+                          src={`/presupuestos/web/archivo/${a.id}`}
+                          alt={ETIQUETA_ARCHIVO_PEDIDO[a.tipo]}
+                          loading="lazy"
+                          className="h-36 w-full rounded-btn bg-white object-contain"
+                        />
+                      </a>
+                      <figcaption className="mt-2 grid gap-1 text-xs">
+                        <span className="font-semibold text-strong">{ETIQUETA_ARCHIVO_PEDIDO[a.tipo]}</span>
+                        {a.detalle && <span>{a.detalle}</span>}
+                        <a
+                          href={`/presupuestos/web/archivo/${a.id}?descargar=1`}
+                          className="inline-flex items-center gap-1 font-semibold text-brand hover:underline"
+                          title={a.nombre}
+                        >
+                          <Download size={14} aria-hidden="true" /> Descargar ({pesoLegible(a.tamano)})
+                        </a>
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+              )}
               {p.conversacionId && (
                 <details className="mt-2">
                   <summary className="cursor-pointer font-semibold text-brand">Ver la charla con {NOMBRE_ASISTENTE}</summary>

@@ -25,6 +25,7 @@ import type { Permiso } from "../lib/permisos";
 import { ACCIONES_HISTORIAL, ENTIDADES_HISTORIAL, type CambioHistorial } from "../lib/historial";
 import { ESTADOS_PEDIDO_WEB, ORIGENES_PEDIDO_WEB, ROLES_MENSAJE_ASISTENTE } from "../lib/pedidos-web-estados";
 import type { PedidoWeb } from "../lib/cotizador-web";
+import { TIPOS_ARCHIVO_PEDIDO } from "../lib/archivos-pedido";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
 export const ROLES = ["admin", "vendedor", "operario"] as const;
@@ -816,6 +817,33 @@ export const pedidosWeb = pgTable(
     index("pedidos_web_estado_idx").on(t.estado, t.creadoEn),
     uniqueIndex("pedidos_web_evento_asistente_idx").on(t.eventoAsistente),
   ],
+);
+
+/**
+ * Archivos que mando el visitante con el pedido del cotizador: el logo (el archivo
+ * original) y la vista previa de la bolsa con el logo. Contenido en base64, como `ot_imagenes`.
+ */
+export const pedidosWebArchivos = pgTable(
+  "pedidos_web_archivos",
+  {
+    id: serial("id").primaryKey(),
+    pedidoId: integer("pedido_id")
+      .notNull()
+      .references(() => pedidosWeb.id, { onDelete: "cascade" }),
+    /** "logo" o "vista" (la bolsa con el logo). */
+    tipo: text("tipo", { enum: TIPOS_ARCHIVO_PEDIDO }).notNull(),
+    nombre: text("nombre").notNull(),
+    /** Tipo segun el contenido (PNG, JPG, WEBP o SVG), no segun lo que dijo el navegador. */
+    mime: text("mime").notNull(),
+    /** Bytes del archivo. */
+    tamano: integer("tamano").notNull(),
+    /** Contenido en base64. */
+    datos: text("datos").notNull(),
+    /** En la vista previa: medida de la bolsa y del logo que eligio el visitante. */
+    detalle: text("detalle"),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("pedidos_web_archivos_pedido_idx").on(t.pedidoId), index("pedidos_web_archivos_creado_idx").on(t.creadoEn)],
 );
 
 /**

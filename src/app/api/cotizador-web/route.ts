@@ -1,17 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { leerArchivosPedido, MAX_BYTES_ARCHIVOS_DIA, TAMANIO_MAXIMO_CON_ARCHIVOS, type ArchivoPedido } from "@/lib/archivos-pedido";
 import { cotizarPedido, pedidoWebSchema } from "@/lib/cotizador-web";
 import { LimitePorClave, origenesPermitidos } from "@/lib/limite-pedidos";
 import { contextoCotizacion } from "@/lib/parametros";
-import { guardarPedidoWeb } from "@/lib/pedidos-web";
+import { bytesArchivosUltimoDia, guardarPedidoWeb } from "@/lib/pedidos-web";
 import { PricingError } from "@/lib/pricing/types";
 
 /**
  * Cotizador del sitio web (publico, sin sesion; el proxy lo deja pasar).
  * POST con el pedido: devuelve el precio estimado. Si trae `contacto`, ademas
- * guarda el pedido en la bandeja "Pedidos web" de Presupuestos.
+ * guarda el pedido en la bandeja "Pedidos web" de Presupuestos, con los `archivos`
+ * que mande (el logo y la vista previa de la bolsa con el logo).
  * Solo responde el precio final: nunca tarifas, margen ni desglose.
  */
 
+/** Tope de un pedido sin archivos (con archivos, `TAMANIO_MAXIMO_CON_ARCHIVOS`). */
 const TAMANIO_MAXIMO = 8 * 1024;
 /** Cotizaciones (mover un campo recalcula) y pedidos guardados, por IP. */
 const limiteCotizar = new LimitePorClave(120, 10 * 60 * 1000);
@@ -52,14 +55,19 @@ export async function POST(request: NextRequest) {
     return responder(origen, { error: "Demasiadas consultas seguidas. Probá en unos minutos." }, 429);
   }
 
+  const largo = Number(request.headers.get("content-length") ?? 0);
+  if (largo > TAMANIO_MAXIMO_CON_ARCHIVOS) return responder(origen, { error: "Los archivos pesan demasiado." }, 413);
   const texto = await request.text();
-  if (texto.length > TAMANIO_MAXIMO) return responder(origen, { error: "Pedido demasiado grande." }, 413);
+  if (texto.length > TAMANIO_MAXIMO_CON_ARCHIVOS) return responder(origen, { error: "Los archivos pesan demasiado." }, 413);
   let crudo: unknown;
   try {
     crudo = JSON.parse(texto);
   } catch {
     return responder(origen, { error: "No se pudo leer el pedido." }, 400);
   }
+  const conArchivos = typeof crudo === "object" && crudo !== null && "archivos" in crudo && "contacto" in crudo;
+  // Solo un pedido con contacto y archivos puede ser grande: una consulta de precio pesa unos pocos cientos de bytes.
+  if (texto.length > TAMANIO_MAXIMO && !conArchivos) return responder(origen, { error: "Pedido demasiado grande." }, 413);
 
   // Trampa para bots: el sitio manda "sitio" vacio (campo oculto). Si viene lleno se
   // contesta como si se hubiera guardado, sin guardar nada.
@@ -89,7 +97,19 @@ export async function POST(request: NextRequest) {
     if (!limiteGuardar.permitir(ip)) {
       return responder(origen, { error: "Ya recibimos varios pedidos tuyos. Escribinos por WhatsApp." }, 429);
     }
-    const pedidoId = await guardarPedidoWeb({ ...pedido, contacto: pedido.contacto }, cot, ctx);
+    let archivos: ArchivoPedido[] = [];
+    if (conArchivos) {
+      const a = leerArchivosPedido((crudo as { archivos: unknown }).archivos);
+      if (!a.ok) return responder(origen, { error: a.error, campo: "archivos" }, 422);
+      archivos = a.archivos;
+      const peso = archivos.reduce((t, x) => t + x.bytes.length, 0);
+      // Tope diario entre todos: si alguien abusa, los pedidos siguen entrando, sin archivos.
+      if (peso > 0 && (await bytesArchivosUltimoDia()) + peso > MAX_BYTES_ARCHIVOS_DIA) {
+        console.warn("cotizador-web: tope diario de archivos alcanzado, el pedido entra sin archivos");
+        archivos = [];
+      }
+    }
+    const pedidoId = await guardarPedidoWeb({ ...pedido, contacto: pedido.contacto }, cot, ctx, undefined, archivos);
     return responder(origen, { cotizacion, pedidoId });
   } catch (e) {
     if (e instanceof PricingError) return responder(origen, { error: e.message }, 422);

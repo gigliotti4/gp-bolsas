@@ -1,54 +1,76 @@
 import "server-only";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pedidosWeb, presupuestos, usuarios, type PedidoWebFila } from "@/db/schema";
+import { pedidosWeb, pedidosWebArchivos, presupuestos, usuarios, type PedidoWebFila } from "@/db/schema";
+import type { ArchivoPedido, TipoArchivoPedido } from "./archivos-pedido";
 import { resumenPedido, type CotizacionWeb, type PedidoWeb } from "./cotizador-web";
 import type { ContextoCotizacion } from "./parametros";
 import type { EstadoPedidoWeb } from "./pedidos-web-estados";
 
-/** Guarda un pedido del cotizador web con su contacto y el precio que vio el visitante. */
+/**
+ * Guarda un pedido del cotizador web con su contacto y el precio que vio el visitante,
+ * y en la misma transaccion los archivos que mando (logo y vista previa de la bolsa).
+ */
 export async function guardarPedidoWeb(
   pedido: PedidoWeb & { contacto: NonNullable<PedidoWeb["contacto"]> },
   cot: CotizacionWeb,
   ctx: ContextoCotizacion,
   asistente?: { conversacionId: number; evento: string },
+  archivos: ArchivoPedido[] = [],
 ): Promise<number> {
   const { contacto, ...resto } = pedido;
-  const [fila] = await db
-    .insert(pedidosWeb)
-    .values({
-      origen: asistente ? "asistente" : "cotizador",
-      conversacionId: asistente?.conversacionId ?? null,
-      eventoAsistente: asistente?.evento ?? null,
-      pedido: resto,
-      entrada: cot.entrada,
-      descripcion: cot.descripcion,
-      resumen: resumenPedido(pedido),
-      precio: cot.precio,
-      unidadVenta: cot.unidadVenta,
-      cantidad: cot.cantidad,
-      subtotal: cot.subtotal,
-      polimero: cot.polimero,
-      dolar: ctx.dolar.venta,
-      parametrosId: ctx.parametros.id,
-      nombre: contacto.nombre,
-      telefono: contacto.telefono,
-      empresa: contacto.empresa ?? null,
-      email: contacto.email ?? null,
-      cuit: contacto.cuit ?? null,
-      comentario: pedido.comentario ?? null,
-    })
-    // El mismo llamado del asistente puede llegar dos veces: devuelve el pedido que ya esta.
-    .onConflictDoNothing({ target: pedidosWeb.eventoAsistente })
-    .returning({ id: pedidosWeb.id });
-  if (fila) return fila.id;
-  const [existente] = await db
-    .select({ id: pedidosWeb.id })
-    .from(pedidosWeb)
-    .where(eq(pedidosWeb.eventoAsistente, asistente?.evento ?? ""))
-    .limit(1);
-  if (!existente) throw new Error("No se pudo guardar el pedido web.");
-  return existente.id;
+  return db.transaction(async (tx) => {
+    const [fila] = await tx
+      .insert(pedidosWeb)
+      .values({
+        origen: asistente ? "asistente" : "cotizador",
+        conversacionId: asistente?.conversacionId ?? null,
+        eventoAsistente: asistente?.evento ?? null,
+        pedido: resto,
+        entrada: cot.entrada,
+        descripcion: cot.descripcion,
+        resumen: resumenPedido(pedido),
+        precio: cot.precio,
+        unidadVenta: cot.unidadVenta,
+        cantidad: cot.cantidad,
+        subtotal: cot.subtotal,
+        polimero: cot.polimero,
+        dolar: ctx.dolar.venta,
+        parametrosId: ctx.parametros.id,
+        nombre: contacto.nombre,
+        telefono: contacto.telefono,
+        empresa: contacto.empresa ?? null,
+        email: contacto.email ?? null,
+        cuit: contacto.cuit ?? null,
+        comentario: pedido.comentario ?? null,
+      })
+      // El mismo llamado del asistente puede llegar dos veces: devuelve el pedido que ya esta.
+      .onConflictDoNothing({ target: pedidosWeb.eventoAsistente })
+      .returning({ id: pedidosWeb.id });
+    if (fila) {
+      if (archivos.length > 0) {
+        await tx.insert(pedidosWebArchivos).values(
+          archivos.map((a) => ({
+            pedidoId: fila.id,
+            tipo: a.tipo,
+            nombre: a.nombre,
+            mime: a.mime,
+            tamano: a.bytes.length,
+            datos: Buffer.from(a.bytes).toString("base64"),
+            detalle: a.detalle,
+          })),
+        );
+      }
+      return fila.id;
+    }
+    const [existente] = await tx
+      .select({ id: pedidosWeb.id })
+      .from(pedidosWeb)
+      .where(eq(pedidosWeb.eventoAsistente, asistente?.evento ?? ""))
+      .limit(1);
+    if (!existente) throw new Error("No se pudo guardar el pedido web.");
+    return existente.id;
+  });
 }
 
 export type PedidoWebListado = PedidoWebFila & { presupuestoNumero: string | null; atendidoPorNombre: string | null };
@@ -74,4 +96,54 @@ export async function cargarPedidoWeb(id: number): Promise<PedidoWebFila | null>
 export async function pedidosWebNuevos(): Promise<number> {
   const [r] = await db.select({ n: count() }).from(pedidosWeb).where(and(eq(pedidosWeb.estado, "nuevo")));
   return Number(r?.n ?? 0);
+}
+
+/** Bytes de archivos de pedidos web guardados en las ultimas 24 h (para el tope diario). */
+export async function bytesArchivosUltimoDia(): Promise<number> {
+  const [r] = await db
+    .select({ total: sql<number>`coalesce(sum(${pedidosWebArchivos.tamano}), 0)` })
+    .from(pedidosWebArchivos)
+    .where(gte(pedidosWebArchivos.creadoEn, sql`now() - interval '1 day'`));
+  return Number(r?.total ?? 0);
+}
+
+export type ArchivoPedidoListado = {
+  id: number;
+  pedidoId: number;
+  tipo: TipoArchivoPedido;
+  nombre: string;
+  mime: string;
+  tamano: number;
+  detalle: string | null;
+};
+
+/** Archivos de cada pedido (sin el contenido), para la bandeja. */
+export async function archivosDePedidos(ids: number[]): Promise<Map<number, ArchivoPedidoListado[]>> {
+  const mapa = new Map<number, ArchivoPedidoListado[]>();
+  if (ids.length === 0) return mapa;
+  const filas = await db
+    .select({
+      id: pedidosWebArchivos.id,
+      pedidoId: pedidosWebArchivos.pedidoId,
+      tipo: pedidosWebArchivos.tipo,
+      nombre: pedidosWebArchivos.nombre,
+      mime: pedidosWebArchivos.mime,
+      tamano: pedidosWebArchivos.tamano,
+      detalle: pedidosWebArchivos.detalle,
+    })
+    .from(pedidosWebArchivos)
+    .where(inArray(pedidosWebArchivos.pedidoId, ids))
+    .orderBy(pedidosWebArchivos.id);
+  for (const f of filas) mapa.set(f.pedidoId, [...(mapa.get(f.pedidoId) ?? []), f]);
+  return mapa;
+}
+
+/** Un archivo con su contenido, para verlo o descargarlo. */
+export async function cargarArchivoPedido(id: number): Promise<{ nombre: string; mime: string; datos: Buffer } | null> {
+  const [f] = await db
+    .select({ nombre: pedidosWebArchivos.nombre, mime: pedidosWebArchivos.mime, datos: pedidosWebArchivos.datos })
+    .from(pedidosWebArchivos)
+    .where(eq(pedidosWebArchivos.id, id))
+    .limit(1);
+  return f ? { nombre: f.nombre, mime: f.mime, datos: Buffer.from(f.datos, "base64") } : null;
 }
