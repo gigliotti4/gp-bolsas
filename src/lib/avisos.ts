@@ -16,6 +16,8 @@ export type AvisoPedido = {
   empresa: string | null;
   resumen: string;
   subtotal: number;
+  /** Si ya es cliente, reconocido por el CUIT (`textoCoincidencia`); null si el pedido no trae CUIT. */
+  cliente: string | null;
 };
 
 export type RespuestaAvisos = {
@@ -46,7 +48,7 @@ export function tituloAviso(p: AvisoPedido): string {
 
 export function cuerpoAviso(p: AvisoPedido): string {
   const quien = p.empresa ? `${p.empresa} (${p.nombre})` : p.nombre;
-  return `${quien}: ${p.resumen} · ${pesos.format(p.subtotal)}`;
+  return `${quien}: ${p.resumen} · ${pesos.format(p.subtotal)}${p.cliente ? ` · ${p.cliente}` : ""}`;
 }
 
 /** Donde se ve el pedido en la bandeja. */

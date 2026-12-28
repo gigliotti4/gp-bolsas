@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatearCuit, validarCuit } from "./cuit";
 import { armarDescripcion } from "./descripcion-item";
 import { calcularItem, precioVenta } from "./pricing/engine";
 import {
@@ -208,7 +209,10 @@ export const contactoWebSchema = z.object({
     .optional()
     .transform((v) => (v ? v : undefined))
     .pipe(z.email("El email no es válido.").optional()),
-  cuit: textoOpcional(20),
+  // Con el CUIT se reconoce si ya es cliente (`coincidenciaPorCuit`): tiene que ser uno valido.
+  cuit: textoOpcional(20)
+    .refine((v) => v === undefined || validarCuit(v), "El CUIT no es válido: son 11 números, como 30-71234567-8. Si no tenés, dejalo vacío.")
+    .transform((v) => (v ? formatearCuit(v) : undefined)),
 });
 export type ContactoWeb = z.infer<typeof contactoWebSchema>;
 

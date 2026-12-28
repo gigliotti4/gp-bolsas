@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Download } from "lucide-react";
+import { Download, UserCheck, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { CharlaAsistente } from "@/components/CharlaAsistente";
 import { NOMBRE_ASISTENTE } from "@/lib/asistente-web";
 import { mensajesDeConversaciones } from "@/lib/asistente-web-datos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { ETIQUETA_ARCHIVO_PEDIDO, pesoLegible } from "@/lib/archivos-pedido";
-import { archivosDePedidos, listarPedidosWeb } from "@/lib/pedidos-web";
+import { coincidenciaPorCuit, type CoincidenciaCuit } from "@/lib/cliente-de-pedido";
+import { archivosDePedidos, clientesPorCuit, listarPedidosWeb } from "@/lib/pedidos-web";
+import { clienteAlAlcance } from "@/lib/permisos";
 import { ESTADOS_PEDIDO_WEB, ETIQUETA_ESTADO_PEDIDO_WEB, type EstadoPedidoWeb } from "@/lib/pedidos-web-estados";
 import { descartarPedidoWeb, reabrirPedidoWeb } from "./actions";
 
@@ -47,6 +49,9 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
   const pedidos = await listarPedidosWeb(estado);
   const charlas = await mensajesDeConversaciones(pedidos.flatMap((p) => (p.conversacionId ? [p.conversacionId] : [])));
   const archivos = await archivosDePedidos(pedidos.map((p) => p.id));
+  const porCuit = await clientesPorCuit(pedidos.map((p) => p.cuit));
+  const alAlcance = (vendedorId: number | null) => clienteAlAlcance(usuario, vendedorId);
+  const verClientes = tienePermiso(usuario, "clientes.ver");
 
   const filtros: { valor: EstadoPedidoWeb | "todos"; etiqueta: string }[] = [
     ...ESTADOS_PEDIDO_WEB.map((e) => ({ valor: e, etiqueta: ETIQUETA_ESTADO_PEDIDO_WEB[e] })),
@@ -122,6 +127,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
                 )}
                 {p.cuit && <span>CUIT {p.cuit}</span>}
               </p>
+              <ClienteDelPedido coincidencia={coincidenciaPorCuit(p.cuit, porCuit, alAlcance)} conFicha={verClientes} />
               {p.comentario && <p className="mt-2 rounded-btn bg-tint px-3 py-2 whitespace-pre-line">{p.comentario}</p>}
               {(archivos.get(p.id)?.length ?? 0) > 0 && (
                 <div className="mt-3 flex flex-wrap gap-3">
@@ -189,5 +195,43 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/presupuestos/
         </ul>
       )}
     </>
+  );
+}
+
+/** Si el que mando el pedido ya es cliente, reconocido por el CUIT. Sin CUIT no dice nada. */
+function ClienteDelPedido({ coincidencia: c, conFicha }: { coincidencia: CoincidenciaCuit; conFicha: boolean }) {
+  if (c.tipo === "sin-cuit") return null;
+  if (c.tipo === "nuevo") {
+    return (
+      <p className="mt-2 flex items-center gap-1.5 text-xs">
+        <UserPlus size={14} aria-hidden="true" /> Cliente nuevo: ese CUIT no está en ningún cliente.
+      </p>
+    );
+  }
+  if (c.tipo === "ajeno") {
+    return (
+      <p className="mt-2 flex items-center gap-1.5 rounded-btn aviso-atencion px-3 py-2 text-xs">
+        <UserCheck size={14} aria-hidden="true" /> Ya es cliente de {c.vendedores.join(" y ")}: avisale antes de cotizar.
+      </p>
+    );
+  }
+  return (
+    <p className="mt-2 flex flex-wrap items-center gap-1.5 rounded-btn bg-tint px-3 py-2 text-xs">
+      <UserCheck size={14} aria-hidden="true" className="text-brand" />
+      <span className="font-semibold text-strong">Ya es cliente:</span>
+      {c.clientes.map((cl, i) => (
+        <span key={cl.id}>
+          {i > 0 && "· "}
+          {conFicha ? (
+            <Link href={`/clientes/${cl.id}`} className="font-semibold text-brand hover:underline">
+              {cl.nombre}
+            </Link>
+          ) : (
+            cl.nombre
+          )}
+          {cl.vendedor && ` (de ${cl.vendedor})`}
+        </span>
+      ))}
+    </p>
   );
 }

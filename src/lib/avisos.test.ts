@@ -8,6 +8,7 @@ const pedido = (id: number, extra: Partial<AvisoPedido> = {}): AvisoPedido => ({
   empresa: null,
   resumen: "Bolsas tipo camiseta 40x50, estándar, 1 color 1 cara, 5.000 u.",
   subtotal: 794900,
+  cliente: null,
   ...extra,
 });
 
@@ -39,6 +40,7 @@ describe("texto del aviso", () => {
     expect(cuerpo).toContain("Tienda Sol (Ana Pérez): Bolsas tipo camiseta 40x50");
     expect(cuerpo).toMatch(/794\.900/);
     expect(cuerpoAviso(pedido(7))).toMatch(/^Ana Pérez: /);
+    expect(cuerpoAviso(pedido(7, { cliente: "Ya es cliente: Tienda Sol" }))).toMatch(/ · Ya es cliente: Tienda Sol$/);
   });
 
   it("lleva a la bandeja, al pedido", () => {

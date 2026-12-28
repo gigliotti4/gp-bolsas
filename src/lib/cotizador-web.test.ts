@@ -87,6 +87,17 @@ describe("cotizador web", () => {
     expect(vacios.contacto).toEqual({ nombre: "Ana", telefono: "11 5555-1234", empresa: undefined, email: undefined, cuit: undefined });
   });
 
+  it("el CUIT es optativo, pero si viene tiene que ser valido y queda con guiones", () => {
+    const contacto = { nombre: "Ana", telefono: "11 5555-1234" };
+    expect(pedidoWebSchema.parse({ ...base, contacto: { ...contacto, cuit: "33693450239" } }).contacto?.cuit).toBe("33-69345023-9");
+    expect(pedidoWebSchema.parse({ ...base, contacto: { ...contacto, cuit: " 33 69345023 9 " } }).contacto?.cuit).toBe("33-69345023-9");
+    expect(pedidoWebSchema.parse({ ...base, contacto: { ...contacto, cuit: "" } }).contacto?.cuit).toBeUndefined();
+    const malo = pedidoWebSchema.safeParse({ ...base, contacto: { ...contacto, cuit: "33-69345023-8" } });
+    expect(malo.success).toBe(false);
+    expect(malo.error?.issues[0].path).toEqual(["contacto", "cuit"]);
+    expect(pedidoWebSchema.safeParse({ ...base, contacto: { ...contacto, cuit: "12345678" } }).success).toBe(false); // un DNI
+  });
+
   it("arma un resumen legible", () => {
     expect(resumenPedido(base)).toBe("Bolsas tipo riñón 40x50, estándar, 1 color 1 cara, 5.000 u.");
     expect(resumenPedido({ ...base, producto: "bobinas-tubo", colores: 0, cantidad: 300 })).toBe(

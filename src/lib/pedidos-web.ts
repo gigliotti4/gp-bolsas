@@ -1,8 +1,9 @@
 import "server-only";
 import { and, count, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { pedidosWeb, pedidosWebArchivos, presupuestos, usuarios, type PedidoWebFila } from "@/db/schema";
+import { clientes, pedidosWeb, pedidosWebArchivos, presupuestos, usuarios, vendedores, type PedidoWebFila } from "@/db/schema";
 import type { ArchivoPedido, TipoArchivoPedido } from "./archivos-pedido";
+import { cuitBuscable, type ClienteDelCuit } from "./cliente-de-pedido";
 import { resumenPedido, type CotizacionWeb, type PedidoWeb } from "./cotizador-web";
 import type { ContextoCotizacion } from "./parametros";
 import type { EstadoPedidoWeb } from "./pedidos-web-estados";
@@ -116,6 +117,37 @@ export type ArchivoPedidoListado = {
   tamano: number;
   detalle: string | null;
 };
+
+/** El CUIT de un cliente en 11 digitos: el de la ficha o, si no esta, su documento cuando es CUIT o CUIL. */
+const cuitDelCliente = sql<string>`regexp_replace(coalesce(nullif(${clientes.cuit}, ''), case when ${clientes.tipoDocumento} in ('CUIT', 'CUIL') then ${clientes.numeroDocumento} end, ''), '[^0-9]', '', 'g')`;
+
+/**
+ * Clientes activos con el CUIT de cada pedido, por CUIT en 11 digitos (`cuitBuscable`). Trae todos, sean del
+ * vendedor que sean: el alcance lo aplica `coincidenciaPorCuit` con el usuario.
+ */
+export async function clientesPorCuit(cuits: readonly (string | null)[]): Promise<Map<string, ClienteDelCuit[]>> {
+  const buscados = [...new Set(cuits.map(cuitBuscable).filter((c): c is string => c !== null))];
+  const mapa = new Map<string, ClienteDelCuit[]>();
+  if (buscados.length === 0) return mapa;
+  const filas = await db
+    .select({
+      cuit: cuitDelCliente,
+      id: clientes.id,
+      razonSocial: clientes.razonSocial,
+      nombreFantasia: clientes.nombreFantasia,
+      vendedorId: clientes.vendedorId,
+      vendedor: vendedores.nombre,
+    })
+    .from(clientes)
+    .leftJoin(vendedores, eq(vendedores.id, clientes.vendedorId))
+    .where(and(eq(clientes.activo, true), inArray(cuitDelCliente, buscados)))
+    .orderBy(clientes.razonSocial);
+  for (const { cuit, razonSocial, nombreFantasia, ...c } of filas) {
+    const nombre = nombreFantasia && nombreFantasia !== razonSocial ? `${nombreFantasia} (${razonSocial})` : razonSocial;
+    mapa.set(cuit, [...(mapa.get(cuit) ?? []), { ...c, nombre }]);
+  }
+  return mapa;
+}
 
 /** Archivos de cada pedido (sin el contenido), para la bandeja. */
 export async function archivosDePedidos(ids: number[]): Promise<Map<number, ArchivoPedidoListado[]>> {

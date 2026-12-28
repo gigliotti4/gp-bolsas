@@ -7,10 +7,11 @@ import { db } from "@/db";
 import { clientes } from "@/db/schema";
 import { articulosParaEditor, codigosUsadosEnPresupuestos } from "@/lib/articulos";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
+import { coincidenciaPorCuit } from "@/lib/cliente-de-pedido";
 import { formatearCuit } from "@/lib/cuit";
 import { aContextoPublico, contextoCotizacion } from "@/lib/parametros";
-import { presupuestoAlAlcance } from "@/lib/permisos";
-import { cargarPedidoWeb } from "@/lib/pedidos-web";
+import { clienteAlAlcance, presupuestoAlAlcance } from "@/lib/permisos";
+import { cargarPedidoWeb, clientesPorCuit } from "@/lib/pedidos-web";
 import { cargarPresupuesto, clientesConCompras } from "@/lib/presupuestos";
 import { aInicialEditor, inicialDesdePedidoWeb } from "../inicial-editor";
 import { EditorPresupuesto } from "./EditorPresupuesto";
@@ -55,6 +56,11 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
   ]);
   // Solo se presupuesta un pedido web que sigue en la bandeja.
   if (Number.isInteger(idPedidoWeb) && (!pedidoWeb || pedidoWeb.estado !== "nuevo")) notFound();
+  // Si el CUIT del pedido es de un cliente que puede cotizar, ya queda elegido.
+  const coincidencia = pedidoWeb?.cuit
+    ? coincidenciaPorCuit(pedidoWeb.cuit, await clientesPorCuit([pedidoWeb.cuit]), (v) => clienteAlAlcance(usuario, v))
+    : null;
+  const clienteDelPedido = coincidencia?.tipo === "cliente" && coincidencia.clientes.length === 1 ? coincidencia.clientes[0] : null;
 
   // Solo se duplica un presupuesto que el usuario puede ver.
   if (origen && !presupuestoAlAlcance(usuario, origen.p.vendedorId)) notFound();
@@ -82,8 +88,19 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
       {pedidoWeb && (
         <p className="mb-4 rounded-btn bg-tint px-4 py-3 text-sm">
           Presupuesto del <strong>pedido web #{pedidoWeb.id}</strong> de {pedidoWeb.nombre}
-          {pedidoWeb.empresa ? ` (${pedidoWeb.empresa})` : ""}, tel. {pedidoWeb.telefono}. Elegí el cliente o dalo de alta. Los
-          precios se recalcularon con el dólar y los parámetros de hoy; el visitante vio{" "}
+          {pedidoWeb.empresa ? ` (${pedidoWeb.empresa})` : ""}, tel. {pedidoWeb.telefono}.{" "}
+          {clienteDelPedido ? (
+            <strong>Ya es cliente: lo elegimos por el CUIT {pedidoWeb.cuit}.</strong>
+          ) : coincidencia?.tipo === "cliente" ? (
+            <strong>Hay {coincidencia.clientes.length} clientes con el CUIT {pedidoWeb.cuit}: elegí cuál.</strong>
+          ) : coincidencia?.tipo === "ajeno" ? (
+            <strong>
+              El CUIT {pedidoWeb.cuit} es de un cliente de {coincidencia.vendedores.join(" y ")}: avisale antes de cotizar.
+            </strong>
+          ) : (
+            "Elegí el cliente o dalo de alta."
+          )}{" "}
+          Los precios se recalcularon con el dólar y los parámetros de hoy; el visitante vio{" "}
           {new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(pedidoWeb.precio)} por{" "}
           {pedidoWeb.unidadVenta === "Kg" ? "kg" : "unidad"} (contado).
         </p>
@@ -94,7 +111,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/presupues
         clientesConCompras={conCompras}
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
         contexto={aContextoPublico(ctx)}
-        inicial={origen ? aInicialEditor(origen, false) : pedidoWeb ? inicialDesdePedidoWeb(pedidoWeb) : undefined}
+        inicial={origen ? aInicialEditor(origen, false) : pedidoWeb ? inicialDesdePedidoWeb(pedidoWeb, clienteDelPedido?.id) : undefined}
         puedeCrearCliente={puedeCrearCliente}
       />
     </>

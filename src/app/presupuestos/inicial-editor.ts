@@ -24,8 +24,11 @@ export function aInicialEditor(pres: PresupuestoCompleto, editar: boolean): Inic
   };
 }
 
-/** Precarga del editor desde un pedido del cotizador web: la bolsa, la cantidad y el contacto en las notas. */
-export function inicialDesdePedidoWeb(p: PedidoWebFila): InicialEditor {
+/**
+ * Precarga del editor desde un pedido del cotizador web: la bolsa, la cantidad y el contacto en las notas.
+ * Si ya es cliente (por el CUIT, `coincidenciaPorCuit`) llega `clienteId` y queda elegido; si no, se propone el alta.
+ */
+export function inicialDesdePedidoWeb(p: PedidoWebFila, clienteId: number | null = null): InicialEditor {
   const contacto = [
     `Pedido web #${p.id}: ${p.nombre}`,
     p.empresa && `Empresa: ${p.empresa}`,
@@ -34,22 +37,28 @@ export function inicialDesdePedidoWeb(p: PedidoWebFila): InicialEditor {
     p.cuit && `CUIT: ${p.cuit}`,
     p.comentario && `Comentario: ${p.comentario}`,
   ].filter(Boolean);
+  const alta = clienteId
+    ? {}
+    : {
+        altaClienteSugerida: p.empresa ?? p.nombre,
+        datosClienteSugeridos: {
+          cuit: p.cuit ?? undefined,
+          telefono: p.telefono,
+          email: p.email ?? undefined,
+          contacto: p.empresa ? p.nombre : undefined,
+          canal: "web",
+        },
+      };
   return {
-    clienteId: null,
+    clienteId,
     pedidoWebId: p.id,
-    altaClienteSugerida: p.empresa ?? p.nombre,
-    datosClienteSugeridos: {
-      cuit: p.cuit ?? undefined,
-      telefono: p.telefono,
-      email: p.email ?? undefined,
-      contacto: p.empresa ? p.nombre : undefined,
-      canal: "web",
-    },
+    ...alta,
     condicion: CONDICION_WEB,
     conFactura: CON_FACTURA_WEB,
     validezDias: 7,
     notas: contacto.join("\n"),
-    // Cliente nuevo de la web: si se imprime, se cobra el polimero (el diseño es nuevo).
+    // Cliente nuevo de la web: si se imprime, se cobra el polimero (el diseño es nuevo). Con un cliente
+    // elegido el editor lo decide como siempre: se cobra si todavia no compro.
     cobraPolimero: p.polimero > 0,
     items: [{ descripcion: "", codigoInterno: "", cantidad: p.cantidad, entrada: p.entrada }],
   };
