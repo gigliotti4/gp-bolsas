@@ -29,9 +29,10 @@ describe("columnas de extrusion (como en Asana)", () => {
   it("Ferva tubo cristal 35x50 va en B/D Cristal 05 a 40", () => {
     expect(columnaExtrusion(ot({}), false)).toBe("bd-cristal-chico");
   });
-  it("una lamina de 54 cm va en 40 a 70; 40 justo todavia es 05 a 40", () => {
+  it("una lamina de 54 cm va en 40 a 70; 40 justo tambien, y 39 en 05 a 40", () => {
     expect(columnaExtrusion(ot({ extrusion: { medida: 54, bobinaTipo: "Lamina" } }), false)).toBe("bd-cristal-grande");
-    expect(columnaExtrusion(ot({ extrusion: { medida: 40, color: "Blanco" } }), false)).toBe("bd-color-chico");
+    expect(columnaExtrusion(ot({ extrusion: { medida: 40, color: "Blanco" } }), false)).toBe("bd-color-grande");
+    expect(columnaExtrusion(ot({ extrusion: { medida: 39, color: "Blanco" } }), false)).toBe("bd-color-chico");
   });
   it("blanco, negro o color van en B/D Color; natural cuenta como cristal", () => {
     expect(columnaExtrusion(ot({ extrusion: { medida: 50, color: "Negro" } }), false)).toBe("bd-color-grande");

@@ -38,8 +38,8 @@ export const ETIQUETA_ESTADO_ADMIN: Record<EstadoAdmin, string> = {
 /** Las finalizadas se acumulan (en Asana pasaban de 100): el tablero muestra las de los ultimos dias. */
 export const DIAS_FINALIZADAS = 30;
 
-/** Ancho del film (cm) hasta el que va en la columna "05 a 40"; mas ancho, "40 a 70". */
-export const ANCHO_CHICO_MAX = 40;
+/** Ancho del film (cm) desde el que va en la columna "40 a 70"; mas angosto, "05 a 40" (40 cm justos van en "40 a 70", decidido el 2026-12-28). */
+export const ANCHO_GRANDE_DESDE = 40;
 
 export type Columna = { id: string; titulo: string };
 
@@ -90,7 +90,7 @@ export function columnaExtrusion(d: OtDatos, tercero: boolean): string {
   // Natural cuenta como cristal en baja (sin pigmento) y es la columna propia de alta.
   const sinPigmento = e.color === null || e.color === "Cristal" || e.color === "Natural";
   if (material === "A/D") return sinPigmento ? "ad-natural" : "ad-color";
-  const tam = e.medida <= ANCHO_CHICO_MAX ? "chico" : "grande";
+  const tam = e.medida < ANCHO_GRANDE_DESDE ? "chico" : "grande";
   return `bd-${sinPigmento ? "cristal" : "color"}-${tam}`;
 }
 
