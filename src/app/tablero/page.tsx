@@ -47,6 +47,9 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/tablero">
             {ETIQUETA_TABLERO[t]} <span className={t === tablero ? "text-white/80" : "text-foreground/60"}>{cantidades[t]}</span>
           </Link>
         ))}
+        <Link href="/ordenes/asana" className="ml-auto self-center text-sm text-foreground/70 hover:text-brand hover:underline">
+          Sincronización con Asana
+        </Link>
       </nav>
       <p className="text-sm text-foreground/70">
         {tablero === "administracion"

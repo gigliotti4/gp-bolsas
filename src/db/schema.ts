@@ -642,6 +642,50 @@ export const articulos = pgTable(
  * orden). Se guarda en la base en base64: en Vercel no hay disco persistente
  * y las imagenes son chicas (tope en `src/lib/imagen-ot.ts`).
  */
+/** Lo que la sincronizacion leyo de una tarea de Asana la ultima vez (para copiar solo lo que cambia). */
+export type LecturaAsana = {
+  datos: OtDatos;
+  entrega: string;
+  codigo: string | null;
+  oc: string | null;
+  trabajo: string;
+  numeroCliente: string | null;
+  ubicacion: string;
+};
+
+/**
+ * Cada tarea de Asana que la sincronizacion vio (src/lib/asana/): la OT que le
+ * corresponde, lo que se leyo y los adjuntos ya copiados.
+ */
+export const asanaTareas = pgTable("asana_tareas", {
+  gid: text("gid").primaryKey(),
+  ordenId: integer("orden_id")
+    .unique()
+    .references(() => ordenesTrabajo.id, { onDelete: "set null" }),
+  nombre: text("nombre").notNull(),
+  /** "Extrusión / B/D Cristal (05 a 40)". */
+  ubicacion: text("ubicacion").notNull(),
+  /** modified_at de Asana la ultima vez que se proceso. */
+  modificadaEn: timestamp("modificada_en", { withTimezone: true }).notNull(),
+  lectura: jsonb("lectura").$type<LecturaAsana>(),
+  /** gid de los adjuntos de Asana ya copiados (o vistos y salteados). */
+  adjuntos: jsonb("adjuntos").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  /** ok | ignorada | error. */
+  estado: text("estado").notNull(),
+  mensaje: text("mensaje"),
+  sincronizadaEn: timestamp("sincronizada_en", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Estado de la sincronizacion con Asana: una sola fila (id 1). */
+export const asanaSincronizacion = pgTable("asana_sincronizacion", {
+  id: integer("id").primaryKey(),
+  /** Desde cuando se piden los cambios la proxima vez (el inicio de la ultima corrida buena). */
+  desde: timestamp("desde", { withTimezone: true }).notNull(),
+  corridaEn: timestamp("corrida_en", { withTimezone: true }),
+  ok: boolean("ok"),
+  resumen: text("resumen"),
+});
+
 /**
  * Archivos adjuntos de la OT (PDF, JPG o PNG): el PDF de la OT vieja de Asana,
  * planos, la orden de compra. Contenido en base64, como la muestra.

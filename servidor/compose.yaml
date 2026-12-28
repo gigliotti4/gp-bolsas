@@ -47,6 +47,9 @@ services:
       ASISTENTE_AGENTE_ID: ${ASISTENTE_AGENTE_ID:-}
       ASISTENTE_ENTORNO_ID: ${ASISTENTE_ENTORNO_ID:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Sincronizacion Asana -> sistema cada 5 minutos: apagada salvo ASANA_SYNC_ACTIVO=1 con el token (solo lee Asana).
+      ASANA_SYNC_ACTIVO: ${ASANA_SYNC_ACTIVO:-0}
+      ASANA_TOKEN: ${ASANA_TOKEN:-}
     ports:
       - "127.0.0.1:3000:3000"
     healthcheck:
