@@ -18,6 +18,7 @@ export const ACCIONES_HISTORIAL = [
   "produccion",
   "etapa",
   "imagen",
+  "archivo",
   "remito",
   "transporte",
 ] as const;
@@ -33,6 +34,7 @@ export const ETIQUETA_ACCION_HISTORIAL: Record<AccionHistorial, string> = {
   produccion: "Producción",
   etapa: "Etapa",
   imagen: "Muestra",
+  archivo: "Archivo",
   remito: "Remito",
   transporte: "Transporte",
 };

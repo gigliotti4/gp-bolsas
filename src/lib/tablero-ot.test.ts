@@ -114,7 +114,7 @@ describe("columna elegida a mano", () => {
     expect(columnaVisible("extrusion", "bd-cristal-chico", null)).toBe("bd-cristal-chico");
   });
   it("una eleccion que no es de ese tablero no cuenta", () => {
-    expect(columnaVisible("impresion", "c3", "terceros")).toBe("c3");
+    expect(columnaVisible("confeccion", "fondo", "terceros")).toBe("fondo");
   });
   it("pendiente y en pausa salen del estado: mandan sobre la elegida y no se eligen", () => {
     expect(columnaVisible("impresion", "pausa", "c1")).toBe("pausa");
@@ -128,5 +128,14 @@ describe("columna elegida a mano", () => {
     expect(sePuedeArrastrarDesde("extrusion", "pendiente")).toBe(false);
     expect(sePuedeArrastrarDesde("impresion", "c2")).toBe(true);
     expect(sePuedeArrastrarDesde("administracion", "terminado")).toBe(true);
+  });
+});
+
+describe("impresion de terceros", () => {
+  it("va en su columna si la maquina impresora dice Terceros", () => {
+    expect(columnaImpresion(ot({ impresion: { colores: 4, maquina: "Terceros (Sarratea)" } }), "pendiente")).toBe("terceros");
+    expect(columnaImpresion(ot({ impresion: { colores: 4, maquina: "Impresora 2" } }), "pendiente")).toBe("c4");
+    expect(columnaImpresion(ot({ impresion: { colores: 4, maquina: "terceros" } }), "pausada")).toBe("pausa");
+    expect(columnasDe("impresion").map((c) => c.id)).toContain("terceros");
   });
 });

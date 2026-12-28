@@ -642,6 +642,32 @@ export const articulos = pgTable(
  * orden). Se guarda en la base en base64: en Vercel no hay disco persistente
  * y las imagenes son chicas (tope en `src/lib/imagen-ot.ts`).
  */
+/**
+ * Archivos adjuntos de la OT (PDF, JPG o PNG): el PDF de la OT vieja de Asana,
+ * planos, la orden de compra. Contenido en base64, como la muestra.
+ */
+export const otArchivos = pgTable(
+  "ot_archivos",
+  {
+    id: serial("id").primaryKey(),
+    ordenId: integer("orden_id")
+      .notNull()
+      .references(() => ordenesTrabajo.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    /** Sacado del contenido (`mimeDeContenido`), no del navegador. */
+    mime: text("mime").notNull(),
+    tamano: integer("tamano").notNull(),
+    datos: text("datos").notNull(),
+    /** "asana" para los importados de Asana; null si lo subio alguien. */
+    origen: text("origen"),
+    creadoPor: integer("creado_por")
+      .notNull()
+      .references(() => usuarios.id),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("ot_archivos_orden_idx").on(t.ordenId)],
+);
+
 export const otImagenes = pgTable(
   "ot_imagenes",
   {

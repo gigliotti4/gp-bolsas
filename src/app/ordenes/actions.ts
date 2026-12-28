@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { articulos, clientes, maquinas, ordenesTrabajo, otEtapas, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
+import { articulos, clientes, maquinas, ordenesTrabajo, otEtapas, otArchivos, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { ETIQUETA_ESTADO_PRESUPUESTO, generaOt, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { numeroClienteIpn, numeroClienteTexto, numeroParaClienteNuevo, parsearCodigoArticulo } from "@/lib/articulos-ipn";
@@ -15,6 +15,7 @@ import { ordenesConRemito } from "@/lib/comprobantes";
 import { parsearRemito } from "@/lib/facturacion";
 import { esViolacionUnica } from "@/lib/db-errores";
 import { validarImagen } from "@/lib/imagen-ot";
+import { mimeDeContenido, validarArchivoOt } from "@/lib/archivo-ot";
 import { calcularOt } from "@/lib/ot/calculo";
 import { aplicarAccion, diferenciaEtapas, etapasNuevas, ordenDeSector, transicionesOtAdmin } from "@/lib/ot/etapas";
 import { ordenSchema, transporteSchema } from "@/lib/ot/input";
@@ -630,6 +631,46 @@ export async function quitarImagenOrden(formData: FormData) {
   });
   revalidatePath(`/ordenes/${img.ordenId}`);
   revalidatePath("/produccion", "layout");
+}
+
+export type ArchivoState = { error?: string; ok?: string } | undefined;
+
+/** Adjunta un archivo a la OT (PDF, JPG o PNG; el tipo se saca del contenido). */
+export async function subirArchivoOrden(_prev: ArchivoState, formData: FormData): Promise<ArchivoState> {
+  const usuario = await requerirPermiso("ordenes.editar");
+  const ordenId = Number(formData.get("ordenId"));
+  if (!Number.isInteger(ordenId)) return { error: "Orden inválida." };
+  const archivo = formData.get("archivo");
+  if (!(archivo instanceof File)) return { error: "Elegí un archivo." };
+  const invalido = validarArchivoOt(archivo);
+  if (invalido) return { error: invalido };
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  const mime = mimeDeContenido(bytes);
+  if (!mime) return { error: "El archivo tiene que ser PDF, JPG o PNG." };
+
+  const [o] = await db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, ordenId)).limit(1);
+  if (!o) return { error: "La orden no existe." };
+
+  const nombre = archivo.name.slice(0, 120) || "archivo";
+  await db.transaction(async (tx) => {
+    await tx.insert(otArchivos).values({ ordenId, nombre, mime, tamano: bytes.length, datos: Buffer.from(bytes).toString("base64"), creadoPor: usuario.id });
+    await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "archivo", usuarioId: usuario.id, resumen: `Adjuntó el archivo ${nombre}` });
+  });
+  revalidatePath(`/ordenes/${ordenId}`);
+  return { ok: "Archivo adjuntado." };
+}
+
+export async function quitarArchivoOrden(formData: FormData) {
+  const usuario = await requerirPermiso("ordenes.editar");
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return;
+  const [a] = await db.select({ ordenId: otArchivos.ordenId, nombre: otArchivos.nombre }).from(otArchivos).where(eq(otArchivos.id, id)).limit(1);
+  if (!a) return;
+  await db.transaction(async (tx) => {
+    await tx.delete(otArchivos).where(eq(otArchivos.id, id));
+    await registrarHistorial(tx, { entidad: "ot", entidadId: a.ordenId, accion: "archivo", usuarioId: usuario.id, resumen: `Quitó el archivo ${a.nombre}` });
+  });
+  revalidatePath(`/ordenes/${a.ordenId}`);
 }
 
 async function listaMaquinas(): Promise<MaquinaMinima[]> {

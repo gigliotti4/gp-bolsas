@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot/etapas";
-import { colorFilmTexto, fechaCorta, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
+import { colorFilmTexto, fechaCorta, fechaIso, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { pendienteEnIpn } from "@/lib/articulos";
@@ -23,6 +23,8 @@ import { bobinasPrevistas, usaBobinas } from "@/lib/ot/bobinas";
 import { PanelBobinas } from "@/components/produccion/PanelBobinas";
 import { PanelEtapas } from "./PanelEtapas";
 import { PanelImagen } from "./PanelImagen";
+import { PanelArchivos } from "./PanelArchivos";
+import { archivosDeOrden } from "@/lib/archivos-ot";
 import { historialDe } from "@/lib/historial-datos";
 import { Historial } from "@/components/Historial";
 import { PanelRemitos } from "./PanelRemitos";
@@ -69,7 +71,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos, bobinas] = await Promise.all([
+  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos, bobinas, archivos] = await Promise.all([
     cargarOrden(n),
     etapasDeOrden(n),
     remitosDeOrden(n),
@@ -79,6 +81,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
     listarOperarios(),
     tramosDeOrden(n),
     bobinasDeOrden(n),
+    archivosDeOrden(n),
   ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
@@ -284,6 +287,12 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
       )}
 
       <PanelImagen ordenId={o.id} imagen={imagen} url={imagen ? urlImagenOrden(o.id, imagen) : null} soloLectura={!puedeEditar} />
+
+      <PanelArchivos
+        ordenId={o.id}
+        archivos={archivos.map((a) => ({ id: a.id, nombre: a.nombre, mime: a.mime, tamano: a.tamano, origen: a.origen, fecha: fechaCorta(fechaIso(a.creadoEn)) }))}
+        soloLectura={!puedeEditar}
+      />
 
       <PanelRemitos
         ordenId={o.id}

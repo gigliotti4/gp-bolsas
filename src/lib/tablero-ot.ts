@@ -68,6 +68,7 @@ const COLUMNAS: Record<Tablero, Columna[]> = {
     { id: "c4", titulo: "Impresión 4 colores" },
     { id: "c5", titulo: "Impresión 5 colores" },
     { id: "c6", titulo: "Impresión 6 colores" },
+    { id: "terceros", titulo: "Impresión terceros" },
     EN_PAUSA,
   ],
   confeccion: [
@@ -96,9 +97,15 @@ export function columnaExtrusion(d: OtDatos, tercero: boolean): string {
   return `bd-${sinPigmento ? "cristal" : "color"}-${tam}`;
 }
 
-/** Columna de impresion: por cantidad de colores; parada, en pausa. */
+/** La OT se imprime afuera: la maquina impresora dice "Terceros" ("Terceros (Sarratea)"). */
+export function impresionDeTercero(d: OtDatos): boolean {
+  return /tercero/i.test(d.impresion.maquina ?? "");
+}
+
+/** Columna de impresion: por cantidad de colores; la de un tercero, aparte; parada, en pausa. */
 export function columnaImpresion(d: OtDatos, estado: EstadoEtapa): string {
   if (estado === "pausada") return "pausa";
+  if (impresionDeTercero(d)) return "terceros";
   return `c${Math.min(6, Math.max(1, d.impresion.colores))}`;
 }
 
