@@ -26,7 +26,10 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/tablero">
   const tablero: Tablero = typeof sp.t === "string" && (TABLEROS as readonly string[]).includes(sp.t) ? (sp.t as Tablero) : "extrusion";
   const ahora = new Date();
   const [tarjetas, cantidades] = await Promise.all([tarjetasDeTablero(tablero, ahora), cantidadesPorTablero(ahora)]);
-  const puedeMover = tablero === "administracion" && tienePermiso(usuario, "ordenes.editar", "facturacion");
+  const puedeMover =
+    tablero === "administracion"
+      ? tienePermiso(usuario, "ordenes.editar", "facturacion")
+      : tienePermiso(usuario, "ordenes.editar", "produccion.control");
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -48,9 +51,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/tablero">
       <p className="text-sm text-foreground/70">
         {tablero === "administracion"
           ? `OT terminadas. ${puedeMover ? "Arrastrá cada tarjeta (o usá «Mover a») cuando se factura, se programa la entrega o se despacha. " : ""}Finalizado muestra las de los últimos ${DIAS_FINALIZADAS} días.`
-          : tablero === "extrusion"
-            ? "La columna sale de la OT: material, color del film y ancho. Las tarjetas se mueven solas cuando la tablet inicia o termina; «Pendiente revisión» son las OT que todavía no pasaron a producción."
-            : "La columna sale de la OT. Las tarjetas se mueven solas cuando la tablet inicia o termina."}
+          : `${tablero === "extrusion" ? "La columna sale de la OT (material, color del film y ancho)" : "La columna sale de la OT"}${puedeMover ? "; arrastrá una tarjeta para cambiarla" : ""}. Cuando la tablet termina la etapa, la OT pasa sola al tablero del sector siguiente.${tablero === "extrusion" ? " «Pendiente revisión» son las que todavía no pasaron a producción." : ""}`}
       </p>
       <KanbanOt
         key={tablero}

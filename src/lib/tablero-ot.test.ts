@@ -3,6 +3,9 @@ import { calcularOt } from "./ot/calculo";
 import { datosVacios, type OtDatos } from "./ot/input";
 import {
   columnaAdministracion,
+  columnaElegible,
+  columnaVisible,
+  sePuedeArrastrarDesde,
   columnaConfeccion,
   columnaExtrusion,
   columnaImpresion,
@@ -102,5 +105,28 @@ describe("tarjeta", () => {
     expect(coincideBusqueda("confeccion", ["Bolsa de Confección"])).toBe(true);
     expect(coincideBusqueda("ferva", ["12-067", "ADHEPLAST"])).toBe(false);
     expect(coincideBusqueda("  ", ["x"])).toBe(true);
+  });
+});
+
+describe("columna elegida a mano", () => {
+  it("la elegida manda sobre la automatica", () => {
+    expect(columnaVisible("extrusion", "bd-cristal-chico", "terceros")).toBe("terceros");
+    expect(columnaVisible("extrusion", "bd-cristal-chico", null)).toBe("bd-cristal-chico");
+  });
+  it("una eleccion que no es de ese tablero no cuenta", () => {
+    expect(columnaVisible("impresion", "c3", "terceros")).toBe("c3");
+  });
+  it("pendiente y en pausa salen del estado: mandan sobre la elegida y no se eligen", () => {
+    expect(columnaVisible("impresion", "pausa", "c1")).toBe("pausa");
+    expect(columnaVisible("extrusion", "pendiente", "terceros")).toBe("pendiente");
+    expect(columnaVisible("impresion", "c3", "pausa")).toBe("c3");
+    expect(columnaElegible("extrusion", "pendiente")).toBe(false);
+    expect(columnaElegible("impresion", "pausa")).toBe(false);
+    expect(columnaElegible("confeccion", "lateral")).toBe(true);
+  });
+  it("desde pendiente o en pausa no se arrastra; en Administracion, desde cualquiera", () => {
+    expect(sePuedeArrastrarDesde("extrusion", "pendiente")).toBe(false);
+    expect(sePuedeArrastrarDesde("impresion", "c2")).toBe(true);
+    expect(sePuedeArrastrarDesde("administracion", "terminado")).toBe(true);
   });
 });

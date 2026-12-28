@@ -1,0 +1,1 @@
+ALTER TABLE "ordenes_trabajo" ADD COLUMN "columnas_tablero" jsonb;

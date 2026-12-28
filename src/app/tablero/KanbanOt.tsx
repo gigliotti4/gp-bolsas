@@ -6,14 +6,15 @@ import { Search, Siren, TriangleAlert } from "lucide-react";
 import { fechaCorta } from "@/lib/ot/formato";
 import { ETIQUETA_ESTADO_ETAPA } from "@/lib/ot/opciones";
 import { urgenciaEntrega } from "@/lib/pantalla";
-import { coincideBusqueda, type Columna, type Tablero } from "@/lib/tablero-ot";
+import { COLUMNAS_DE_ESTADO, coincideBusqueda, sePuedeArrastrarDesde, type Columna, type Tablero } from "@/lib/tablero-ot";
 import type { TarjetaOt } from "@/lib/tablero-ot-datos";
-import { moverOtAdmin } from "./actions";
+import { moverOtAdmin, moverOtTablero } from "./actions";
 
 /**
  * Tablero kanban de un sector o de Administracion. Buscar y filtrar es en el
- * navegador (no recarga). Solo Administracion se arrastra; en una tablet, donde
- * arrastrar no anda, cada tarjeta tiene «Mover a».
+ * navegador (no recarga). Las tarjetas se arrastran a otra columna del mismo
+ * tablero (salvo a las que salen del estado de la OT: pendiente y en pausa); en
+ * una tablet, donde arrastrar no anda, cada tarjeta tiene «Mover a».
  */
 export function KanbanOt({
   tablero,
@@ -43,13 +44,24 @@ export function KanbanOt({
     .filter((t) => (!soloUrgentes || t.urgente) && coincideBusqueda(busqueda, [t.numero, t.numeroCorto, t.cliente, t.descripcion]));
   const columnasVisibles = ocultarVacias ? columnas.filter((c) => visibles.some((t) => t.columna === c.id)) : columnas;
 
+  const deEstado = (id: string) => tablero !== "administracion" && (COLUMNAS_DE_ESTADO as readonly string[]).includes(id);
+  const elegibles = columnas.filter((c) => !deEstado(c.id));
+
   const mover = (t: TarjetaOt, destino: string) => {
     const previo = movidas[t.id] ?? t.columna;
     if (destino === previo) return;
+    if (deEstado(destino)) {
+      setError("«Pendiente revisión» y «En pausa» salen del estado de la OT: se pasa a producción desde la OT y se pausa en la tablet.");
+      return;
+    }
     setError(null);
     setMovidas((m) => ({ ...m, [t.id]: destino }));
     startTransition(async () => {
-      const r = await moverOtAdmin(t.id, destino, previo);
+      const r =
+        tablero === "administracion"
+          ? await moverOtAdmin(t.id, destino, previo)
+          : // La eleccion previa: la que vio al cargar, o la de una movida anterior todavia sin recargar.
+            await moverOtTablero(t.id, tablero, destino, previo, movidas[t.id] !== undefined ? (movidas[t.id] === t.automatica ? null : movidas[t.id]) : t.manual, t.automatica);
       if (r?.error) {
         setError(r.error);
         setMovidas((m) => {
@@ -99,20 +111,21 @@ export function KanbanOt({
       <div className="flex min-w-0 gap-3 overflow-x-auto pb-3">
         {columnasVisibles.map((c) => {
           const enColumna = visibles.filter((t) => t.columna === c.id);
+          const recibe = puedeMover && !deEstado(c.id);
           return (
             <section
               key={c.id}
               aria-label={c.titulo}
               onDragOver={
-                puedeMover
+                recibe
                   ? (e) => {
                       e.preventDefault();
                       setSobre(c.id);
                     }
                   : undefined
               }
-              onDragLeave={puedeMover ? () => setSobre((s) => (s === c.id ? null : s)) : undefined}
-              onDrop={puedeMover ? (e) => alSoltar(e, c.id) : undefined}
+              onDragLeave={recibe ? () => setSobre((s) => (s === c.id ? null : s)) : undefined}
+              onDrop={recibe ? (e) => alSoltar(e, c.id) : undefined}
               className={`flex w-72 shrink-0 flex-col gap-2 rounded-btn border p-2 ${
                 sobre === c.id ? "border-brand bg-tint" : "border-line bg-surface"
               }`}
@@ -128,8 +141,8 @@ export function KanbanOt({
                   t={t}
                   hoy={hoy}
                   tablero={tablero}
-                  columnas={columnas}
-                  puedeMover={puedeMover}
+                  columnas={elegibles}
+                  puedeMover={puedeMover && sePuedeArrastrarDesde(tablero, t.columna)}
                   arrastrando={arrastrando === t.id}
                   alArrastrar={() => setArrastrando(t.id)}
                   alSoltar={() => {
@@ -230,6 +243,11 @@ function TarjetaKanban({
           <TriangleAlert size={12} aria-hidden="true" /> Problema avisado
         </p>
       )}
+      {t.manual && t.columna === t.manual && (
+        <p className="text-xs text-foreground/60" title="Se movió a mano. Volvé a soltarla en la columna automática para que la elija el sistema.">
+          Movida a mano
+        </p>
+      )}
       {puedeMover && (
         <label className="mt-1 flex items-center gap-2 text-xs text-foreground/70">
           Mover a
@@ -242,6 +260,7 @@ function TarjetaKanban({
             {columnas.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.titulo}
+                {tablero !== "administracion" && c.id === t.automatica ? " (automática)" : ""}
               </option>
             ))}
           </select>

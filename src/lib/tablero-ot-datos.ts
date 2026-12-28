@@ -10,6 +10,7 @@ import {
   columnaAdministracion,
   columnaConfeccion,
   columnaExtrusion,
+  columnaVisible,
   columnaImpresion,
   DIAS_FINALIZADAS,
   descripcionTarjeta,
@@ -27,7 +28,12 @@ export type TarjetaOt = {
   descripcion: string;
   fechaEntrega: string;
   urgente: boolean;
+  /** Columna en la que se ve: la elegida a mano o, si no hay, la automatica. */
   columna: string;
+  /** La que sale de los datos de la OT. */
+  automatica: string;
+  /** La elegida a mano en este tablero; null = la automatica. */
+  manual: string | null;
   /** La etapa del sector en el tablero de un sector; null en pendientes y en Administracion. */
   etapa: { estado: EstadoEtapa; maquina: string | null; operario: string | null; problema: boolean } | null;
   /** "3 de 6 bobinas" del sector, en las OT por bobinas. */
@@ -68,6 +74,8 @@ export async function tarjetasDeTablero(t: Tablero, ahora: Date): Promise<Tarjet
         fechaEntrega: o.fechaEntrega,
         urgente: Boolean(o.urgente),
         columna: "pendiente",
+        automatica: "pendiente",
+        manual: null,
         etapa: null,
         bobinas: null,
       });
@@ -76,13 +84,24 @@ export async function tarjetasDeTablero(t: Tablero, ahora: Date): Promise<Tarjet
 
   // En produccion: las OT cuya etapa sin terminar es la de este sector (las anteriores ya terminaron).
   const cola = (await colaSector(sector)).filter((x) => x.habilitada);
-  const resumenes = await resumenesBobinas(cola.map((x) => x.orden.id));
+  const ids = cola.map((x) => x.orden.id);
+  const [resumenes, manuales] = await Promise.all([
+    resumenesBobinas(ids),
+    ids.length
+      ? db
+          .select({ id: ordenesTrabajo.id, columnas: ordenesTrabajo.columnasTablero })
+          .from(ordenesTrabajo)
+          .where(inArray(ordenesTrabajo.id, ids))
+          .then((filas) => new Map(filas.map((f) => [f.id, f.columnas?.[sector] ?? null])))
+      : new Map<number, string | null>(),
+  ]);
   for (const x of cola) {
     const d = x.orden.datos;
     // Extrusion de un tercero: arrancada sin maquina (la tablet la guarda sin maquina).
     const tercero = sector === "extrusion" && x.etapa.estado !== "pendiente" && x.etapa.maquinaId === null;
-    const columna =
+    const automatica =
       sector === "extrusion" ? columnaExtrusion(d, tercero) : sector === "impresion" ? columnaImpresion(d, x.etapa.estado) : columnaConfeccion(d);
+    const manual = manuales.get(x.orden.id) ?? null;
     const r = resumenes.get(x.orden.id);
     tarjetas.push({
       id: x.orden.id,
@@ -92,7 +111,9 @@ export async function tarjetasDeTablero(t: Tablero, ahora: Date): Promise<Tarjet
       descripcion: descripcionTarjeta(d, x.orden.calculo),
       fechaEntrega: x.orden.fechaEntrega,
       urgente: d.prioridad === "Urgente",
-      columna,
+      columna: columnaVisible(sector, automatica, manual),
+      automatica,
+      manual,
       etapa: { estado: x.etapa.estado, maquina: x.maquina, operario: x.operario, problema: x.etapa.problema },
       bobinas: usaBobinas(d) ? textoAvanceBobinas(r ? bobinasDelSector(r, sector) : 0, bobinasPrevistas(d)) : null,
     });
@@ -132,6 +153,8 @@ async function tarjetasAdministracion(ahora: Date): Promise<TarjetaOt[]> {
     fechaEntrega: o.fechaEntrega,
     urgente: Boolean(o.urgente),
     columna: columnaAdministracion(o.estadoAdmin),
+    automatica: "terminado",
+    manual: null,
     etapa: null,
     bobinas: null,
   }));

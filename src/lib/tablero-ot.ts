@@ -3,9 +3,11 @@
  * (relevadas el 2026-12-28). Puro: lo comparten la pagina y los tests.
  *
  * En los sectores la columna sale sola de los datos de la OT (material, color
- * y ancho en extrusion; colores en impresion; tipo en confeccion): la tarjeta
- * se mueve cuando la tablet inicia o termina, no se arrastra. En
- * Administracion si se arrastra: es el estado de la OT ya terminada.
+ * y ancho en extrusion; colores en impresion; tipo en confeccion) y la tarjeta
+ * pasa de tablero cuando la tablet termina la etapa. Como en Asana, se puede
+ * arrastrar a otra columna del mismo tablero: la elegida a mano se guarda por
+ * sector (`ordenes_trabajo.columnas_tablero`). En Administracion la columna es
+ * el estado de la OT ya terminada (`estado_admin`).
  */
 import type { OtCalculo } from "./ot/calculo";
 import type { OtDatos } from "./ot/input";
@@ -111,6 +113,42 @@ export function columnaConfeccion(d: OtDatos): string {
     default:
       return "fondo";
   }
+}
+
+/** Columna elegida a mano en cada tablero de sector (`ordenes_trabajo.columnas_tablero`). */
+export type ColumnasManuales = Partial<Record<Sector, string>>;
+
+/**
+ * Columnas que salen del estado y no se eligen a mano: "Pendiente revision" (la
+ * OT no paso a produccion) y "En pausa" (la etapa esta pausada en la tablet).
+ */
+export const COLUMNAS_DE_ESTADO = ["pendiente", "pausa"] as const;
+
+function esDeEstado(id: string): boolean {
+  return (COLUMNAS_DE_ESTADO as readonly string[]).includes(id);
+}
+
+/** Se puede soltar ahi una tarjeta: es una columna de ese tablero de sector y no sale del estado. */
+export function columnaElegible(tablero: Sector, id: string): boolean {
+  return !esDeEstado(id) && COLUMNAS[tablero].some((c) => c.id === id);
+}
+
+/**
+ * La columna en la que se ve la tarjeta: la elegida a mano si sigue siendo
+ * valida; si no, la automatica. Pendiente y en pausa mandan sobre la elegida.
+ */
+export function columnaVisible(tablero: Sector, automatica: string, manual: string | null | undefined): string {
+  if (esDeEstado(automatica) || !manual || !columnaElegible(tablero, manual)) return automatica;
+  return manual;
+}
+
+/** Se puede arrastrar desde esa columna (no desde las que salen del estado). */
+export function sePuedeArrastrarDesde(tablero: Tablero, columna: string): boolean {
+  return tablero === "administracion" || !esDeEstado(columna);
+}
+
+export function tituloColumna(t: Tablero, id: string): string {
+  return COLUMNAS[t].find((c) => c.id === id)?.titulo ?? id;
 }
 
 export function esEstadoAdmin(v: unknown): v is EstadoAdmin {

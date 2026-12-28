@@ -176,6 +176,13 @@
       "when": 1798491567291,
       "tag": "0024_tablero_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1798494327333,
+      "tag": "0025_tablero_columnas",
+      "breakpoints": true
     }
   ]
 }

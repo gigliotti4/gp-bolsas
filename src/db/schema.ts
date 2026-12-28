@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import type { ItemEntrada, ResultadoItem } from "@/lib/pricing/types";
 import type { ParametrosUsd } from "@/lib/pricing/tarifas";
 import type { OtCalculo, OtDatos } from "@/lib/ot/input";
-import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO } from "../lib/ot/opciones";
+import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO, type Sector } from "../lib/ot/opciones";
 import { CIERRES_TRAMO, MOTIVOS_PARADA } from "../lib/ot/tramos";
 import { ESTADOS_PRESUPUESTO, TIPOS_EVENTO_PRESUPUESTO } from "../lib/presupuesto-estados";
 import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE } from "../lib/facturacion";
@@ -293,6 +293,8 @@ export const ordenesTrabajo = pgTable(
     calculo: jsonb("calculo").$type<OtCalculo>().notNull(),
     /** Columna del tablero de Administracion una vez terminada (`ESTADOS_ADMIN`); null = "Terminado en produccion". */
     estadoAdmin: text("estado_admin"),
+    /** Columna elegida a mano en cada tablero de sector (`{ extrusion: "terceros" }`); sin clave = la automatica. */
+    columnasTablero: jsonb("columnas_tablero").$type<Partial<Record<Sector, string>>>(),
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
     actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
   },
