@@ -14,6 +14,9 @@ import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
 import { maquinasDelSector, maquinaSugerida, operariosDelSector } from "@/lib/maquinas";
 import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
 import { tramosDeEtapa } from "@/lib/tramos-datos";
+import { bobinasDeOrden, bobinasParaPanel } from "@/lib/bobinas-datos";
+import { bobinasPrevistas, producidoPorBobinas, usaBobinas } from "@/lib/ot/bobinas";
+import { PanelBobinas } from "@/components/produccion/PanelBobinas";
 import { ListaTramos } from "@/components/produccion/ListaTramos";
 import { Cronometro } from "../Cronometro";
 
@@ -35,11 +38,12 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   if (!Number.isInteger(n)) notFound();
   const t = await cargarTarea(n);
   if (!t) notFound();
-  const [imagen, maquinas, operarios, tramos] = await Promise.all([
+  const [imagen, maquinas, operarios, tramos, bobinas] = await Promise.all([
     imagenDeOrden(t.orden.o.id),
     listarMaquinas(),
     listarOperarios(),
     tramosDeEtapa(n),
+    bobinasDeOrden(t.orden.o.id),
   ]);
   // La tablet de un sector solo ve las tareas de ese sector.
   if (!esAdmin && t.etapa.sector !== u.sector) notFound();
@@ -57,6 +61,11 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   const ultimo = tramos.at(-1);
   const trabajando = ultimo && ultimo.fin === null ? ultimo.operario : null;
   const ahora = new Date();
+  const conBobinas = usaBobinas(o.datos);
+  const tramoAbiertoId = ultimo && ultimo.fin === null ? ultimo.id : null;
+  const delTramo =
+    conBobinas && tramoAbiertoId !== null ? producidoPorBobinas(bobinas, tramoAbiertoId, etapa.sector, etapa.unidadProducido) : null;
+  const supervisa = esAdmin || tienePermiso(u, "produccion.control");
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -125,13 +134,29 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           operarios={operariosDelSector(operarios, etapa.sector).map((x) => ({ id: x.id, nombre: x.nombre }))}
           // Quien inicio sesion en la tablet del sector es quien esta en la maquina; si no, el del ultimo tramo.
           operarioSugerido={u.sector === etapa.sector ? u.id : (ultimo?.operarioId ?? null)}
+          porBobinas={delTramo ?? (conBobinas && etapa.sector !== "confeccion" ? { cantidad: 0, producido: 0, unidad: etapa.sector === "extrusion" ? "kg" : (etapa.unidadProducido ?? "m") } : undefined)}
+        />
+      )}
+
+      {conBobinas && (
+        <PanelBobinas
+          bobinas={bobinasParaPanel(bobinas)}
+          previstas={bobinasPrevistas(o.datos)}
+          mtsPorBobina={o.datos.extrusion.mtsPorBobina}
+          conImpresion={todas.some((e) => e.sector === "impresion")}
+          sector={etapa.sector}
+          etapaId={etapa.id}
+          trabajando={enProduccion && enCurso && tramoAbiertoId !== null}
+          tramoAbiertoId={tramoAbiertoId}
+          supervisa={supervisa}
+          grande
         />
       )}
 
       {tramos.length > 0 && (
         <section className="rounded-btn border border-line p-4">
           <p className="mb-3 text-base font-semibold uppercase tracking-wide text-foreground/70">Cargas de esta tarea</p>
-          <ListaTramos tramos={tramos} ahora={ahora} grande borrable={esAdmin || tienePermiso(u, "produccion.control")} />
+          <ListaTramos tramos={tramos} ahora={ahora} grande borrable={supervisa} />
         </section>
       )}
 

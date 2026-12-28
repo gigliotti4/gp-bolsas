@@ -2,6 +2,7 @@ import { renderToBuffer } from "@react-pdf/renderer";
 import { inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { maquinas } from "@/db/schema";
+import { bobinasDeOrden } from "@/lib/bobinas-datos";
 import QRCode from "qrcode";
 import { cargarLogo } from "@/lib/pdf/logo";
 import { OrdenTrabajoPdf, type OrdenTrabajoPdfData, type SectorPdf } from "@/lib/pdf/OrdenTrabajoPdf";
@@ -57,6 +58,7 @@ export async function GET(req: Request, ctx: RouteContext<"/ordenes/[id]/pdf">) 
     muestra: imagen ? { data: imagen.datos, format: formatoPdf(imagen.mime) } : null,
     qr,
     maquinas: maquinasPdf,
+    bobinas: (await bobinasDeOrden(n)).map((b) => ({ numero: b.numero, metros: b.metros, kg: b.kg, impresa: b.impresaEn !== null, usada: b.consumidaEn !== null })),
   };
   const buffer = await renderToBuffer(OrdenTrabajoPdf({ d: datos }));
   return respuestaPdf(buffer, `OT-${o.numero}-${limpiarNombre(cliente.razonSocial)}`);

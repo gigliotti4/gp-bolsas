@@ -2,6 +2,7 @@ import { Document, Image, Page, StyleSheet, Text, View } from "@react-pdf/render
 import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
 import { colorFilmTexto, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
+import { bobinasPrevistas } from "@/lib/ot/bobinas";
 import { EMPRESA } from "./condiciones";
 
 /**
@@ -34,6 +35,8 @@ export type OrdenTrabajoPdfData = {
   qr: Partial<Record<SectorPdf, Buffer>>;
   /** Maquina asignada a cada etapa en produccion (manda sobre la que dice la planilla). */
   maquinas: Partial<Record<SectorPdf, string>>;
+  /** Bobinas ya cargadas en la tablet: la planilla las trae completas. */
+  bobinas: { numero: number; metros: number; kg: number; impresa: boolean; usada: boolean }[];
 };
 
 const VERDE = "#077A0A";
@@ -368,6 +371,8 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
           )}
         </View>
 
+        <PlanillaBobinas d={d} />
+
         <View style={s.etapas} wrap={false}>
           {ETAPAS_PLANILLA.map((t) => (
             <View key={t} style={s.etapa}>
@@ -387,5 +392,71 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
         </View>
       </Page>
     </Document>
+  );
+}
+
+/** Columnas de la planilla de bobinas lado a lado. */
+const GRUPOS_BOBINAS = 3;
+
+/**
+ * Planilla de bobinas: una fila por bobina prevista (o cargada), con metros,
+ * peso y las marcas de impresion y confeccion. Lo que ya se cargo en la tablet
+ * sale completo; el resto queda para anotar a mano.
+ */
+function PlanillaBobinas({ d }: { d: OrdenTrabajoPdfData }) {
+  const mts = d.datos.extrusion.mtsPorBobina;
+  const previstas = bobinasPrevistas(d.datos);
+  const total = Math.max(previstas, d.bobinas.reduce((m, b) => Math.max(m, b.numero), 0));
+  if (total === 0) return null;
+  const conImpresion = d.datos.impresion.colores > 0;
+  const filas = Math.ceil(total / GRUPOS_BOBINAS);
+  const celda = { borderRightWidth: 0.5, borderRightColor: LINEA, paddingHorizontal: 2, paddingTop: 2, paddingBottom: 1 } as const;
+  const anchos = conImpresion ? ["12%", "22%", "22%", "22%", "22%"] : ["14%", "29%", "29%", "28%"];
+  const titulos = conImpresion ? ["N°", "Metros", "Kg", "Impr.", "Conf."] : ["N°", "Metros", "Kg", "Conf."];
+  return (
+    <View style={s.bloque} wrap={false}>
+      <View style={s.cuerpo}>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 2 }}>
+          <Text style={s.tituloTexto}>PLANILLA DE BOBINAS</Text>
+          <Text style={s.etiqueta}>
+            {previstas > 0 ? `${previstas} bobinas de ${n0.format(mts ?? 0)} m` : ""}
+          </Text>
+        </View>
+        <View style={{ flexDirection: "row", gap: 6 }}>
+          {Array.from({ length: GRUPOS_BOBINAS }, (_, g) => (
+            <View key={g} style={{ flex: 1, borderWidth: 0.5, borderColor: GRIS }}>
+              <View style={{ flexDirection: "row", backgroundColor: TINTE, borderBottomWidth: 0.5, borderBottomColor: GRIS }}>
+                {titulos.map((t, i) => (
+                  <Text key={t} style={[celda, s.etiqueta, { width: anchos[i] }]}>
+                    {t}
+                  </Text>
+                ))}
+              </View>
+              {Array.from({ length: filas }, (_, f) => {
+                const numero = g * filas + f + 1;
+                if (numero > total) return <View key={f} style={{ minHeight: 12 }} />;
+                const b = d.bobinas.find((x) => x.numero === numero);
+                const valores = [
+                  String(numero),
+                  b ? n0.format(b.metros) : mts ? n0.format(mts) : "",
+                  b ? n1.format(b.kg) : "",
+                  ...(conImpresion ? [b?.impresa ? "X" : ""] : []),
+                  b?.usada ? "X" : "",
+                ];
+                return (
+                  <View key={f} style={{ flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: LINEA, minHeight: 12 }}>
+                    {valores.map((v, i) => (
+                      <Text key={i} style={[celda, { width: anchos[i], fontSize: 7, textAlign: i === 0 ? "left" : "center" }]}>
+                        {v}
+                      </Text>
+                    ))}
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
   );
 }

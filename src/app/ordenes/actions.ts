@@ -24,6 +24,7 @@ import { prefijoMes, ultimoNumero, siguienteNumero } from "@/lib/ot/numero";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, type EstadoOt } from "@/lib/ot/opciones";
 import { cambiosOt, diferencias, resumenEdicion } from "@/lib/historial";
 import { registrarHistorial } from "@/lib/historial-datos";
+import { usaBobinas } from "@/lib/ot/bobinas";
 import { elegirMaquinaAsignada, maquinaAlPasarAProduccion, type MaquinaMinima } from "@/lib/maquinas";
 
 export type GuardarOrdenState = { error?: string } | undefined;
@@ -40,6 +41,8 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
   const r = ordenSchema.safeParse(crudo);
   if (!r.success) return { error: r.error.issues[0]?.message ?? "Datos inválidos." };
   const p = r.data;
+  // Se produce por bobinas: sin los metros por bobina la planta no sabe cuantas son.
+  if (!usaBobinas(p.datos)) return { error: "Cargá los metros por bobina (en Extrusión): la planta trabaja bobina por bobina." };
 
   const idEditado = formData.get("ordenId");
   const [cliente] = await db.select({ id: clientes.id, activo: clientes.activo }).from(clientes).where(eq(clientes.id, p.clienteId)).limit(1);
@@ -370,6 +373,7 @@ export async function pasarAProduccion(_prev: ProduccionState, formData: FormDat
   const [o] = await db.select().from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
   if (!o) return { error: "La orden no existe." };
   if (o.estado !== "pendiente") return { error: "Solo una orden pendiente puede pasar a producción." };
+  if (!usaBobinas(o.datos)) return { error: "Faltan los metros por bobina: editá la OT y cargalos antes de pasarla a producción." };
   const [ya] = await db.select({ id: otEtapas.id }).from(otEtapas).where(eq(otEtapas.ordenId, id)).limit(1);
   if (ya) return { error: "La orden ya tiene etapas de producción." };
 

@@ -1,4 +1,6 @@
 import "server-only";
+import { resumenesBobinas } from "./bobinas-datos";
+import { bobinasDelSector, bobinasPrevistas, textoAvanceBobinas, usaBobinas } from "./ot/bobinas";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { maquinas, otTramos, pantallas, type Pantalla } from "@/db/schema";
@@ -40,8 +42,10 @@ export type DatosPantalla = {
   pausas: Map<number, { motivo: MotivoParada | null; desde: Date | null }>;
   /** Para las que esperan: el sector anterior que falta y en que estado esta. */
   esperan: Map<number, { sector: Sector; estado: EstadoEtapa }>;
-  /** En extrusion, la maquina que pide la OT para lo que esta por hacerse. */
+  /** Maquina de lo que esta por hacerse: la asignada o, en extrusion, la que pide la OT. */
   sugeridas: Map<number, string>;
+  /** Bobinas que lleva el sector en cada tarea ("3 de 6 bobinas"), en las OT por bobinas. */
+  bobinas: Map<number, string>;
 };
 
 /** Todo lo que muestra la pantalla de un sector: su cola, sus maquinas y por que esta parado cada trabajo. */
@@ -99,5 +103,15 @@ export async function datosPantalla(sector: Sector): Promise<DatosPantalla> {
     if (m) sugeridas.set(t.etapa.id, m.nombre);
   }
 
-  return { tareas, maquinas: maqs, pausas, esperan, sugeridas };
+  const resumenes = await resumenesBobinas(tareas.map((t) => t.orden.id));
+  // Bobinas que lleva este sector en cada tarea ("3 de 6"), solo en las OT por bobinas.
+  const bobinas = new Map<number, string>();
+  for (const t of tareas) {
+    if (!usaBobinas(t.orden.datos)) continue;
+    const r = resumenes.get(t.orden.id);
+    const hechas = r ? bobinasDelSector(r, sector) : 0;
+    bobinas.set(t.etapa.id, textoAvanceBobinas(hechas, bobinasPrevistas(t.orden.datos)));
+  }
+
+  return { tareas, maquinas: maqs, pausas, esperan, sugeridas, bobinas };
 }

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { and, desc, eq, ilike, like, or } from "drizzle-orm";
+import { and, desc, eq, ilike, like, or, sql } from "drizzle-orm";
 import { AccionConPermiso, AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, ordenesTrabajo, usuarios } from "@/db/schema";
@@ -75,7 +75,14 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
         mes ? like(ordenesTrabajo.numero, `${mes}-%`) : undefined,
       ),
     )
-    .orderBy(desc(ordenesTrabajo.id))
+    // En produccion primero, despues pendientes y al final terminadas y canceladas. En las
+    // dos primeras van las urgentes adelante y despues por entrega; el resto, de la mas nueva.
+    .orderBy(
+      sql`case ${ordenesTrabajo.estado} when 'en_produccion' then 0 when 'pendiente' then 1 else 2 end`,
+      sql`case when ${ordenesTrabajo.estado} in ('en_produccion', 'pendiente') and ${ordenesTrabajo.datos}->>'prioridad' = 'Urgente' then 0 else 1 end`,
+      sql`case when ${ordenesTrabajo.estado} in ('en_produccion', 'pendiente') then ${ordenesTrabajo.fechaEntrega} end asc nulls last`,
+      desc(ordenesTrabajo.id),
+    )
     .limit(MAX_FILAS + 1);
   // Se pide una de mas para saber si hay mas de las que se muestran.
   const cortada = filas.length > MAX_FILAS;
@@ -90,7 +97,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
       <BuscadorOrdenes key={`${estado}|${mes}`} q={q} estado={estado} mes={mes} />
       {cortada && (
         <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
-          Se muestran las {MAX_FILAS} órdenes más nuevas. Para ver las anteriores, buscá o filtrá por mes o estado.
+          Se muestran {MAX_FILAS} órdenes: las en producción y pendientes y las demás de la más nueva a la más vieja. Para ver las anteriores, buscá o filtrá por mes o estado.
         </p>
       )}
 

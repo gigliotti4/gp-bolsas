@@ -6,6 +6,8 @@ import type { OtCalculo } from "@/lib/ot/calculo";
 import type { OtDatos } from "@/lib/ot/input";
 import type { Sector } from "@/lib/ot/opciones";
 import { cargarOrden, type OrdenCompleta } from "./ordenes";
+import { resumenesBobinas } from "./bobinas-datos";
+import { bobinasPrevistas, usaBobinas, type ResumenBobinas } from "./ot/bobinas";
 
 /** Etapas de una OT en orden de secuencia. */
 export async function etapasDeOrden(ordenId: number): Promise<OtEtapa[]> {
@@ -123,6 +125,8 @@ export type OtEnPlanta = {
   fechaEntrega: string;
   urgente: boolean;
   etapas: { id: number; sector: Sector; estado: OtEtapa["estado"]; maquina: string | null; problema: boolean }[];
+  /** Bobinas previstas y las que lleva cada sector (null si la OT no va por bobinas). */
+  bobinas: { previstas: number; resumen: ResumenBobinas } | null;
 };
 
 /** Todas las OT en produccion con sus etapas, urgentes primero y despues por entrega (para el Inicio). */
@@ -136,6 +140,7 @@ export async function ordenesEnProduccion(): Promise<OtEnPlanta[]> {
       cliente: clientes.razonSocial,
       fechaEntrega: ordenesTrabajo.fechaEntrega,
       urgente,
+      datos: ordenesTrabajo.datos,
     })
     .from(ordenesTrabajo)
     .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
@@ -155,8 +160,11 @@ export async function ordenesEnProduccion(): Promise<OtEnPlanta[]> {
     .leftJoin(maquinas, eq(otEtapas.maquinaId, maquinas.id))
     .where(inArray(otEtapas.ordenId, ots.map((o) => o.id)))
     .orderBy(asc(otEtapas.orden));
-  return ots.map((o) => ({
+  const resumenes = await resumenesBobinas(ots.map((o) => o.id));
+  const vacio: ResumenBobinas = { extruidas: 0, impresas: 0, consumidas: 0, kg: 0, metros: 0 };
+  return ots.map(({ datos, ...o }) => ({
     ...o,
+    bobinas: usaBobinas(datos) ? { previstas: bobinasPrevistas(datos), resumen: resumenes.get(o.id) ?? vacio } : null,
     etapas: etapas
       .filter((e) => e.ordenId === o.id)
       .map((e) => ({ id: e.id, sector: e.sector, estado: e.estado, maquina: e.maquina, problema: e.problema })),

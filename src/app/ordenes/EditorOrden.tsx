@@ -611,7 +611,7 @@ export function EditorOrden({
           <Campo etiqueta="Kg pedido">
             <Num valor={e.kgPedido} onChange={(v) => setE("kgPedido", v)} />
           </Campo>
-          <Campo etiqueta="Mts por bobina">
+          <Campo etiqueta="Mts por bobina *">
             <Num valor={e.mtsPorBobina} onChange={(v) => setE("mtsPorBobina", v)} />
           </Campo>
           <Campo etiqueta="Material">

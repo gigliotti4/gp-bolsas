@@ -58,6 +58,7 @@ export function AccionesEtapa({
   maquinaSugerida = null,
   operarios = [],
   operarioSugerido = null,
+  porBobinas,
 }: {
   etapaId: number;
   sector: Sector;
@@ -73,6 +74,8 @@ export function AccionesEtapa({
   operarios?: Opcion[];
   /** Quien trabajo en el ultimo tramo (se propone al reanudar). */
   operarioSugerido?: number | null;
+  /** OT por bobinas (extrusion e impresion): lo producido del tramo sale de sus bobinas, no se escribe. */
+  porBobinas?: { cantidad: number; producido: number; unidad: UnidadProducido };
 }) {
   const [abierta, setAbierta] = useState<TipoCarga | null>(null);
   const [state, action, pending] = useActionState<EtapaState, FormData>(async (prev, fd) => {
@@ -178,7 +181,17 @@ export function AccionesEtapa({
               {acumulado.merma != null && ` · scrap ${n1.format(acumulado.merma)} kg`}
             </p>
           )}
+          {porBobinas && (
+            <p className={`rounded-btn bg-surface p-3 ${grande ? "text-lg" : "text-sm"}`}>
+              Producido en este tramo:{" "}
+              <span className="font-semibold text-strong">
+                {porBobinas.cantidad} {porBobinas.cantidad === 1 ? "bobina" : "bobinas"} · {n1.format(porBobinas.producido)} {ETIQUETA_UNIDAD[porBobinas.unidad]}
+              </span>
+              . Sale de las bobinas cargadas; si falta alguna, cargala antes.
+            </p>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {!porBobinas && (
             <label className="etiqueta">
               Producido{unidadFija ? ` (${ETIQUETA_UNIDAD[unidadFija]})` : ""}
               <input
@@ -190,7 +203,8 @@ export function AccionesEtapa({
                 autoFocus
               />
             </label>
-            {unidadFija ? (
+            )}
+            {porBobinas ? null : unidadFija ? (
               <input type="hidden" name="unidad" value={unidadFija} />
             ) : (
               <label className="etiqueta">

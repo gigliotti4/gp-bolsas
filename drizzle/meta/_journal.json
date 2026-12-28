@@ -162,6 +162,13 @@
       "when": 1798465422171,
       "tag": "0022_articulos_pendientes_ipn",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798488106345,
+      "tag": "0023_bobinas",
+      "breakpoints": true
     }
   ]
 }

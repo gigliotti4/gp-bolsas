@@ -477,6 +477,38 @@ export const otTramos = pgTable(
 );
 
 /**
+ * Bobinas de una OT: extrusion carga cada una al terminarla (metros y peso),
+ * impresion marca cual imprimio y confeccion cual consumio. Cada paso queda
+ * con su tramo de trabajo; lo producido del tramo sale de sus bobinas.
+ */
+export const otBobinas = pgTable(
+  "ot_bobinas",
+  {
+    id: serial("id").primaryKey(),
+    ordenId: integer("orden_id")
+      .notNull()
+      .references(() => ordenesTrabajo.id, { onDelete: "cascade" }),
+    /** 1, 2, 3... dentro de la OT. */
+    numero: integer("numero").notNull(),
+    metros: doublePrecision("metros").notNull(),
+    /** Peso al salir de la extrusora. */
+    kg: doublePrecision("kg").notNull(),
+    extruidaEn: timestamp("extruida_en").notNull(),
+    extruidaPor: integer("extruida_por").references(() => usuarios.id),
+    extrusionTramoId: integer("extrusion_tramo_id").references(() => otTramos.id, { onDelete: "set null" }),
+    impresaEn: timestamp("impresa_en"),
+    impresaPor: integer("impresa_por").references(() => usuarios.id),
+    impresionTramoId: integer("impresion_tramo_id").references(() => otTramos.id, { onDelete: "set null" }),
+    consumidaEn: timestamp("consumida_en"),
+    consumidaPor: integer("consumida_por").references(() => usuarios.id),
+    confeccionTramoId: integer("confeccion_tramo_id").references(() => otTramos.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("ot_bobinas_orden_numero_uq").on(t.ordenId, t.numero)],
+);
+
+export type OtBobina = typeof otBobinas.$inferSelect;
+
+/**
  * Comprobantes registrados contra un presupuesto aceptado. Hoy los emite iPN
  * (o el portal de ARCA) y aca se carga numero, importes y CAE para saber que
  * falta facturar. En la etapa 2 (emision por WSFEv1) los crea la app con

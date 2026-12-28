@@ -294,6 +294,7 @@ function TrabajoEnMaquina({ t, d, sector, hoy }: { t: TareaCola; d: DatosPantall
       {t.etapa.estado === "pausada" && pausa === undefined && (
         <p className="aviso-atencion rounded-btn px-[0.6rem] py-[0.2rem] text-[1.1rem] font-semibold">Parada</p>
       )}
+      {d.bobinas.get(t.etapa.id) && <p className="text-[1.15rem] font-semibold text-strong">{d.bobinas.get(t.etapa.id)}</p>}
       <BarraAvance avance={avance} />
       {t.etapa.problema && (
         <p className="flex items-center gap-[0.4rem] truncate text-[1.1rem] font-semibold text-danger">

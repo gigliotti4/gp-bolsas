@@ -4,7 +4,8 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { ordenesTrabajo, otEtapas, otTramos } from "@/db/schema";
+import { ordenesTrabajo, otBobinas, otEtapas, otTramos } from "@/db/schema";
+import { producidoPorBobinas, usaBobinas } from "@/lib/ot/bobinas";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import {
   ACCIONES_ETAPA,
@@ -75,7 +76,7 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
   if (!etapa) return { error: "La tarea no existe." };
   if (!esAdmin && etapa.sector !== u.sector) return { error: "Esta tarea es de otro sector." };
 
-  const [ot] = await db.select({ estado: ordenesTrabajo.estado }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, etapa.ordenId)).limit(1);
+  const [ot] = await db.select({ estado: ordenesTrabajo.estado, datos: ordenesTrabajo.datos }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, etapa.ordenId)).limit(1);
   if (!ot) return { error: "La orden no existe." };
   // Pendiente o cancelada: nada. Terminada: solo reabrir (vuelve a produccion).
   if (!accionesSegunOt(ot.estado, [accion]).includes(accion)) {
@@ -89,12 +90,24 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
   }
 
   // Pausar, cambio de turno y terminar cierran el tramo: piden lo producido desde la carga anterior.
+  // En extrusion e impresion de una OT por bobinas, lo producido es la suma de las bobinas del tramo.
   let carga: Carga | undefined;
+  let porBobinas: { tramoId: number | null; producido: number } | undefined;
   if (accion === "pausar" || accion === "turno" || accion === "terminar") {
+    let producidoForm = numeroDeTexto(String(formData.get("producido") ?? ""));
+    let unidadForm = String(formData.get("unidad") ?? "");
+    if (etapa.sector !== "confeccion" && usaBobinas(ot.datos)) {
+      const abiertoAntes = await tramoAbierto(db, etapaId);
+      const bobinas = await db.select().from(otBobinas).where(eq(otBobinas.ordenId, etapa.ordenId));
+      const p = abiertoAntes ? producidoPorBobinas(bobinas, abiertoAntes.id, etapa.sector, etapa.unidadProducido) : null;
+      producidoForm = p?.producido ?? 0;
+      unidadForm = p?.unidad ?? etapa.unidadProducido ?? (etapa.sector === "extrusion" ? "kg" : "m");
+      porBobinas = { tramoId: abiertoAntes?.id ?? null, producido: producidoForm };
+    }
     const r = leerCarga(
       {
-        producido: numeroDeTexto(String(formData.get("producido") ?? "")),
-        unidad: String(formData.get("unidad") ?? ""),
+        producido: producidoForm,
+        unidad: unidadForm,
         scrap: numeroDeTexto(String(formData.get("scrap") ?? "")),
         motivo: String(formData.get("motivo") ?? ""),
         nota: String(formData.get("nota") ?? ""),
@@ -165,6 +178,15 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
 
       // El tramo abierto se lee despues de bloquear la etapa: dos tablets no cierran el mismo.
       const abierto = await tramoAbierto(tx, etapaId);
+      if (porBobinas) {
+        // Si entro una bobina mientras tanto, lo producido ya no es el que se leyo: que recargue.
+        if ((abierto?.id ?? null) !== porBobinas.tramoId) throw new TramoCambio();
+        if (abierto) {
+          const bobinas = await tx.select().from(otBobinas).where(eq(otBobinas.ordenId, etapa.ordenId));
+          const p = producidoPorBobinas(bobinas, abierto.id, etapa.sector, etapa.unidadProducido);
+          if ((p?.producido ?? 0) !== porBobinas.producido) throw new TramoCambio();
+        }
+      }
       const plan = planTramos({
         accion,
         ahora,

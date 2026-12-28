@@ -18,6 +18,9 @@ import { hoyIso } from "@/lib/facturacion";
 import { cambiarEstadoOrden } from "../actions";
 import { BotonPasarAProduccion } from "./BotonPasarAProduccion";
 import { BotonUrgente } from "./BotonUrgente";
+import { bobinasDeOrden, bobinasParaPanel } from "@/lib/bobinas-datos";
+import { bobinasPrevistas, usaBobinas } from "@/lib/ot/bobinas";
+import { PanelBobinas } from "@/components/produccion/PanelBobinas";
 import { PanelEtapas } from "./PanelEtapas";
 import { PanelImagen } from "./PanelImagen";
 import { historialDe } from "@/lib/historial-datos";
@@ -66,7 +69,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos] = await Promise.all([
+  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos, bobinas] = await Promise.all([
     cargarOrden(n),
     etapasDeOrden(n),
     remitosDeOrden(n),
@@ -75,6 +78,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
     listarMaquinas(),
     listarOperarios(),
     tramosDeOrden(n),
+    bobinasDeOrden(n),
   ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
@@ -142,6 +146,15 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             operarios={operarios}
             tramos={tramos}
           />
+          {(bobinas.length > 0 || usaBobinas(d)) && (
+            <PanelBobinas
+              bobinas={bobinasParaPanel(bobinas)}
+              previstas={bobinasPrevistas(d)}
+              mtsPorBobina={d.extrusion.mtsPorBobina}
+              conImpresion={etapas.some((e) => e.sector === "impresion")}
+              supervisa={puedeEditar || tienePermiso(usuario, "produccion.control")}
+            />
+          )}
           {tramos.length > 0 && (
             <details className="rounded-btn border border-line p-3">
               <summary className="cursor-pointer text-sm font-semibold text-strong">Tramos de trabajo ({tramos.length})</summary>

@@ -14,6 +14,7 @@ import { parametrosVigentes } from "@/lib/parametros";
 import { ordenesEnProduccion, type OtEnPlanta } from "@/lib/produccion";
 import { fechaCorta, fechaIso } from "@/lib/ot/formato";
 import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
+import { bobinasDelSector } from "@/lib/ot/bobinas";
 
 export default function Home() {
   return (
@@ -214,6 +215,8 @@ function OtsEnProduccion({ ots, hoy }: { ots: OtEnPlanta[]; hoy: string }) {
                     >
                       <span className="font-semibold">{ETIQUETA_SECTOR[e.sector]}</span> · {ETIQUETA_ESTADO_ETAPA[e.estado].toLowerCase()}
                       {e.maquina && ` · ${e.maquina}`}
+                      {o.bobinas && e.estado !== "terminada" && (o.bobinas.previstas > 0 || bobinasDelSector(o.bobinas.resumen, e.sector) > 0) &&
+                        ` · ${bobinasDelSector(o.bobinas.resumen, e.sector)}${o.bobinas.previstas ? `/${o.bobinas.previstas}` : ""} bob.`}
                       {e.problema && " · problema"}
                     </span>
                   ))}
