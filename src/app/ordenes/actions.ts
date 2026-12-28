@@ -178,7 +178,7 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
         // Si se quitaron las que faltaban y quedo todo terminado, la OT se cierra.
         const quedan = await tx.select({ estado: otEtapas.estado }).from(otEtapas).where(eq(otEtapas.ordenId, id));
         if (quedan.length > 0 && quedan.every((e) => e.estado === "terminada")) {
-          await tx.update(ordenesTrabajo).set({ estado: "terminada" }).where(eq(ordenesTrabajo.id, id));
+          await tx.update(ordenesTrabajo).set({ estado: "terminada", estadoAdmin: null }).where(eq(ordenesTrabajo.id, id));
           etapas += "; la OT pasó a Terminada";
         }
       }
@@ -425,7 +425,7 @@ export async function cambiarEstadoOrden(formData: FormData) {
   const fila = await db.transaction(async (tx) => {
     const [f] = await tx
       .update(ordenesTrabajo)
-      .set({ estado: estado as EstadoOt, actualizadoEn: ahora })
+      .set({ estado: estado as EstadoOt, actualizadoEn: ahora, ...(estado === "terminada" ? { estadoAdmin: null } : {}) })
       .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
       .returning({ presupuestoId: ordenesTrabajo.presupuestoId });
     if (f) {

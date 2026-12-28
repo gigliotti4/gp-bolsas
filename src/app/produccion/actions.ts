@@ -204,7 +204,8 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
         // Si alguien cancelo la OT en el medio, no se la revive: se deshace todo.
         const otFilas = await tx
           .update(ordenesTrabajo)
-          .set({ estado: derivado, actualizadoEn: ahora })
+          // Al terminar (tambien despues de reabrirla) arranca de nuevo en "Terminado en produccion" del tablero.
+          .set({ estado: derivado, actualizadoEn: ahora, ...(derivado === "terminada" ? { estadoAdmin: null } : {}) })
           .where(and(eq(ordenesTrabajo.id, etapa.ordenId), eq(ordenesTrabajo.estado, ot.estado)))
           .returning({ id: ordenesTrabajo.id });
         if (otFilas.length === 0) throw new OrdenCambio();

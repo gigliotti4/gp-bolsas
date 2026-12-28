@@ -291,6 +291,8 @@ export const ordenesTrabajo = pgTable(
     fechaEntrega: date("fecha_entrega", { mode: "string" }).notNull(),
     datos: jsonb("datos").$type<OtDatos>().notNull(),
     calculo: jsonb("calculo").$type<OtCalculo>().notNull(),
+    /** Columna del tablero de Administracion una vez terminada (`ESTADOS_ADMIN`); null = "Terminado en produccion". */
+    estadoAdmin: text("estado_admin"),
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
     actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
   },

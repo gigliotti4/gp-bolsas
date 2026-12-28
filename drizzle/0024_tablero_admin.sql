@@ -1,0 +1,1 @@
+ALTER TABLE "ordenes_trabajo" ADD COLUMN "estado_admin" text;

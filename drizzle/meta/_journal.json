@@ -169,6 +169,13 @@
       "when": 1798488106345,
       "tag": "0023_bobinas",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798491567291,
+      "tag": "0024_tablero_admin",
+      "breakpoints": true
     }
   ]
 }
