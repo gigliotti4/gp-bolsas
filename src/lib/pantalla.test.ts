@@ -14,6 +14,8 @@ import {
   objetivoSector,
   repartirPantalla,
   urgenciaEntrega,
+  medidaParaRitmo,
+  tiempoRestante,
 } from "./pantalla";
 
 describe("codigo de pantalla", () => {
@@ -152,5 +154,43 @@ describe("esUrgente y colaDeMaquina", () => {
     const r = colaDeMaquina([t(1), t(2), t(3)], [t(4), t(5), t(6)], maq, "Impresora 1", 3);
     expect(r.tareas.map((x) => x.etapa.id)).toEqual([1, 3, 4]);
     expect(r.resto).toBe(1);
+  });
+});
+
+describe("tiempo restante", () => {
+  const avance = { hecho: 0, unidad: "kg" as const, objetivo: 2200, fraccion: 0 };
+  it("sin ritmo real usa el estimado de la OT (ejemplo de la guia: 2.200 kg a 35 kg/h = 62 h 51 min)", () => {
+    const r = tiempoRestante(avance, 0, (2200 / 35) * 60);
+    expect(r?.real).toBe(false);
+    expect(r?.ritmo).toBeCloseTo(35, 6);
+    expect(Math.floor(r!.minutos / 60)).toBe(62);
+    expect(Math.round(r!.minutos % 60)).toBe(51);
+  });
+  it("desde la media hora usa el ritmo real, sin paradas", () => {
+    const r = tiempoRestante({ ...avance, hecho: 100, fraccion: 100 / 2200 }, 240, (2200 / 35) * 60);
+    expect(r?.real).toBe(true);
+    expect(r?.ritmo).toBe(25);
+    expect(r?.minutos).toBe((2100 / 25) * 60);
+  });
+  it("con menos de media hora todavia usa el estimado", () => {
+    expect(tiempoRestante({ ...avance, hecho: 10, fraccion: 10 / 2200 }, 20, 60)?.real).toBe(false);
+  });
+  it("si ya llego o no se puede comparar, no dice nada", () => {
+    expect(tiempoRestante({ ...avance, hecho: 2300, fraccion: 2300 / 2200 }, 600, 60)).toBeNull();
+    expect(tiempoRestante({ hecho: 10, unidad: "kg", objetivo: null, fraccion: null }, 600, 60)).toBeNull();
+    expect(tiempoRestante(avance, 0, 0)).toBeNull();
+    expect(tiempoRestante(null, 0, 60)).toBeNull();
+  });
+});
+
+describe("medida para el ritmo", () => {
+  const ahora = new Date("2026-12-28T15:00:00Z");
+  const etapa = { producido: 100, minutosTrabajados: 120, estado: "en_curso" as const, ultimoInicioEn: new Date("2026-12-28T14:00:00Z") };
+  it("por bobinas suma las del tramo abierto y su tiempo", () => {
+    expect(medidaParaRitmo(etapa, 40, ahora)).toEqual({ producido: 140, minutos: 180 });
+  });
+  it("sin bobinas o pausada, solo lo cerrado", () => {
+    expect(medidaParaRitmo(etapa, null, ahora)).toEqual({ producido: 100, minutos: 120 });
+    expect(medidaParaRitmo({ ...etapa, estado: "pausada" }, 40, ahora)).toEqual({ producido: 100, minutos: 120 });
   });
 });

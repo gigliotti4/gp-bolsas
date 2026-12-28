@@ -151,3 +151,54 @@ export function colaDeMaquina<T extends { etapa: { id: number } }>(
   const todas = [...paraHacer, ...despues].filter((t) => maquinaDe.get(t.etapa.id) === maquina);
   return { tareas: todas.slice(0, max), resto: Math.max(0, todas.length - max) };
 }
+
+/** Con menos tiempo trabajado que esto, el ritmo real todavia no dice nada: se usa el estimado de la OT. */
+export const MINUTOS_PARA_RITMO_REAL = 30;
+
+/**
+ * Lo hecho y el tiempo trabajado que se comparan para el ritmo. En una OT por
+ * bobinas lo del tramo abierto ya se conoce (sus bobinas), asi que se suma junto
+ * con su tiempo; si no, solo lo cerrado, para no dividir lo cargado por un tiempo
+ * que todavia no cargo nada.
+ */
+export function medidaParaRitmo(
+  etapa: { producido: number | null; minutosTrabajados: number; estado: EstadoEtapa; ultimoInicioEn: Date | null },
+  enTramoAbierto: number | null,
+  ahora: Date,
+): { producido: number | null; minutos: number } {
+  if (enTramoAbierto === null || etapa.estado !== "en_curso" || !etapa.ultimoInicioEn) {
+    return { producido: etapa.producido, minutos: etapa.minutosTrabajados };
+  }
+  const corriendo = Math.max(0, (ahora.getTime() - etapa.ultimoInicioEn.getTime()) / 60000);
+  return { producido: (etapa.producido ?? 0) + enTramoAbierto, minutos: etapa.minutosTrabajados + corriendo };
+}
+
+export type Restante = {
+  minutos: number;
+  /** Por hora trabajada, en la unidad del avance. */
+  ritmo: number;
+  unidad: UnidadProducido;
+  /** true: el ritmo real de esta etapa; false: el estimado de la OT (p. ej. 35 kg/h). */
+  real: boolean;
+};
+
+/**
+ * Cuanto le falta a la etapa: lo pendiente dividido por el ritmo, si se
+ * mantiene sin paradas. El ritmo es el real (lo hecho por hora trabajada, sin
+ * paradas) desde la media hora; antes, el estimado de la OT. Null si ya llego o
+ * no hay con que medirlo.
+ */
+export function tiempoRestante(avance: Avance | null, minutosTrabajados: number, estimadoMin: number): Restante | null {
+  if (!avance || avance.objetivo === null) return null;
+  const falta = avance.objetivo - avance.hecho;
+  if (falta <= 0) return null;
+  if (minutosTrabajados >= MINUTOS_PARA_RITMO_REAL && avance.hecho > 0) {
+    const ritmo = avance.hecho / (minutosTrabajados / 60);
+    return { minutos: (falta / ritmo) * 60, ritmo, unidad: avance.unidad, real: true };
+  }
+  if (estimadoMin > 0) {
+    const ritmo = avance.objetivo / (estimadoMin / 60);
+    return { minutos: (falta / ritmo) * 60, ritmo, unidad: avance.unidad, real: false };
+  }
+  return null;
+}

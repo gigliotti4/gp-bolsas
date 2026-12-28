@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Clock, TriangleAlert, UserRound } from "lucide-react";
 import { Cronometro } from "@/app/produccion/Cronometro";
 import { datoClaveSector } from "@/lib/ot/ficha-sector";
-import { ZONA_HORARIA, fechaIso } from "@/lib/ot/formato";
+import { ZONA_HORARIA, fechaIso, formatearMinutos } from "@/lib/ot/formato";
 import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, type Sector, type UnidadProducido } from "@/lib/ot/opciones";
 import { ETIQUETA_MOTIVO } from "@/lib/ot/tramos";
 import {
@@ -261,7 +261,8 @@ function TarjetaMaquina({
 
 function TrabajoEnMaquina({ t, d, sector, hoy }: { t: TareaCola; d: DatosPantalla; sector: Sector; hoy: string }) {
   const pausa = t.etapa.estado === "pausada" ? d.pausas.get(t.etapa.id) : undefined;
-  const avance = avanceEtapa(t.etapa.producido, t.etapa.unidadProducido, objetivoSector(t.orden.datos, t.orden.calculo, sector));
+  const avance = d.avances.get(t.etapa.id) ?? avanceEtapa(t.etapa.producido, t.etapa.unidadProducido, objetivoSector(t.orden.datos, t.orden.calculo, sector));
+  const restante = d.restantes.get(t.etapa.id);
   return (
     <div className="flex min-w-0 flex-col gap-[0.25rem]">
       <p className="flex items-center gap-[0.5rem] truncate whitespace-nowrap text-[1.6rem] font-extrabold leading-tight text-strong">
@@ -296,6 +297,12 @@ function TrabajoEnMaquina({ t, d, sector, hoy }: { t: TareaCola; d: DatosPantall
       )}
       {d.bobinas.get(t.etapa.id) && <p className="text-[1.15rem] font-semibold text-strong">{d.bobinas.get(t.etapa.id)}</p>}
       <BarraAvance avance={avance} />
+      {restante && (
+        <p className="text-[1.1rem] tabular-nums">
+          Faltan <span className="font-bold text-strong">~{formatearMinutos(restante.minutos)}</span> a {n0.format(restante.ritmo)}{" "}
+          {UNIDAD[restante.unidad]}/h {restante.real ? "(ritmo real)" : "(estimado)"}
+        </p>
+      )}
       {t.etapa.problema && (
         <p className="flex items-center gap-[0.4rem] truncate text-[1.1rem] font-semibold text-danger">
           <TriangleAlert className="h-[1.2rem] w-[1.2rem] shrink-0" aria-hidden="true" />

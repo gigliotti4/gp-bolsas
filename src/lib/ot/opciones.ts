@@ -40,6 +40,8 @@ export type MaterialOt = (typeof MATERIALES_OT)[number];
  * Coeficiente de kg por (cm de ancho x micron x metro / 1000), C1:D5 del Excel.
  * OJO: la OT usa P/P 0.0196 mientras el cotizador usa 0.018; se respeta cada Excel.
  */
+// kg = medida (cm) x micrones x metros / 1000 x coef; coef = 2 caras x densidad / 100. Confirmados por el
+// dueño el 2026-12-28: B/D 0,0184, A/D 0,0192 y P/P 0,0196. El fuelle no cambia los kilos (se usa la medida tal cual).
 export const COEF_MATERIAL_OT: Record<MaterialOt, number> = {
   "B/D": 0.0184,
   "A/D": 0.0192,

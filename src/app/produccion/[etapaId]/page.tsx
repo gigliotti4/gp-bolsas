@@ -17,6 +17,7 @@ import { tramosDeEtapa } from "@/lib/tramos-datos";
 import { bobinasDeOrden, bobinasParaPanel } from "@/lib/bobinas-datos";
 import { bobinasPrevistas, producidoPorBobinas, usaBobinas } from "@/lib/ot/bobinas";
 import { PanelBobinas } from "@/components/produccion/PanelBobinas";
+import { avanceEtapa, medidaParaRitmo, objetivoSector, tiempoRestante } from "@/lib/pantalla";
 import { ListaTramos } from "@/components/produccion/ListaTramos";
 import { Cronometro } from "../Cronometro";
 
@@ -66,6 +67,13 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   const delTramo =
     conBobinas && tramoAbiertoId !== null ? producidoPorBobinas(bobinas, tramoAbiertoId, etapa.sector, etapa.unidadProducido) : null;
   const supervisa = esAdmin || tienePermiso(u, "produccion.control");
+  // Lo que falta, como en la guia de extrusion: pendiente / ritmo (el real desde la media hora; si no, el de la OT).
+  const medida = medidaParaRitmo(etapa, delTramo?.producido ?? null, ahora);
+  const avance = avanceEtapa(medida.producido, etapa.unidadProducido, objetivoSector(o.datos, o.calculo, etapa.sector));
+  const restante =
+    etapa.estado === "en_curso" || etapa.estado === "pausada"
+      ? tiempoRestante(avance, medida.minutos, tiempoEstimadoMin(etapa.sector, o.calculo))
+      : null;
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -101,6 +109,19 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
             </span>
             {" · "}estimado {formatearMinutos(tiempoEstimadoMin(etapa.sector, o.calculo))}
           </p>
+          {avance && avance.objetivo !== null && (
+            <p className="text-base tabular-nums">
+              Lleva <span className="font-semibold text-strong">{n1.format(avance.hecho)}</span> de {n1.format(avance.objetivo)}{" "}
+              {ETIQUETA_UNIDAD[avance.unidad]}
+              {restante && (
+                <>
+                  {" · faltan "}
+                  <span className="font-semibold text-strong">~{formatearMinutos(restante.minutos)}</span>
+                  {` a ${n1.format(restante.ritmo >= 100 ? Math.round(restante.ritmo) : restante.ritmo)} ${ETIQUETA_UNIDAD[restante.unidad]}/h ${restante.real ? "(ritmo real)" : "(estimado)"}`}
+                </>
+              )}
+            </p>
+          )}
           {etapa.producido !== null && etapa.unidadProducido && (
             <p className="text-base">
               Cargado: {n1.format(etapa.producido)} {ETIQUETA_UNIDAD[etapa.unidadProducido]}
@@ -143,6 +164,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           bobinas={bobinasParaPanel(bobinas)}
           previstas={bobinasPrevistas(o.datos)}
           mtsPorBobina={o.datos.extrusion.mtsPorBobina}
+          kgPorMetro={o.datos.extrusion.metros > 0 && o.calculo.kgTotal > 0 ? o.calculo.kgTotal / o.datos.extrusion.metros : null}
           conImpresion={todas.some((e) => e.sector === "impresion")}
           sector={etapa.sector}
           etapaId={etapa.id}

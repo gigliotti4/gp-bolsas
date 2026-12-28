@@ -17,11 +17,17 @@ export async function bobinasDeOrden(ordenId: number): Promise<BobinaConNombres[
   return filas.map((f) => ({ ...f.b, extruyo: f.extruyo }));
 }
 
+/** Las bobinas de varias OT, sin nombres. */
+export async function bobinasDeOrdenes(ordenIds: number[]): Promise<OtBobina[]> {
+  if (ordenIds.length === 0) return [];
+  return db.select().from(otBobinas).where(inArray(otBobinas.ordenId, [...new Set(ordenIds)]));
+}
+
 /** Cuantas bobinas lleva cada OT (extruidas, impresas, consumidas). */
-export async function resumenesBobinas(ordenIds: number[]): Promise<Map<number, ResumenBobinas>> {
+export async function resumenesBobinas(ordenIds: number[], cargadas?: OtBobina[]): Promise<Map<number, ResumenBobinas>> {
   const m = new Map<number, ResumenBobinas>();
   if (ordenIds.length === 0) return m;
-  const filas = await db.select().from(otBobinas).where(inArray(otBobinas.ordenId, [...new Set(ordenIds)]));
+  const filas = cargadas ?? (await bobinasDeOrdenes(ordenIds));
   for (const id of new Set(filas.map((f) => f.ordenId))) {
     m.set(id, resumenBobinas(filas.filter((f) => f.ordenId === id)));
   }

@@ -104,3 +104,24 @@ export function bobinasParaMarcar<B extends BobinaMinima>(bobinas: readonly B[],
 }
 
 const redondo = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Kg teoricos de una bobina por sus metros reales: los kg que pide la OT por
+ * metro de film (la formula del Excel, ancho x micrones x metros x coeficiente).
+ * Null si la OT no tiene kg o metros para comparar.
+ */
+export function kgTeoricoBobina(kgTotalOt: number, metrosOt: number, metrosBobina: number): number | null {
+  if (!(kgTotalOt > 0) || !(metrosOt > 0) || !(metrosBobina > 0)) return null;
+  return (kgTotalOt / metrosOt) * metrosBobina;
+}
+
+/**
+ * Diferencia entre el peso real (bruto, con el cono: se vende como plastico) y
+ * el teorico. Solo informa: sin tolerancias aprobadas por Produccion no se
+ * marca nada como defecto.
+ */
+export function diferenciaBobina(kgReal: number, kgTeorico: number | null): { kg: number; fraccion: number } | null {
+  if (kgTeorico === null || kgTeorico <= 0) return null;
+  const kg = redondo(kgReal - kgTeorico);
+  return { kg, fraccion: kg / kgTeorico };
+}

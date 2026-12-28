@@ -1,13 +1,14 @@
 import "server-only";
-import { resumenesBobinas } from "./bobinas-datos";
-import { bobinasDelSector, bobinasPrevistas, textoAvanceBobinas, usaBobinas } from "./ot/bobinas";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { bobinasDeOrdenes, resumenesBobinas } from "./bobinas-datos";
+import { bobinasDelSector, bobinasPrevistas, producidoPorBobinas, textoAvanceBobinas, usaBobinas } from "./ot/bobinas";
+import { tiempoEstimadoMin } from "./ot/etapas";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { maquinas, otTramos, pantallas, type Pantalla } from "@/db/schema";
 import { maquinaSugerida } from "./maquinas";
 import { SECTORES, type EstadoEtapa, type Sector } from "./ot/opciones";
 import type { MotivoParada } from "./ot/tramos";
-import { etapaQueFalta } from "./pantalla";
+import { avanceEtapa, etapaQueFalta, medidaParaRitmo, objetivoSector, tiempoRestante, type Avance, type Restante } from "./pantalla";
 import { colaSector, etapasDeOrdenes, type TareaCola } from "./produccion";
 
 /** Cada cuanto se anota el ultimo acceso de una tele: la pantalla se pide cada 30 segundos. */
@@ -46,6 +47,10 @@ export type DatosPantalla = {
   sugeridas: Map<number, string>;
   /** Bobinas que lleva el sector en cada tarea ("3 de 6 bobinas"), en las OT por bobinas. */
   bobinas: Map<number, string>;
+  /** Lo hecho contra lo pedido de cada tarea (en las OT por bobinas, con las del tramo abierto). */
+  avances: Map<number, Avance | null>;
+  /** Cuanto le falta a cada tarea empezada, al ritmo real o al estimado de la OT. */
+  restantes: Map<number, Restante>;
 };
 
 /** Todo lo que muestra la pantalla de un sector: su cola, sus maquinas y por que esta parado cada trabajo. */
@@ -103,7 +108,8 @@ export async function datosPantalla(sector: Sector): Promise<DatosPantalla> {
     if (m) sugeridas.set(t.etapa.id, m.nombre);
   }
 
-  const resumenes = await resumenesBobinas(tareas.map((t) => t.orden.id));
+  const filasBobinas = await bobinasDeOrdenes(tareas.map((t) => t.orden.id));
+  const resumenes = await resumenesBobinas(tareas.map((t) => t.orden.id), filasBobinas);
   // Bobinas que lleva este sector en cada tarea ("3 de 6"), solo en las OT por bobinas.
   const bobinas = new Map<number, string>();
   for (const t of tareas) {
@@ -113,5 +119,34 @@ export async function datosPantalla(sector: Sector): Promise<DatosPantalla> {
     bobinas.set(t.etapa.id, textoAvanceBobinas(hechas, bobinasPrevistas(t.orden.datos)));
   }
 
-  return { tareas, maquinas: maqs, pausas, esperan, sugeridas, bobinas };
+  // Avance y tiempo que falta: en las OT por bobinas, lo del tramo abierto ya se conoce por sus bobinas.
+  const enCurso = tareas.filter((t) => t.etapa.estado === "en_curso").map((t) => t.etapa.id);
+  const abiertos =
+    enCurso.length === 0
+      ? []
+      : await db.select({ id: otTramos.id, etapaId: otTramos.etapaId }).from(otTramos).where(and(inArray(otTramos.etapaId, enCurso), isNull(otTramos.fin)));
+  const ahora = new Date();
+  const avances = new Map<number, Avance | null>();
+  const restantes = new Map<number, Restante>();
+  for (const t of tareas) {
+    const abierto = abiertos.find((a) => a.etapaId === t.etapa.id);
+    const enTramo =
+      abierto && usaBobinas(t.orden.datos)
+        ? (producidoPorBobinas(
+            filasBobinas.filter((b) => b.ordenId === t.orden.id),
+            abierto.id,
+            sector,
+            t.etapa.unidadProducido,
+          )?.producido ?? null)
+        : null;
+    const medida = medidaParaRitmo(t.etapa, enTramo, ahora);
+    const avance = avanceEtapa(medida.producido, t.etapa.unidadProducido, objetivoSector(t.orden.datos, t.orden.calculo, sector));
+    avances.set(t.etapa.id, avance);
+    if (t.etapa.estado === "en_curso" || t.etapa.estado === "pausada") {
+      const r = tiempoRestante(avance, medida.minutos, tiempoEstimadoMin(sector, t.orden.calculo));
+      if (r) restantes.set(t.etapa.id, r);
+    }
+  }
+
+  return { tareas, maquinas: maqs, pausas, esperan, sugeridas, bobinas, avances, restantes };
 }

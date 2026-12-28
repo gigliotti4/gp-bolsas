@@ -11,7 +11,7 @@ import {
   type BobinaState,
 } from "@/app/produccion/bobinas-actions";
 import { BotonIcono } from "@/components/BotonIcono";
-import { textoAvanceBobinas } from "@/lib/ot/bobinas";
+import { diferenciaBobina, textoAvanceBobinas } from "@/lib/ot/bobinas";
 import type { Sector } from "@/lib/ot/opciones";
 
 export type BobinaPanel = {
@@ -49,6 +49,7 @@ export function PanelBobinas({
   bobinas,
   previstas,
   mtsPorBobina,
+  kgPorMetro = null,
   conImpresion,
   sector,
   etapaId,
@@ -60,6 +61,8 @@ export function PanelBobinas({
   bobinas: BobinaPanel[];
   previstas: number;
   mtsPorBobina: number | null;
+  /** Kg por metro que pide la OT: da el peso teorico de cada bobina por sus metros. */
+  kgPorMetro?: number | null;
   conImpresion: boolean;
   /** Tablet de un sector: lo que ese sector hace con las bobinas. Sin sector: el detalle de la OT. */
   sector?: Sector;
@@ -92,6 +95,7 @@ export function PanelBobinas({
   };
 
   const kg = bobinas.reduce((s, b) => s + b.kg, 0);
+  const teorico = (metros: number) => (kgPorMetro ? kgPorMetro * metros : null);
   const metros = bobinas.reduce((s, b) => s + b.metros, 0);
   const impresas = bobinas.filter((b) => b.impresaEn).length;
   const usadas = bobinas.filter((b) => b.consumidaEn).length;
@@ -107,6 +111,7 @@ export function PanelBobinas({
         <p className={`${texto} text-right`}>
           <span className="font-semibold text-strong">Extruidas {textoAvanceBobinas(bobinas.length, previstas)}</span>
           {bobinas.length > 0 && ` · ${n.format(kg)} kg · ${n.format(metros)} m`}
+          {bobinas.length > 0 && kgPorMetro ? ` (teórico ${n.format(kgPorMetro * metros)} kg)` : ""}
           {conImpresion && ` · impresas ${impresas}`}
           {` · usadas ${usadas}`}
         </p>
@@ -129,6 +134,10 @@ export function PanelBobinas({
           <button type="submit" disabled={pendiente} className={`${btn} btn-primary disabled:opacity-60`}>
             <Plus size={grande ? 24 : 18} aria-hidden="true" /> {pendiente ? "Guardando…" : "Cargar bobina"}
           </button>
+          <p className={`w-full text-foreground/70 ${grande ? "text-base" : "text-xs"}`}>
+            Pesala con el cono.
+            {kgPorMetro && mtsPorBobina ? ` Teórico: ${n.format(kgPorMetro * mtsPorBobina)} kg cada ${n.format(mtsPorBobina)} m.` : ""}
+          </p>
         </form>
       )}
       {sector === "extrusion" && !trabajando && (
@@ -151,6 +160,16 @@ export function PanelBobinas({
                 <th className="py-1 pr-3 font-semibold">N°</th>
                 <th className="py-1 pr-3 text-right font-semibold">Metros</th>
                 <th className="py-1 pr-3 text-right font-semibold">Kg</th>
+                {kgPorMetro ? (
+                  <>
+                    <th className="py-1 pr-3 text-right font-semibold" title="Lo que tendría que pesar por sus metros, según la OT">
+                      Teórico
+                    </th>
+                    <th className="py-1 pr-3 text-right font-semibold" title="Kg reales menos teóricos">
+                      Dif.
+                    </th>
+                  </>
+                ) : null}
                 <th className="py-1 pr-3 font-semibold">Extruida</th>
                 {conImpresion && <th className="py-1 pr-3 font-semibold">Impresa</th>}
                 <th className="py-1 pr-3 font-semibold">Usada</th>
@@ -169,7 +188,7 @@ export function PanelBobinas({
                 if (editando === b.id) {
                   return (
                     <tr key={b.id} className="border-b border-line">
-                      <td colSpan={conImpresion ? 7 : 6} className="py-2">
+                      <td colSpan={(conImpresion ? 7 : 6) + (kgPorMetro ? 2 : 0)} className="py-2">
                         <form onSubmit={(e) => enviar(e)} className="flex flex-wrap items-end gap-2">
                           <input type="hidden" name="_op" value="editar" />
                           <input type="hidden" name="bobinaId" value={b.id} />
@@ -194,6 +213,7 @@ export function PanelBobinas({
                     <td className="py-1 pr-3 font-semibold text-strong">{b.numero}</td>
                     <td className="py-1 pr-3 text-right">{n.format(b.metros)}</td>
                     <td className="py-1 pr-3 text-right">{n.format(b.kg)}</td>
+                    {kgPorMetro ? <CeldasTeorico kg={b.kg} teorico={teorico(b.metros)} /> : null}
                     <td className="py-1 pr-3 whitespace-nowrap">
                       {cuando(b.extruidaEn)}
                       {b.extruyo && <span className="block text-xs text-foreground/70">{b.extruyo}</span>}
@@ -252,5 +272,21 @@ export function PanelBobinas({
         </div>
       )}
     </section>
+  );
+}
+
+const pct1 = new Intl.NumberFormat("es-AR", { style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero" });
+const kgSigno = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
+
+/** Peso teorico y diferencia: solo informa, sin marcar defectos (no hay tolerancias aprobadas). */
+function CeldasTeorico({ kg, teorico }: { kg: number; teorico: number | null }) {
+  const dif = diferenciaBobina(kg, teorico);
+  return (
+    <>
+      <td className="py-1 pr-3 text-right text-foreground/70">{teorico === null ? "—" : n.format(teorico)}</td>
+      <td className="py-1 pr-3 text-right whitespace-nowrap tabular-nums">
+        {dif ? `${kgSigno.format(dif.kg)} (${pct1.format(dif.fraccion)})` : "—"}
+      </td>
+    </>
   );
 }

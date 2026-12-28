@@ -10,6 +10,8 @@ import {
   textoAvanceBobinas,
   usaBobinas,
   type BobinaMinima,
+  diferenciaBobina,
+  kgTeoricoBobina,
 } from "./bobinas";
 
 const b = (numero: number, extra: Partial<BobinaMinima> = {}): BobinaMinima => ({
@@ -81,5 +83,22 @@ describe("bobinasParaMarcar", () => {
   it("confeccion: las impresas sin consumir, o todas si la OT no se imprime", () => {
     expect(bobinasParaMarcar(lista, "confeccion", true).map((x) => x.numero)).toEqual([2]);
     expect(bobinasParaMarcar(lista, "confeccion", false).map((x) => x.numero)).toEqual([1, 2]);
+  });
+});
+
+describe("peso teorico de la bobina", () => {
+  it("usa los kg por metro de la OT (ejemplo de la guia: tubo de 43 cm, 100 micrones)", () => {
+    // 0,86 m desplegado x 500 m x 100 um x 0,92 / 1000 = 39,56 kg cada 500 m.
+    expect(kgTeoricoBobina(39.56 * 6, 3000, 500)).toBeCloseTo(39.56, 2);
+    expect(kgTeoricoBobina(39.56 * 6, 3000, 430)).toBeCloseTo(34.02, 2);
+  });
+  it("sin kg o metros en la OT no compara", () => {
+    expect(kgTeoricoBobina(0, 3000, 500)).toBeNull();
+    expect(kgTeoricoBobina(100, 0, 500)).toBeNull();
+  });
+  it("la diferencia es real menos teorico, con signo", () => {
+    expect(diferenciaBobina(31.7, 32.2)).toEqual({ kg: -0.5, fraccion: -0.5 / 32.2 });
+    expect(diferenciaBobina(41.06, 39.56)?.kg).toBeCloseTo(1.5, 3);
+    expect(diferenciaBobina(30, null)).toBeNull();
   });
 });

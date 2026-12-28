@@ -151,6 +151,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
               bobinas={bobinasParaPanel(bobinas)}
               previstas={bobinasPrevistas(d)}
               mtsPorBobina={d.extrusion.mtsPorBobina}
+              kgPorMetro={d.extrusion.metros > 0 && o.calculo.kgTotal > 0 ? o.calculo.kgTotal / d.extrusion.metros : null}
               conImpresion={etapas.some((e) => e.sector === "impresion")}
               supervisa={puedeEditar || tienePermiso(usuario, "produccion.control")}
             />
