@@ -132,3 +132,25 @@ describe("reparto de la pantalla", () => {
     expect(etapaQueFalta(etapas, 2)).toBeNull();
   });
 });
+
+describe("esUrgente y colaDeMaquina", () => {
+  it("reconoce la prioridad urgente", async () => {
+    const { esUrgente } = await import("./pantalla");
+    expect(esUrgente({ prioridad: "Urgente" })).toBe(true);
+    expect(esUrgente({})).toBe(false);
+  });
+  it("lista lo asignado a la maquina: primero lo que se puede empezar, despues lo que espera", async () => {
+    const { colaDeMaquina } = await import("./pantalla");
+    const t = (id: number) => ({ etapa: { id } });
+    const maq = new Map([
+      [1, "Impresora 1"],
+      [2, "Impresora 2"],
+      [3, "Impresora 1"],
+      [4, "Impresora 1"],
+      [5, "Impresora 1"],
+    ]);
+    const r = colaDeMaquina([t(1), t(2), t(3)], [t(4), t(5), t(6)], maq, "Impresora 1", 3);
+    expect(r.tareas.map((x) => x.etapa.id)).toEqual([1, 3, 4]);
+    expect(r.resto).toBe(1);
+  });
+});

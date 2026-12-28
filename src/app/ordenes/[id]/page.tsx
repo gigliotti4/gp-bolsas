@@ -17,6 +17,7 @@ import { imagenDeOrden, urlImagenOrden } from "@/lib/imagenes-ot";
 import { hoyIso } from "@/lib/facturacion";
 import { cambiarEstadoOrden } from "../actions";
 import { BotonPasarAProduccion } from "./BotonPasarAProduccion";
+import { BotonUrgente } from "./BotonUrgente";
 import { PanelEtapas } from "./PanelEtapas";
 import { PanelImagen } from "./PanelImagen";
 import { historialDe } from "@/lib/historial-datos";
@@ -103,9 +104,17 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             )}
           </p>
         </div>
-        <div className="text-right">
-          <span className="rounded-btn bg-tint px-3 py-1 text-sm font-semibold text-brand">{ETIQUETA_ESTADO_OT[o.estado]}</span>
-          {etapas.length > 0 && <p className="mt-1 text-xs text-foreground/70">{resumenAvance(etapas)}</p>}
+        <div className="flex flex-col items-end gap-2 text-right">
+          <div className="flex flex-wrap justify-end gap-2">
+            {d.prioridad === "Urgente" && (
+              <span className="rounded-btn aviso-error px-3 py-1 text-sm font-bold uppercase">Urgente</span>
+            )}
+            <span className="rounded-btn bg-tint px-3 py-1 text-sm font-semibold text-brand">{ETIQUETA_ESTADO_OT[o.estado]}</span>
+          </div>
+          {etapas.length > 0 && <p className="text-xs text-foreground/70">{resumenAvance(etapas)}</p>}
+          {(puedeEditar || tienePermiso(usuario, "produccion.control")) && (o.estado === "pendiente" || o.estado === "en_produccion") && (
+            <BotonUrgente ordenId={o.id} urgente={d.prioridad === "Urgente"} />
+          )}
         </div>
       </div>
 

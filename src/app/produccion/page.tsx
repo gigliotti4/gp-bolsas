@@ -28,7 +28,12 @@ function Tarjeta({ t, hoy }: { t: TareaCola; hoy: string }) {
       } ${t.habilitada ? "" : "opacity-60"}`}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="text-xl font-bold text-strong">OT {t.orden.numero}</span>
+        <span className="text-xl font-bold text-strong">
+          OT {t.orden.numero}
+          {t.orden.datos.prioridad === "Urgente" && (
+            <span className="ml-2 rounded-btn aviso-error px-2 py-0.5 align-middle text-sm font-bold uppercase">Urgente</span>
+          )}
+        </span>
         <span className={`rounded-btn px-2 py-1 text-sm font-semibold ${enCurso ? "bg-brand text-white" : "bg-tint"}`}>
           {t.etapa.problema && <TriangleAlert size={16} className="mr-1 inline-block align-[-3px] text-danger" aria-hidden="true" />}
           {ETIQUETA_ESTADO_ETAPA[t.etapa.estado]}

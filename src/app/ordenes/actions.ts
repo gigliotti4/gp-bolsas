@@ -695,3 +695,51 @@ export async function asignarMaquinaEtapa(_prev: AsignarMaquinaState, formData: 
   revalidatePath("/produccion");
   return { ok: true };
 }
+
+export type UrgenteState = { error?: string } | undefined;
+
+/**
+ * Marca o desmarca la OT como urgente sin pasar por el editor: va primera en
+ * la cola de cada sector (tablet y tele) y la hoja impresa lo dice.
+ */
+export async function marcarUrgente(_prev: UrgenteState, formData: FormData): Promise<UrgenteState> {
+  const usuario = await requerirPermiso("ordenes.editar", "produccion.control");
+  const id = Number(formData.get("id"));
+  if (!Number.isInteger(id)) return { error: "Orden inválida." };
+  const urgente = formData.get("urgente") === "1";
+  const ok = await db.transaction(async (tx) => {
+    const filas = await tx
+      .update(ordenesTrabajo)
+      .set({
+        datos: urgente
+          ? sql`${ordenesTrabajo.datos} || '{"prioridad":"Urgente"}'::jsonb`
+          : sql`${ordenesTrabajo.datos} - 'prioridad'`,
+        actualizadoEn: new Date(),
+      })
+      .where(
+        and(
+          eq(ordenesTrabajo.id, id),
+          inArray(ordenesTrabajo.estado, ["pendiente", "en_produccion"]),
+          urgente
+            ? sql`coalesce(${ordenesTrabajo.datos}->>'prioridad', '') <> 'Urgente'`
+            : sql`${ordenesTrabajo.datos}->>'prioridad' = 'Urgente'`,
+        ),
+      )
+      .returning({ id: ordenesTrabajo.id });
+    if (filas.length === 0) return false;
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: id,
+      accion: "editar",
+      usuarioId: usuario.id,
+      resumen: urgente ? "Marcó la OT como urgente" : "Quitó la marca de urgente",
+      cambios: [{ campo: "Prioridad", antes: urgente ? "Normal" : "Urgente", despues: urgente ? "Urgente" : "Normal" }],
+    });
+    return true;
+  });
+  if (!ok) return { error: "La orden ya cambió o no está pendiente ni en producción. Recargá la página." };
+  revalidatePath(`/ordenes/${id}`);
+  revalidatePath("/ordenes");
+  revalidatePath("/produccion");
+  return undefined;
+}

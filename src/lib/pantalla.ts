@@ -130,3 +130,24 @@ export function estadoMaquina(tareas: readonly { etapa: { estado: EstadoEtapa } 
 export function etapaQueFalta<E extends { orden: number; estado: EstadoEtapa }>(etapas: readonly E[], orden: number): E | null {
   return [...etapas].sort((a, b) => a.orden - b.orden).find((e) => e.orden < orden && e.estado !== "terminada") ?? null;
 }
+
+/** La OT esta marcada como urgente: va primera en la cola de cada sector. */
+export function esUrgente(d: { prioridad?: string | null }): boolean {
+  return d.prioridad === "Urgente";
+}
+
+/**
+ * Lo que tiene asignado una maquina y todavia no arranco, en el orden de la
+ * cola (urgentes y entrega mas cercana primero): las que ya se pueden empezar
+ * y despues las que esperan al sector anterior. Muestra hasta `max`.
+ */
+export function colaDeMaquina<T extends { etapa: { id: number } }>(
+  paraHacer: readonly T[],
+  despues: readonly T[],
+  maquinaDe: ReadonlyMap<number, string>,
+  maquina: string,
+  max: number,
+): { tareas: T[]; resto: number } {
+  const todas = [...paraHacer, ...despues].filter((t) => maquinaDe.get(t.etapa.id) === maquina);
+  return { tareas: todas.slice(0, max), resto: Math.max(0, todas.length - max) };
+}

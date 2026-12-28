@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { clientes, maquinas, ordenesTrabajo, otEtapas, otTramos, usuarios, type OtEtapa } from "@/db/schema";
 import type { OtCalculo } from "@/lib/ot/calculo";
@@ -46,8 +46,8 @@ export type TareaCola = {
 };
 
 /**
- * Cola de un sector: etapas sin terminar de OT en produccion, primero las de
- * entrega mas cercana. `habilitada` dice si la etapa anterior ya termino.
+ * Cola de un sector: etapas sin terminar de OT en produccion, primero las
+ * urgentes y despues las de entrega mas cercana. `habilitada` dice si la etapa anterior ya termino.
  */
 export async function colaSector(sector: Sector): Promise<TareaCola[]> {
   const habilitada = sql<boolean>`not exists (
@@ -77,7 +77,11 @@ export async function colaSector(sector: Sector): Promise<TareaCola[]> {
     .leftJoin(otTramos, and(eq(otTramos.etapaId, otEtapas.id), isNull(otTramos.fin)))
     .leftJoin(usuarios, eq(otTramos.operarioId, usuarios.id))
     .where(and(eq(otEtapas.sector, sector), ne(otEtapas.estado, "terminada"), eq(ordenesTrabajo.estado, "en_produccion")))
-    .orderBy(asc(ordenesTrabajo.fechaEntrega), asc(ordenesTrabajo.numero));
+    .orderBy(
+      desc(sql`coalesce(${ordenesTrabajo.datos}->>'prioridad', '') = 'Urgente'`),
+      asc(ordenesTrabajo.fechaEntrega),
+      asc(ordenesTrabajo.numero),
+    );
   return filas.map((f) => ({
     etapa: f.etapa,
     orden: {
@@ -109,4 +113,52 @@ export async function cargarTarea(etapaId: number): Promise<TareaCompleta | null
   const [todas, orden] = await Promise.all([etapasDeOrden(etapa.ordenId), cargarOrden(etapa.ordenId)]);
   if (!orden) return null;
   return { etapa, todas, orden };
+}
+
+export type OtEnPlanta = {
+  id: number;
+  numero: string;
+  trabajo: string;
+  cliente: string;
+  fechaEntrega: string;
+  urgente: boolean;
+  etapas: { id: number; sector: Sector; estado: OtEtapa["estado"]; maquina: string | null; problema: boolean }[];
+};
+
+/** Todas las OT en produccion con sus etapas, urgentes primero y despues por entrega (para el Inicio). */
+export async function ordenesEnProduccion(): Promise<OtEnPlanta[]> {
+  const urgente = sql<boolean>`coalesce(${ordenesTrabajo.datos}->>'prioridad', '') = 'Urgente'`;
+  const ots = await db
+    .select({
+      id: ordenesTrabajo.id,
+      numero: ordenesTrabajo.numero,
+      trabajo: ordenesTrabajo.trabajo,
+      cliente: clientes.razonSocial,
+      fechaEntrega: ordenesTrabajo.fechaEntrega,
+      urgente,
+    })
+    .from(ordenesTrabajo)
+    .innerJoin(clientes, eq(ordenesTrabajo.clienteId, clientes.id))
+    .where(eq(ordenesTrabajo.estado, "en_produccion"))
+    .orderBy(desc(urgente), asc(ordenesTrabajo.fechaEntrega), asc(ordenesTrabajo.numero));
+  if (ots.length === 0) return [];
+  const etapas = await db
+    .select({
+      id: otEtapas.id,
+      ordenId: otEtapas.ordenId,
+      sector: otEtapas.sector,
+      estado: otEtapas.estado,
+      problema: otEtapas.problema,
+      maquina: maquinas.nombre,
+    })
+    .from(otEtapas)
+    .leftJoin(maquinas, eq(otEtapas.maquinaId, maquinas.id))
+    .where(inArray(otEtapas.ordenId, ots.map((o) => o.id)))
+    .orderBy(asc(otEtapas.orden));
+  return ots.map((o) => ({
+    ...o,
+    etapas: etapas
+      .filter((e) => e.ordenId === o.id)
+      .map((e) => ({ id: e.id, sector: e.sector, estado: e.estado, maquina: e.maquina, problema: e.problema })),
+  }));
 }

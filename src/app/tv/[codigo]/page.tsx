@@ -8,6 +8,8 @@ import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, type Sector, type UnidadProduci
 import { ETIQUETA_MOTIVO } from "@/lib/ot/tramos";
 import {
   avanceEtapa,
+  colaDeMaquina,
+  esUrgente,
   estadoMaquina,
   normalizarCodigo,
   objetivoSector,
@@ -103,7 +105,7 @@ async function Pantalla({ params }: { params: PageProps<"/tv/[codigo]">["params"
                 d={d}
                 sector={sector}
                 hoy={hoy}
-                proxima={r.paraHacer.find((t) => d.sugeridas.get(t.etapa.id) === maquina.nombre)}
+                cola={colaDeMaquina(r.paraHacer, r.despues, d.sugeridas, maquina.nombre, COLA_EN_TARJETA)}
               />
             ))}
             {r.sinMaquina.length > 0 && (
@@ -167,6 +169,17 @@ async function Pantalla({ params }: { params: PageProps<"/tv/[codigo]">["params"
   );
 }
 
+/** Cuantas OT asignadas lista cada tarjeta de maquina. */
+const COLA_EN_TARJETA = 3;
+
+function MarcaUrgente() {
+  return (
+    <span className="aviso-error shrink-0 rounded-btn px-[0.4rem] py-[0.05rem] align-middle text-[0.85rem] font-extrabold uppercase">
+      Urgente
+    </span>
+  );
+}
+
 function Titulo({ texto, cantidad }: { texto: string; cantidad: number }) {
   return (
     <h2 className="border-b-2 border-line pb-[0.3rem] text-[1.3rem] font-bold uppercase tracking-wide text-strong">
@@ -192,14 +205,15 @@ function TarjetaMaquina({
   d,
   sector,
   hoy,
-  proxima,
+  cola,
 }: {
   nombre: string;
   tareas: TareaCola[];
   d: DatosPantalla;
   sector: Sector;
   hoy: string;
-  proxima?: TareaCola;
+  /** Lo asignado a esta maquina que todavia no arranco. */
+  cola?: { tareas: TareaCola[]; resto: number };
 }) {
   const estado = estadoMaquina(tareas);
   const e = ESTILO_ESTADO[estado];
@@ -213,20 +227,34 @@ function TarjetaMaquina({
       {principal ? (
         <TrabajoEnMaquina t={principal} d={d} sector={sector} hoy={hoy} />
       ) : (
-        <div className="flex flex-1 flex-col justify-center gap-[0.3rem] text-[1.15rem] text-foreground/70">
-          <p>Sin trabajo en curso.</p>
-          {proxima && (
-            <p className="truncate">
-              Sigue: <span className="font-semibold text-strong">OT {proxima.orden.numero}</span> · {proxima.cliente}
-            </p>
-          )}
-        </div>
+        <p className="text-[1.15rem] text-foreground/70">Sin trabajo en curso.</p>
       )}
       {otras.map((t) => (
         <p key={t.etapa.id} className="truncate border-t border-line pt-[0.3rem] text-[1rem]">
           También: <span className="font-semibold text-strong">OT {t.orden.numero}</span> ({ETIQUETA_ESTADO_ETAPA[t.etapa.estado].toLowerCase()}) · {t.cliente}
         </p>
       ))}
+      {cola && cola.tareas.length > 0 && (
+        <div className="mt-auto flex flex-col border-t border-line pt-[0.3rem]">
+          <p className="text-[0.9rem] font-bold uppercase tracking-wide text-foreground/70">Siguen en esta máquina</p>
+          <ol className="flex flex-col">
+            {cola.tareas.map((t, i) => {
+              const espera = d.esperan.get(t.etapa.id);
+              return (
+                <li key={t.etapa.id} className="flex min-w-0 items-baseline gap-[0.4rem] text-[1.05rem] leading-snug">
+                  <span className="shrink-0 font-bold tabular-nums">{i + 1}.</span>
+                  {esUrgente(t.orden.datos) && <MarcaUrgente />}
+                  <span className="truncate">
+                    <span className="font-semibold text-strong">OT {t.orden.numero}</span> · {t.cliente}
+                    {espera && <span className="text-foreground/70"> · espera {ETIQUETA_SECTOR[espera.sector]}</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          {cola.resto > 0 && <p className="text-[0.95rem]">y {cola.resto} más…</p>}
+        </div>
+      )}
     </article>
   );
 }
@@ -236,7 +264,10 @@ function TrabajoEnMaquina({ t, d, sector, hoy }: { t: TareaCola; d: DatosPantall
   const avance = avanceEtapa(t.etapa.producido, t.etapa.unidadProducido, objetivoSector(t.orden.datos, t.orden.calculo, sector));
   return (
     <div className="flex min-w-0 flex-col gap-[0.25rem]">
-      <p className="truncate whitespace-nowrap text-[1.6rem] font-extrabold leading-tight text-strong">OT {t.orden.numero}</p>
+      <p className="flex items-center gap-[0.5rem] truncate whitespace-nowrap text-[1.6rem] font-extrabold leading-tight text-strong">
+        OT {t.orden.numero}
+        {esUrgente(t.orden.datos) && <MarcaUrgente />}
+      </p>
       <p className="truncate text-[1.25rem] font-semibold text-strong">{t.cliente}</p>
       <p className="truncate text-[1rem]">{t.orden.trabajo}</p>
       <div className="flex flex-wrap items-center gap-x-[1rem] gap-y-[0.2rem] text-[1.15rem]">
@@ -315,7 +346,8 @@ function RenglonParaHacer({ t, n, d, sector, hoy }: { t: TareaCola; n: number; d
       <span className="flex h-[2rem] w-[2rem] items-center justify-center rounded-full bg-tint text-[1.1rem] font-bold text-strong">{n}</span>
       <div className="min-w-0">
         <p className="truncate text-[1.3rem] text-strong">
-          <span className="font-extrabold">OT {t.orden.numero}</span> · <span className="font-semibold">{t.cliente}</span>
+          {esUrgente(t.orden.datos) && <MarcaUrgente />} <span className="font-extrabold">OT {t.orden.numero}</span> ·{" "}
+          <span className="font-semibold">{t.cliente}</span>
           {t.etapa.problema && <TriangleAlert className="ml-[0.4rem] inline h-[1.2rem] w-[1.2rem] text-danger" aria-label="Tiene un problema marcado" />}
         </p>
         <p className="truncate text-[1rem]">
@@ -335,13 +367,15 @@ function RenglonDespues({ t, d, hoy }: { t: TareaCola; d: DatosPantalla; hoy: st
     <li className="flex flex-col border-b border-line py-[0.3rem] leading-tight">
       <div className="flex items-baseline justify-between gap-[0.6rem]">
         <p className="truncate text-[1.2rem] text-strong">
-          <span className="font-extrabold">OT {t.orden.numero}</span> · {t.cliente}
+          {esUrgente(t.orden.datos) && <MarcaUrgente />} <span className="font-extrabold">OT {t.orden.numero}</span> · {t.cliente}
         </p>
         <Entrega fecha={t.orden.fechaEntrega} hoy={hoy} />
       </div>
-      {falta && (
-        <p className="text-[1rem]">
-          Falta {ETIQUETA_SECTOR[falta.sector].toLowerCase()}: {ETIQUETA_ESTADO_ETAPA[falta.estado].toLowerCase()}
+      {(falta || d.sugeridas.has(t.etapa.id)) && (
+        <p className="truncate text-[1rem]">
+          {falta && `Falta ${ETIQUETA_SECTOR[falta.sector].toLowerCase()}: ${ETIQUETA_ESTADO_ETAPA[falta.estado].toLowerCase()}`}
+          {falta && d.sugeridas.has(t.etapa.id) && " · "}
+          {d.sugeridas.has(t.etapa.id) && <span className="font-semibold text-strong">{d.sugeridas.get(t.etapa.id)}</span>}
         </p>
       )}
     </li>

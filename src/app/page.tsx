@@ -11,6 +11,9 @@ import { aceptadosSinFacturar, listosParaFacturar } from "@/lib/comprobantes";
 import { contarPendientesIpn } from "@/lib/articulos";
 import { dolarEfectivo } from "@/lib/dolar";
 import { parametrosVigentes } from "@/lib/parametros";
+import { ordenesEnProduccion, type OtEnPlanta } from "@/lib/produccion";
+import { fechaCorta, fechaIso } from "@/lib/ot/formato";
+import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 
 export default function Home() {
   return (
@@ -38,7 +41,8 @@ async function Contenido() {
   const params = await parametrosVigentes();
   const factura = tienePermiso(usuario, "facturacion");
   const veArticulos = tienePermiso(usuario, "articulos.ver");
-  const [dolar, conteo, ultimos, sinFacturar, listos, paraIpn] = await Promise.all([
+  const veOrdenes = tienePermiso(usuario, "ordenes.ver");
+  const [dolar, conteo, ultimos, sinFacturar, listos, paraIpn, enPlanta] = await Promise.all([
     dolarEfectivo(params.dolarModo, params.dolar),
     db
       .select({
@@ -67,6 +71,7 @@ async function Contenido() {
     // Al terminar la produccion se factura.
     factura ? listosParaFacturar() : Promise.resolve([]),
     veArticulos ? contarPendientesIpn() : Promise.resolve(0),
+    veOrdenes ? ordenesEnProduccion() : Promise.resolve(null),
   ]);
   const c = conteo[0];
 
@@ -112,6 +117,8 @@ async function Contenido() {
         })}
       </div>
 
+      {enPlanta !== null && <OtsEnProduccion ots={enPlanta} hoy={fechaIso(new Date())} />}
+
       {listos.length > 0 && (
         <section className="mt-8 rounded-btn border border-line p-6">
           <h2 className="text-lg">Listos para facturar</h2>
@@ -155,5 +162,67 @@ async function Contenido() {
         )}
       </section>
     </>
+  );
+}
+
+const CLASE_ETAPA: Record<OtEnPlanta["etapas"][number]["estado"], string> = {
+  pendiente: "bg-tint text-foreground",
+  en_curso: "bg-brand text-white",
+  pausada: "aviso-atencion",
+  terminada: "bg-tint text-brand",
+};
+
+/** Todas las OT que estan en planta: como va cada sector y en que maquina. */
+function OtsEnProduccion({ ots, hoy }: { ots: OtEnPlanta[]; hoy: string }) {
+  return (
+    <section className="mt-8 rounded-btn border border-line p-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg">
+          OT en producción <span className="text-base font-normal">({ots.length})</span>
+        </h2>
+        <Link href="/ordenes?estado=en_produccion" className="text-sm font-semibold text-brand hover:underline">
+          Ver en el listado
+        </Link>
+      </div>
+      {ots.length === 0 ? (
+        <p className="mt-2 text-sm">No hay órdenes en producción.</p>
+      ) : (
+        <ul className="mt-3 divide-y divide-line text-sm">
+          {ots.map((o) => {
+            const vencida = o.fechaEntrega < hoy;
+            return (
+              <li key={o.id} className="flex flex-col gap-2 py-3 lg:flex-row lg:items-center lg:gap-4">
+                <div className="min-w-0 lg:w-[22rem] lg:shrink-0">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <Link href={`/ordenes/${o.id}`} className="font-semibold text-brand hover:underline">
+                      OT {o.numero}
+                    </Link>
+                    {o.urgente && <span className="rounded-btn aviso-error px-2 py-0.5 text-xs font-bold uppercase">Urgente</span>}
+                    <span className={`text-xs ${vencida ? "font-semibold text-danger" : ""}`}>
+                      {vencida ? "Vencida" : "Entrega"} {fechaCorta(o.fechaEntrega)}
+                    </span>
+                  </p>
+                  <p className="truncate font-semibold text-strong">{o.cliente}</p>
+                  <p className="truncate text-xs">{o.trabajo}</p>
+                </div>
+                <div className="flex flex-1 flex-wrap gap-2">
+                  {o.etapas.map((e) => (
+                    <span
+                      key={e.id}
+                      className={`rounded-btn px-2 py-1 text-xs ${CLASE_ETAPA[e.estado]} ${e.problema ? "outline outline-2 outline-[color:var(--danger)]" : ""}`}
+                      title={e.problema ? "El sector avisó un problema" : undefined}
+                    >
+                      <span className="font-semibold">{ETIQUETA_SECTOR[e.sector]}</span> · {ETIQUETA_ESTADO_ETAPA[e.estado].toLowerCase()}
+                      {e.maquina && ` · ${e.maquina}`}
+                      {e.problema && " · problema"}
+                    </span>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
