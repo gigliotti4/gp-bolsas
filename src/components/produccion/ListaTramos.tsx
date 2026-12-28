@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { marcaHora } from "@/lib/ot/etapas";
 import { formatearMinutos } from "@/lib/ot/formato";
-import { ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
+import { ETIQUETA_SECTOR, ETIQUETA_UNIDAD, UNIDADES_POR_SECTOR } from "@/lib/ot/opciones";
 import { ETIQUETA_MOTIVO, minutosTramo } from "@/lib/ot/tramos";
 import type { TramoConNombres } from "@/lib/tramos-datos";
+import { AccionesCarga } from "./AccionesCarga";
 
 const n1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
 
@@ -32,12 +33,15 @@ export function ListaTramos({
   conSector = false,
   conOt = false,
   grande = false,
+  borrable = false,
 }: {
   tramos: TramoConNombres[];
   ahora: Date;
   conSector?: boolean;
   conOt?: boolean;
   grande?: boolean;
+  /** Muestra editar y borrar la carga de cada tramo cerrado (supervisores). */
+  borrable?: boolean;
 }) {
   if (tramos.length === 0) return null;
   return (
@@ -55,6 +59,7 @@ export function ListaTramos({
             <th className="py-1 pr-3 text-right font-semibold">Producido</th>
             <th className="py-1 pr-3 text-right font-semibold">Scrap</th>
             <th className="py-1 font-semibold">Cómo terminó</th>
+            {borrable && <th className="py-1" aria-label="Acciones" />}
           </tr>
         </thead>
         <tbody>
@@ -81,6 +86,19 @@ export function ListaTramos({
                 <span className={t.fin === null ? "font-semibold text-brand" : undefined}>{comoTermino(t)}</span>
                 {t.nota && <span className="block text-xs text-foreground/70">{t.nota}</span>}
               </td>
+              {borrable && (
+                <td className="py-1 pl-2 text-right">
+                  {t.fin !== null && (
+                    <AccionesCarga
+                      tramoId={t.id}
+                      producido={t.producido}
+                      scrap={t.scrap}
+                      unidad={ETIQUETA_UNIDAD[t.unidad ?? UNIDADES_POR_SECTOR[t.sector][0]]}
+                      texto={`${t.producido !== null && t.unidad ? `${n1.format(t.producido)} ${ETIQUETA_UNIDAD[t.unidad]}` : "sin producido"}, scrap ${n1.format(t.scrap ?? 0)} kg`}
+                    />
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leerCarga, minutosTramo, planTramos, textoCarga, type Carga } from "./tramos";
+import { leerCarga, minutosTramo, planTramos, leerEdicionCarga, textoCarga, totalesConCambio, totalesSinCarga, type Carga } from "./tramos";
 
 const T0 = new Date("2026-12-18T11:00:00Z");
 const min = (n: number) => new Date(T0.getTime() + n * 60_000);
@@ -118,5 +118,44 @@ describe("minutosTramo y textoCarga", () => {
   });
   it("arma el texto de lo cargado", () => {
     expect(textoCarga({ producido: 1500, unidad: "m", scrap: 2.5 }, (n) => String(n))).toBe("1500 metros, scrap 2.5 kg");
+  });
+});
+
+describe("totalesSinCarga", () => {
+  it("resta lo producido y el scrap de la carga borrada", () => {
+    expect(
+      totalesSinCarga({ producido: 980, unidadProducido: "kg", merma: 10 }, { producido: 490, unidad: "kg", scrap: 0 }),
+    ).toEqual({ producido: 490, merma: 10 });
+  });
+  it("no baja de 0 ni resta lo cargado en otra unidad", () => {
+    expect(
+      totalesSinCarga({ producido: 100, unidadProducido: "m", merma: 1 }, { producido: 50, unidad: "kg", scrap: 3 }),
+    ).toEqual({ producido: 100, merma: 0 });
+  });
+});
+
+describe("totalesConCambio y leerEdicionCarga", () => {
+  it("corrige una carga: resta lo viejo y suma lo nuevo", () => {
+    expect(
+      totalesConCambio(
+        { producido: 980, unidadProducido: "kg", merma: 10 },
+        { producido: 490, unidad: "kg", scrap: 10 },
+        { producido: 0, unidad: "kg", scrap: 10 },
+      ),
+    ).toEqual({ producido: 490, merma: 10, unidadProducido: "kg" });
+  });
+  it("vuelve a cargar un tramo borrado en una etapa sin unidad todavia", () => {
+    expect(
+      totalesConCambio(
+        { producido: null, unidadProducido: null, merma: null },
+        { producido: null, unidad: null, scrap: null },
+        { producido: 120, unidad: "kg", scrap: 2 },
+      ),
+    ).toEqual({ producido: 120, merma: 2, unidadProducido: "kg" });
+  });
+  it("valida los numeros", () => {
+    expect(leerEdicionCarga({ producido: 490, scrap: 0 })).toEqual({ ok: true, producido: 490, scrap: 0 });
+    expect(leerEdicionCarga({ producido: null, scrap: 0 }).ok).toBe(false);
+    expect(leerEdicionCarga({ producido: 1, scrap: -1 }).ok).toBe(false);
   });
 });

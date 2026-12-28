@@ -131,7 +131,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
       {tramos.length > 0 && (
         <section className="rounded-btn border border-line p-4">
           <p className="mb-3 text-base font-semibold uppercase tracking-wide text-foreground/70">Cargas de esta tarea</p>
-          <ListaTramos tramos={tramos} ahora={ahora} grande />
+          <ListaTramos tramos={tramos} ahora={ahora} grande borrable={esAdmin || tienePermiso(u, "produccion.control")} />
         </section>
       )}
 

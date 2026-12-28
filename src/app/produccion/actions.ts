@@ -4,7 +4,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { ordenesTrabajo, otEtapas } from "@/db/schema";
+import { ordenesTrabajo, otEtapas, otTramos } from "@/db/schema";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import {
   ACCIONES_ETAPA,
@@ -16,8 +16,8 @@ import {
   lineaObservacion,
   type AccionEtapa,
 } from "@/lib/ot/etapas";
-import { ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, ETIQUETA_UNIDAD } from "@/lib/ot/opciones";
-import { ETIQUETA_MOTIVO, leerCarga, planTramos, textoCarga, type Carga } from "@/lib/ot/tramos";
+import { ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, ETIQUETA_UNIDAD, UNIDADES_POR_SECTOR } from "@/lib/ot/opciones";
+import { ETIQUETA_MOTIVO, leerCarga, planTramos, leerEdicionCarga, textoCarga, totalesConCambio, type Carga } from "@/lib/ot/tramos";
 import { registrarHistorial } from "@/lib/historial-datos";
 import { numeroDeTexto } from "@/lib/facturacion";
 import { elegirMaquinaInicio, elegirOperario } from "@/lib/maquinas";
@@ -324,4 +324,115 @@ export async function resolverProblema(formData: FormData) {
     return f;
   });
   if (fila) revalidarTarea(etapaId, fila.ordenId);
+}
+
+export type BorrarCargaState = { error?: string; ok?: boolean } | undefined;
+
+/**
+ * Borra la carga (lo producido y el scrap) de un tramo cerrado, p. ej. si se
+ * cargo dos veces lo mismo, y la resta del total de la etapa. El tiempo
+ * trabajado queda: solo se borra lo cargado. Va al historial de la OT.
+ */
+export async function borrarCarga(_prev: BorrarCargaState, formData: FormData): Promise<BorrarCargaState> {
+  return cambiarCarga(Number(formData.get("tramoId")), null);
+}
+
+/** Corrige lo producido y el scrap de un tramo cerrado; el total de la etapa se ajusta por la diferencia. */
+export async function editarCarga(_prev: BorrarCargaState, formData: FormData): Promise<BorrarCargaState> {
+  const r = leerEdicionCarga({
+    producido: numeroDeTexto(String(formData.get("producido") ?? "")),
+    scrap: numeroDeTexto(String(formData.get("scrap") ?? "")),
+  });
+  if (!r.ok) return { error: r.error };
+  return cambiarCarga(Number(formData.get("tramoId")), { producido: r.producido, scrap: r.scrap });
+}
+
+async function cambiarCarga(tramoId: number, nueva: { producido: number; scrap: number } | null): Promise<BorrarCargaState> {
+  const u = await requerirPermiso("ordenes.editar", "produccion.control");
+  if (!Number.isInteger(tramoId)) return { error: "Carga inválida." };
+  const fmt = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
+
+  const resultado = await db.transaction(async (tx) => {
+    const [t] = await tx
+      .select({
+        id: otTramos.id,
+        etapaId: otTramos.etapaId,
+        fin: otTramos.fin,
+        producido: otTramos.producido,
+        unidad: otTramos.unidad,
+        scrap: otTramos.scrap,
+        ordenId: otEtapas.ordenId,
+        sector: otEtapas.sector,
+      })
+      .from(otTramos)
+      .innerJoin(otEtapas, eq(otTramos.etapaId, otEtapas.id))
+      .where(eq(otTramos.id, tramoId))
+      .limit(1);
+    if (!t) return { error: "La carga no existe." };
+    if (t.fin === null) return { error: "Esa máquina sigue trabajando: la carga se hace al pausar o terminar." };
+    if (nueva === null && t.producido === null && t.scrap === null) return { error: "Esa carga ya está borrada." };
+
+    // Bloquea la etapa para ajustar el total vigente.
+    const [e] = await tx
+      .select({ producido: otEtapas.producido, unidadProducido: otEtapas.unidadProducido, merma: otEtapas.merma })
+      .from(otEtapas)
+      .where(eq(otEtapas.id, t.etapaId))
+      .for("update");
+    if (!e) return { error: "La etapa ya no existe." };
+
+    const unidad = t.unidad ?? e.unidadProducido ?? UNIDADES_POR_SECTOR[t.sector][0];
+    const antes = { producido: t.producido, unidad: t.unidad, scrap: t.scrap };
+    const despues = nueva ? { producido: nueva.producido, unidad, scrap: nueva.scrap } : { producido: null, unidad: null, scrap: null };
+    const texto = (c: typeof antes) =>
+      c.producido === null && c.scrap === null ? "sin carga" : textoCarga({ producido: c.producido ?? 0, unidad: c.unidad ?? unidad, scrap: c.scrap ?? 0 }, (n) => fmt.format(n));
+    const nota = nueva
+      ? `Carga corregida de ${texto(antes)} a ${texto(despues)} por ${u.nombre}`
+      : `Carga borrada (${texto(antes)}) por ${u.nombre}`;
+
+    const filas = await tx
+      .update(otTramos)
+      .set({ ...despues, nota: sql`concat_ws(' · ', nullif(${otTramos.nota}, ''), ${nota}::text)` })
+      .where(
+        and(
+          eq(otTramos.id, tramoId),
+          t.producido === null ? isNull(otTramos.producido) : eq(otTramos.producido, t.producido),
+          t.scrap === null ? isNull(otTramos.scrap) : eq(otTramos.scrap, t.scrap),
+        ),
+      )
+      .returning({ id: otTramos.id });
+    if (filas.length === 0) return { error: "La carga cambió mientras tanto. Recargá la página." };
+
+    const nuevos = totalesConCambio(e, antes, despues);
+    await tx
+      .update(otEtapas)
+      .set({ producido: nuevos.producido, merma: nuevos.merma, unidadProducido: nuevos.unidadProducido, actualizadoEn: new Date() })
+      .where(eq(otEtapas.id, t.etapaId));
+
+    const etq = nuevos.unidadProducido ? ETIQUETA_UNIDAD[nuevos.unidadProducido] : "";
+    const cambios = [
+      ...(nuevos.producido !== e.producido
+        ? [{ campo: `${ETIQUETA_SECTOR[t.sector]} · Producido`, antes: `${fmt.format(e.producido ?? 0)} ${etq}`, despues: `${fmt.format(nuevos.producido ?? 0)} ${etq}` }]
+        : []),
+      ...(nuevos.merma !== e.merma
+        ? [{ campo: `${ETIQUETA_SECTOR[t.sector]} · Scrap`, antes: `${fmt.format(e.merma ?? 0)} kg`, despues: `${fmt.format(nuevos.merma ?? 0)} kg` }]
+        : []),
+    ];
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: t.ordenId,
+      accion: "etapa",
+      usuarioId: u.id,
+      resumen: nueva
+        ? `${ETIQUETA_SECTOR[t.sector]}: corrigió una carga de ${texto(antes)} a ${texto(despues)}`
+        : `${ETIQUETA_SECTOR[t.sector]}: borró una carga (${texto(antes)})`,
+      cambios,
+    });
+    return { ordenId: t.ordenId };
+  });
+  if ("error" in resultado) return { error: resultado.error };
+
+  revalidatePath(`/ordenes/${resultado.ordenId}`);
+  revalidatePath("/produccion", "layout");
+  revalidatePath("/control");
+  return { ok: true };
 }

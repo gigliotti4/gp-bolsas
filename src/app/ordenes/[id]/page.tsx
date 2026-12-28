@@ -146,7 +146,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             <details className="rounded-btn border border-line p-3">
               <summary className="cursor-pointer text-sm font-semibold text-strong">Tramos de trabajo ({tramos.length})</summary>
               <div className="mt-2">
-                <ListaTramos tramos={tramos} ahora={ahora} conSector />
+                <ListaTramos tramos={tramos} ahora={ahora} conSector borrable={puedeEditar || tienePermiso(usuario, "produccion.control")} />
               </div>
             </details>
           )}

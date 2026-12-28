@@ -188,3 +188,44 @@ export function minutosTramo(t: { inicio: Date; fin: Date | null }, ahora: Date)
 export function textoCarga(c: Pick<Carga, "producido" | "unidad" | "scrap">, formato: (n: number) => string): string {
   return `${formato(c.producido)} ${ETIQUETA_UNIDAD[c.unidad]}, scrap ${formato(c.scrap)} kg`;
 }
+
+type CargaTramo = { producido: number | null; unidad: UnidadProducido | null; scrap: number | null };
+
+/**
+ * Totales de la etapa despues de cambiar la carga de un tramo (editar o
+ * borrar): se resta lo que tenia y se suma lo nuevo. Lo producido cuenta solo
+ * si esta en la unidad de la etapa; nada baja de 0.
+ */
+export function totalesConCambio(
+  etapa: { producido: number | null; unidadProducido: UnidadProducido | null; merma: number | null },
+  antes: CargaTramo,
+  despues: CargaTramo,
+): { producido: number | null; merma: number | null; unidadProducido: UnidadProducido | null } {
+  const unidad = etapa.unidadProducido ?? despues.unidad;
+  const redondo = (n: number) => Math.max(0, Math.round(n * 1000) / 1000);
+  const cuenta = (c: CargaTramo) => (c.producido !== null && c.unidad !== null && c.unidad === unidad ? c.producido : null);
+  const pa = cuenta(antes);
+  const pd = cuenta(despues);
+  const producido = pa === null && pd === null ? etapa.producido : redondo((etapa.producido ?? 0) - (pa ?? 0) + (pd ?? 0));
+  const merma =
+    antes.scrap === null && despues.scrap === null ? etapa.merma : redondo((etapa.merma ?? 0) - (antes.scrap ?? 0) + (despues.scrap ?? 0));
+  return { producido, merma, unidadProducido: unidad };
+}
+
+/** Totales de la etapa despues de borrar la carga de un tramo. */
+export function totalesSinCarga(
+  etapa: { producido: number | null; unidadProducido: UnidadProducido | null; merma: number | null },
+  tramo: CargaTramo,
+): { producido: number | null; merma: number | null } {
+  const { producido, merma } = totalesConCambio(etapa, tramo, { producido: null, unidad: null, scrap: null });
+  return { producido, merma };
+}
+
+/** Valida lo que se corrige en una carga: lo producido y el scrap, numeros de 0 en adelante. */
+export function leerEdicionCarga(campos: { producido: number | null; scrap: number | null }): { ok: true; producido: number; scrap: number } | { ok: false; error: string } {
+  const { producido, scrap } = campos;
+  if (producido === null || !Number.isFinite(producido) || producido < 0) return { ok: false, error: "Lo producido es un número de 0 en adelante." };
+  if (scrap === null || !Number.isFinite(scrap) || scrap < 0) return { ok: false, error: "El scrap es un número en kg, de 0 en adelante." };
+  if (producido > 10_000_000 || scrap > 1_000_000) return { ok: false, error: "Ese número es demasiado grande. Revisalo." };
+  return { ok: true, producido, scrap };
+}
