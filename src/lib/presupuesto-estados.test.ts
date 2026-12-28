@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describirEvento, puedeTransicionar, transicionesPermitidas } from "./presupuesto-estados";
+import { describirEvento, generaOt, puedeTransicionar, transicionesPermitidas } from "./presupuesto-estados";
 
 const sinVinculos = { tieneOrdenes: false, tieneNotaVenta: false, tieneComprobantes: false };
 const vendedor = { esAdmin: false, ...sinVinculos };
@@ -40,6 +40,15 @@ describe("transiciones del presupuesto", () => {
 
   it("pasar al mismo estado no es una transicion", () => {
     expect(puedeTransicionar("enviado", "enviado", admin)).toBe(false);
+  });
+});
+
+describe("generar la OT desde el presupuesto", () => {
+  it("se puede desde borrador, enviado o aceptado (lo acepta), no desde rechazado", () => {
+    expect(generaOt("borrador")).toBe(true);
+    expect(generaOt("enviado")).toBe(true);
+    expect(generaOt("aceptado")).toBe(true);
+    expect(generaOt("rechazado")).toBe(false);
   });
 });
 

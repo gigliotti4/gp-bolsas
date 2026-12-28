@@ -7,6 +7,7 @@ import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot
 import { colorFilmTexto, fechaCorta, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
+import { pendienteEnIpn } from "@/lib/articulos";
 import { etapasDeOrden } from "@/lib/produccion";
 import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
 import { tramosDeOrden } from "@/lib/tramos-datos";
@@ -76,6 +77,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
+  const faltaEnIpn = await pendienteEnIpn(o.codigoInterno);
   const hayProblema = etapas.some((e) => e.problema);
   const d = o.datos;
   const c = o.calculo;
@@ -155,6 +157,14 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Cód. interno</p>
           <p className="font-semibold text-strong">{sd(o.codigoInterno)}</p>
+          {faltaEnIpn &&
+            (tienePermiso(usuario, "articulos.ver") ? (
+              <Link href="/articulos#para-ipn" className="text-sm font-semibold text-brand hover:underline">
+                Código nuevo: falta darlo de alta en iPN
+              </Link>
+            ) : (
+              <p className="text-sm font-semibold">Código nuevo: falta darlo de alta en iPN</p>
+            ))}
           <p className="text-sm">Tiempo total estimado: {formatearMinutos(c.tiempoTotalMin)}</p>
         </div>
       </section>

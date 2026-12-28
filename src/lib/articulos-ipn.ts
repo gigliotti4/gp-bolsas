@@ -44,17 +44,38 @@ export function aliasDeCliente(c: { nombreFantasia?: string | null; razonSocial:
 }
 
 /**
- * Numero para un cliente nuevo que todavia no tiene el de iPN: el mayor de los
- * numeros de cliente comunes (1 a 999) mas uno. Los especiales (1000 "Cliente
- * particular", 1100) y los codigos largos de otro origen no cuentan.
+ * Numeros de cliente en uso: los de `clientes.codigo` y los que aparecen en codigos de diseno
+ * ("632-Cimesmarilo-01"): el catalogo de iPN tiene articulos de clientes que no estan en el sistema.
  */
-export function siguienteNumeroCliente(codigos: readonly (string | null)[]): number {
+export function numerosDeClienteTomados(codigosCliente: readonly (string | null)[], codigosDiseno: readonly string[] = []): Set<number> {
+  const tomados = new Set<number>();
+  for (const c of codigosCliente) {
+    const n = numeroClienteIpn(c);
+    if (n !== null) tomados.add(n);
+  }
+  for (const c of codigosDiseno) {
+    const p = parsearCodigoArticulo(c);
+    if (p) tomados.add(p.numeroCliente);
+  }
+  return tomados;
+}
+
+/**
+ * Numero para un cliente nuevo que todavia no tiene el de iPN: el siguiente al mayor de los numeros de
+ * cliente comunes (1 a 999), salteando los que ya usa algun codigo de diseno (`codigosDiseno`). Los
+ * especiales (1000 "Cliente particular", 1100) y los codigos largos de otro origen no cuentan para el
+ * mayor, ni los numeros sueltos de los codigos (un "888-Nadalin-01" no hace saltar al 889).
+ */
+export function siguienteNumeroCliente(codigos: readonly (string | null)[], codigosDiseno: readonly string[] = []): number {
   let max = 0;
   for (const c of codigos) {
     const n = numeroClienteIpn(c);
     if (n !== null && n >= 1 && n <= 999 && n > max) max = n;
   }
-  return max + 1;
+  const tomados = numerosDeClienteTomados(codigos, codigosDiseno);
+  let siguiente = max + 1;
+  while (tomados.has(siguiente)) siguiente++;
+  return siguiente;
 }
 
 /** Formato del numero de cliente en los codigos: 3 digitos ("82" -> "082"). */
@@ -122,6 +143,37 @@ export function sugerirCodigoArticulo(numeroCliente: number, aliasPorDefecto: st
     diseno,
     aliasExistente: usos.size > 0,
   };
+}
+
+/**
+ * Codigo para un diseno nuevo del cliente en una OT cargada a mano: con su numero de iPN o, si todavia
+ * no tiene, con `proximoNumero` (el que se le asigna al guardar, ver `numeroParaClienteNuevo`).
+ */
+export function codigoNuevoParaCliente(
+  cliente: { codigo: string | null; razonSocial: string; nombreFantasia?: string | null },
+  proximoNumero: number,
+  usados: readonly string[],
+): { codigo: string; numero: number; numeroNuevo: boolean } {
+  const propio = numeroClienteIpn(cliente.codigo);
+  const numero = propio ?? proximoNumero;
+  return { codigo: sugerirCodigoArticulo(numero, aliasDeCliente(cliente), usados).codigo, numero, numeroNuevo: propio === null };
+}
+
+/**
+ * Al guardar un codigo para un cliente que todavia no tiene numero de iPN: si es un codigo de diseno
+ * ("645-Sol-01") con un numero libre, ese numero pasa a ser el del cliente. Si otro cliente lo tomo
+ * mientras tanto, se reescribe con `siguiente` (el que toca ahora). Un codigo con otro formato, o con
+ * un numero fuera de 1 a 999, queda como esta y el cliente sigue sin numero (null).
+ */
+export function numeroParaClienteNuevo(
+  codigo: string,
+  numerosTomados: ReadonlySet<number>,
+  siguiente: number,
+): { codigo: string; numero: number } | null {
+  const p = parsearCodigoArticulo(codigo);
+  if (!p || p.diseno === null || p.numeroCliente < 1 || p.numeroCliente > 999) return null;
+  if (!numerosTomados.has(p.numeroCliente)) return { codigo: codigo.trim(), numero: p.numeroCliente };
+  return { codigo: `${numeroClienteTexto(siguiente)}-${p.nombre}-${String(p.diseno).padStart(2, "0")}`, numero: siguiente };
 }
 
 /** "Descripción " -> "descripcion". */

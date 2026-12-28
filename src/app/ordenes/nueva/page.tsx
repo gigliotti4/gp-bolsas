@@ -5,10 +5,12 @@ import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes, notasVenta, notasVentaItems } from "@/db/schema";
 import { requerirPermiso } from "@/lib/auth";
+import { codigosParaOt } from "@/lib/articulos";
 import { formatearCuit } from "@/lib/cuit";
 import { otDesdePresupuesto, otVacia } from "@/lib/ot/desde-presupuesto";
 import { cargarOrigenPresupuesto } from "@/lib/ordenes";
 import { presupuestoAlAlcance } from "@/lib/permisos";
+import { generaOt } from "@/lib/presupuesto-estados";
 import { EditorOrden } from "../EditorOrden";
 
 export default function NuevaOrdenPage({ searchParams }: PageProps<"/ordenes/nueva">) {
@@ -27,7 +29,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
   const itemId = typeof sp.presupuestoItem === "string" ? Number(sp.presupuestoItem) : NaN;
   const notaId = typeof sp.nota === "string" ? Number(sp.nota) : NaN;
 
-  const [filas, origenCargado] = await Promise.all([
+  const [filas, origenCargado, codigos] = await Promise.all([
     db
       .select({ id: clientes.id, razonSocial: clientes.razonSocial,
         codigo: clientes.codigo,
@@ -36,6 +38,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
       .where(eq(clientes.activo, true))
       .orderBy(asc(clientes.razonSocial)),
     Number.isInteger(itemId) ? cargarOrigenPresupuesto(itemId) : Promise.resolve(null),
+    codigosParaOt(),
   ]);
   // Desde la nota de venta: la cantidad y el codigo son los de su renglon (la nota puede estar ajustada).
   const [deNota] =
@@ -47,9 +50,10 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
           .where(and(eq(notasVentaItems.notaId, notaId), eq(notasVentaItems.presupuestoItemId, itemId), eq(notasVenta.estado, "emitida")))
           .limit(1)
       : [];
-  // Solo se precarga desde un presupuesto que el usuario puede ver y que ya esta aceptado.
+  // Solo se precarga desde un presupuesto que el usuario puede ver y que no esta rechazado. Un borrador o un
+  // enviado pasan a aceptado al guardar la OT (`guardarOrden`): generarla es la aceptacion del cliente.
   const visible = origenCargado && presupuestoAlAlcance(usuario, origenCargado.presupuestoVendedorId) ? origenCargado : null;
-  const origen = visible?.presupuestoEstado === "aceptado" ? visible : null;
+  const origen = visible && generaOt(visible.presupuestoEstado) ? visible : null;
 
   if (filas.length === 0) {
     return (
@@ -72,12 +76,18 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/ordenes/n
       )}
       {visible && !origen && (
         <p className="mb-4 rounded-btn aviso-atencion px-4 py-3 text-sm">
-          El presupuesto {visible.presupuestoNumero} todavía no está aceptado: la OT se genera desde un presupuesto
-          aceptado. Se arma la orden desde cero, sin vínculo.
+          El presupuesto {visible.presupuestoNumero} está rechazado: la OT no se vincula a él. Se arma la orden desde cero.
+        </p>
+      )}
+      {origen && origen.presupuestoEstado !== "aceptado" && (
+        <p className="mb-4 rounded-btn aviso-atencion px-4 py-3 text-sm">
+          El presupuesto {origen.presupuestoNumero} está {origen.presupuestoEstado === "borrador" ? "en borrador" : "enviado"}: al guardar
+          la OT pasa a <strong>Aceptado</strong>.
         </p>
       )}
       <EditorOrden
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
+        codigos={codigos}
         inicial={
           origen
             ? otDesdePresupuesto(

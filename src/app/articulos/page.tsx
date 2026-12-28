@@ -3,8 +3,13 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { BuscadorArticulos } from "@/components/BuscadorArticulos";
 import { Resaltar } from "@/components/Resaltar";
-import { listarArticulos, listarCategorias } from "@/lib/articulos";
-import { requerirPermiso } from "@/lib/auth";
+import { CheckCheck } from "lucide-react";
+import { BotonBorrar } from "@/components/BotonBorrar";
+import { BotonCopiar } from "@/components/BotonCopiar";
+import { BotonIcono } from "@/components/BotonIcono";
+import { articulosPendientesIpn, listarArticulos, listarCategorias, type ArticuloPendienteIpn } from "@/lib/articulos";
+import { requerirPermiso, tienePermiso } from "@/lib/auth";
+import { marcarCargadoEnIpn, quitarArticuloPendiente } from "./actions";
 import { coincide } from "@/lib/buscar-texto";
 
 export default function ArticulosPage({ searchParams }: PageProps<"/articulos">) {
@@ -21,12 +26,13 @@ const peso = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS"
 const POR_PAGINA = 100;
 
 async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["searchParams"] }) {
-  await requerirPermiso("articulos.ver");
+  const usuario = await requerirPermiso("articulos.ver");
+  const puedeMarcar = tienePermiso(usuario, "ordenes.editar") || tienePermiso(usuario, "presupuestos.editar") || tienePermiso(usuario, "facturacion");
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
   const categoriaId = typeof sp.categoria === "string" && /^\d+$/.test(sp.categoria) ? Number(sp.categoria) : null;
 
-  const [todos, categorias] = await Promise.all([listarArticulos(), listarCategorias()]);
+  const [todos, categorias, pendientes] = await Promise.all([listarArticulos(), listarCategorias(), articulosPendientesIpn()]);
   const filtrados = todos.filter(
     (a) => (categoriaId === null || a.categoriaId === categoriaId) && coincide([a.codigo, a.descripcion, a.cliente, a.categoria, a.marca], q),
   );
@@ -62,6 +68,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["
 
   return (
     <>
+      {pendientes.length > 0 && <PendientesIpn pendientes={pendientes} puedeMarcar={puedeMarcar} />}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <BuscadorArticulos q={q} categoria={categoriaId !== null ? String(categoriaId) : ""} categorias={categorias} />
         <span className="ml-auto text-xs text-foreground/70">
@@ -124,5 +131,82 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/articulos">["
       )}
       {paginador && <div className="mt-4">{paginador}</div>}
     </>
+  );
+}
+
+const fechaCorta = new Intl.DateTimeFormat("es-AR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
+
+/** Codigos que genero el sistema (OT o nota de venta) y faltan en iPN: se copian de aca y se marcan. */
+function PendientesIpn({ pendientes, puedeMarcar }: { pendientes: ArticuloPendienteIpn[]; puedeMarcar: boolean }) {
+  return (
+    <section id="para-ipn" className="mb-6 rounded-btn border border-line">
+      <div className="aviso-atencion rounded-t-btn px-4 py-3 text-sm">
+        <p className="font-semibold">
+          {pendientes.length === 1 ? "1 código nuevo para dar de alta en iPN" : `${pendientes.length} códigos nuevos para dar de alta en iPN`}
+        </p>
+        <p>
+          Los generó el sistema al guardar una OT o emitir una nota de venta. Cargalos en iPN con el mismo código y la misma
+          descripción{puedeMarcar ? " y marcalos acá" : ""}. Al importar el catálogo de iPN, los que ya estén allá se marcan solos.
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-tint text-xs uppercase tracking-wide">
+            <tr>
+              <th className="px-4 py-3">Código</th>
+              <th className="px-4 py-3">Descripción</th>
+              <th className="px-4 py-3">Cliente</th>
+              <th className="px-4 py-3">Origen</th>
+              {puedeMarcar && <th className="px-4 py-3" aria-label="Acciones" />}
+            </tr>
+          </thead>
+          <tbody>
+            {pendientes.map((a) => (
+              <tr key={a.id} className="border-t border-line align-top">
+                <td className="whitespace-nowrap px-4 py-2 font-semibold text-strong">
+                  {a.codigo} <BotonCopiar texto={a.codigo} titulo="Copiar el código" />
+                </td>
+                <td className="px-4 py-2">
+                  <span className="inline-flex items-start gap-1">
+                    <span className="pt-1.5">{a.descripcion}</span>
+                    <BotonCopiar texto={a.descripcion} titulo="Copiar la descripción" />
+                  </span>
+                </td>
+                <td className="px-4 py-2 pt-3.5">
+                  {a.clienteId !== null && a.cliente ? (
+                    <Link href={`/clientes/${a.clienteId}`} className="font-semibold text-brand hover:underline">
+                      {a.cliente}
+                    </Link>
+                  ) : (
+                    <span className="text-foreground/60">Sin vincular</span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap px-4 py-2 pt-3.5">
+                  {a.ot ? (
+                    <Link href={`/ordenes/${a.ot.id}`} className="font-semibold text-brand hover:underline">
+                      OT {a.ot.numero}
+                    </Link>
+                  ) : a.enUso ? (
+                    "Presupuesto o nota de venta"
+                  ) : (
+                    <span className="text-foreground/60">Ya no lo usa nadie</span>
+                  )}
+                  <span className="block text-xs text-foreground/70">{fechaCorta.format(a.creadoEn)}</span>
+                </td>
+                {puedeMarcar && (
+                  <td className="whitespace-nowrap px-4 py-2 text-right">
+                    <form action={marcarCargadoEnIpn} className="inline">
+                      <input type="hidden" name="id" value={a.id} />
+                      <BotonIcono type="submit" icono={CheckCheck} tono="brand" titulo="Ya está cargado en iPN" />
+                    </form>
+                    {!a.enUso && <BotonBorrar action={quitarArticuloPendiente} id={a.id} titulo="Quitar: no lo usa ninguna OT, presupuesto ni nota de venta" />}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

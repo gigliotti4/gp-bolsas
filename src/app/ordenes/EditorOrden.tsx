@@ -2,6 +2,7 @@
 
 import { useActionState, useMemo, useState } from "react";
 import { SelectorCliente } from "@/components/SelectorCliente";
+import { codigoNuevoParaCliente, numeroClienteIpn, parsearCodigoArticulo } from "@/lib/articulos-ipn";
 import { numeroDeTexto } from "@/lib/facturacion";
 import { calcularOt, type OtCalculo } from "@/lib/ot/calculo";
 import { formatearMinutos } from "@/lib/ot/formato";
@@ -392,20 +393,37 @@ function Resumen({ c }: { c: OtCalculo }) {
 
 // --- Editor ------------------------------------------------------------------
 
+/** Para proponer el codigo de un diseno nuevo ("NNN-Apodo-NN"): de `codigosParaOt` en articulos.ts. */
+export type CodigosOt = { usados: string[]; proximoNumeroCliente: number };
+
+function proponerCodigo(clientes: ClienteOpcion[], codigos: CodigosOt, clienteId: string) {
+  const cl = clientes.find((x) => String(x.id) === clienteId);
+  return cl ? codigoNuevoParaCliente(cl, codigos.proximoNumeroCliente, codigos.usados) : null;
+}
+
 export function EditorOrden({
   clientes,
+  codigos,
   inicial,
   ordenId,
   origen,
 }: {
   clientes: ClienteOpcion[];
+  codigos: CodigosOt;
   inicial: OrdenPayload;
   /** Si viene, se edita esa orden; si no, se crea una nueva. */
   ordenId?: number;
   origen?: { presupuestoNumero: string; orden: number };
 }) {
   const [state, action, pending] = useActionState<GuardarOrdenState, FormData>(guardarOrden, undefined);
-  const [f, setF] = useState<Form>(() => aForm(inicial));
+  // Una OT nueva (a mano o desde un item de presupuesto) con el cliente elegido y sin codigo arranca con
+  // el del proximo diseno del cliente; al editar se respeta lo guardado.
+  const [arranque] = useState(() => {
+    const form = aForm(inicial);
+    const codigo = ordenId === undefined && form.codigoInterno.trim() === "" ? proponerCodigo(clientes, codigos, form.clienteId)?.codigo : undefined;
+    return { form: codigo ? { ...form, codigoInterno: codigo } : form, codigoAuto: codigo ?? null };
+  });
+  const [f, setF] = useState<Form>(arranque.form);
   const { presupuestoId, presupuestoItemId } = inicial;
 
   const parsed = useMemo(
@@ -417,6 +435,33 @@ export function EditorOrden({
   const mensaje = parsed.success ? null : (parsed.error.issues[0]?.message ?? "Completá los datos.");
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((prev) => ({ ...prev, [k]: v }));
+
+  // Codigo de un diseno nuevo del cliente: se completa solo al elegir el cliente si el campo esta vacio
+  // (o tiene el que se completo solo para otro cliente). Un cliente sin numero de iPN recibe el proximo
+  // al guardar (`numeroParaClienteNuevo` en la action).
+  const [codigoAuto, setCodigoAuto] = useState<string | null>(arranque.codigoAuto);
+  const propuestaPara = (clienteId: string) => proponerCodigo(clientes, codigos, clienteId);
+  const propuesta = propuestaPara(f.clienteId);
+  const elegirCliente = (v: string) => {
+    const reemplaza = f.codigoInterno.trim() === "" || f.codigoInterno === codigoAuto;
+    const nueva = reemplaza ? propuestaPara(v) : null;
+    setF((prev) => (reemplaza ? { ...prev, clienteId: v, codigoInterno: nueva?.codigo ?? "" } : { ...prev, clienteId: v }));
+    if (reemplaza) setCodigoAuto(nueva?.codigo ?? null);
+  };
+  /** Los disenos que el cliente ya tiene, para repetir uno. */
+  const numeroDelCliente = numeroClienteIpn(clientes.find((x) => String(x.id) === f.clienteId)?.codigo);
+  const disenosDelCliente = useMemo(
+    () =>
+      numeroDelCliente === null
+        ? []
+        : codigos.usados
+            .filter((c) => {
+              const p = parsearCodigoArticulo(c);
+              return p !== null && p.diseno !== null && p.numeroCliente === numeroDelCliente;
+            })
+            .sort(),
+    [codigos.usados, numeroDelCliente],
+  );
   const setE = <K extends keyof Form["extrusion"]>(k: K, v: Form["extrusion"][K]) =>
     setF((prev) => ({ ...prev, extrusion: { ...prev.extrusion, [k]: v } }));
   const setI = <K extends keyof Form["impresion"]>(k: K, v: Form["impresion"][K]) =>
@@ -454,13 +499,51 @@ export function EditorOrden({
 
         <Seccion titulo="Cabecera">
           <Campo etiqueta="Cliente *" ancho="col-span-2 lg:col-span-3">
-            <SelectorCliente clientes={clientes} value={f.clienteId} onChange={(v) => set("clienteId", v)} required />
+            <SelectorCliente clientes={clientes} value={f.clienteId} onChange={elegirCliente} required />
           </Campo>
           <Campo etiqueta="OC del cliente">
             <input value={f.oc} onChange={(ev) => set("oc", ev.target.value)} className="input" />
           </Campo>
           <Campo etiqueta="Cód. interno">
-            <input value={f.codigoInterno} onChange={(ev) => set("codigoInterno", ev.target.value)} className="input" />
+            <input
+              value={f.codigoInterno}
+              onChange={(ev) => set("codigoInterno", ev.target.value)}
+              className="input"
+              list={disenosDelCliente.length > 0 ? "disenos-del-cliente" : undefined}
+            />
+            {disenosDelCliente.length > 0 && (
+              <datalist id="disenos-del-cliente">
+                {disenosDelCliente.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            )}
+            {propuesta && f.codigoInterno.trim() === "" && (
+              <span className="mt-1 block text-xs font-normal">
+                Diseño nuevo:{" "}
+                <button
+                  type="button"
+                  onClick={() => {
+                    set("codigoInterno", propuesta.codigo);
+                    setCodigoAuto(propuesta.codigo);
+                  }}
+                  className="font-semibold text-brand hover:underline"
+                >
+                  usar {propuesta.codigo}
+                </button>
+              </span>
+            )}
+            {propuesta?.numeroNuevo && f.codigoInterno === propuesta.codigo && (
+              <span className="mt-1 block text-xs font-normal text-foreground/70">
+                El cliente no tenía número: queda con el {String(propuesta.numero).padStart(3, "0")} al guardar.
+              </span>
+            )}
+            {propuesta && !propuesta.numeroNuevo && f.codigoInterno === propuesta.codigo && disenosDelCliente.length > 0 && (
+              <span className="mt-1 block text-xs font-normal text-foreground/70">
+                Diseño nuevo. Si repite {disenosDelCliente.length === 1 ? "su diseño anterior" : `uno de sus ${disenosDelCliente.length} diseños`}, elegilo
+                de la lista.
+              </span>
+            )}
           </Campo>
           <Campo etiqueta="Fecha de entrega *">
             <input type="date" value={f.fechaEntrega} onChange={(ev) => set("fechaEntrega", ev.target.value)} className="input" />

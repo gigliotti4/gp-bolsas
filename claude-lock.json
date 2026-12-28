@@ -9,9 +9,9 @@
     "./anthropic/agents/asistente-web.md": {
       "kind": "agent",
       "id": "agent_01FSvhi2f79nNgyXwke3eLXe",
-      "version": "3",
-      "hash": "a17bf92a630522c1b3954c1be4951b61",
-      "stamp": "3"
+      "version": "4",
+      "hash": "baa1871615a22107be1bee57c39b5c2c",
+      "stamp": "4"
     },
     "./anthropic/environments/asistente-web.yaml": {
       "kind": "environment",

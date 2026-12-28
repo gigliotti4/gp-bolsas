@@ -15,6 +15,7 @@ import { calcularOt } from "@/lib/ot/calculo";
 import { prefijoMes, siguienteNumero, ultimoNumero } from "@/lib/ot/numero";
 import { registrarHistorial } from "@/lib/historial-datos";
 import type { EstadoOt } from "@/lib/ot/opciones";
+import type { EstadoPresupuesto } from "@/lib/presupuesto-estados";
 
 export type OrdenCompleta = {
   o: OrdenTrabajo;
@@ -53,7 +54,7 @@ export async function cargarOrden(id: number): Promise<OrdenCompleta | null> {
 
 export type OrigenCargado = OrigenPresupuesto & {
   presupuestoNumero: string;
-  presupuestoEstado: string;
+  presupuestoEstado: EstadoPresupuesto;
   /** Quien hizo el presupuesto, para el alcance (presupuestos.todos). */
   presupuestoVendedorId: number;
   orden: number;

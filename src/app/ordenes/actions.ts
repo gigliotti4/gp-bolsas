@@ -1,11 +1,15 @@
 "use server";
 
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoItems, presupuestos, remitos } from "@/db/schema";
+import { articulos, clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
 import { presupuestoAlAlcance } from "@/lib/permisos";
+import { ETIQUETA_ESTADO_PRESUPUESTO, generaOt, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
+import { numeroClienteIpn, numeroClienteTexto, numeroParaClienteNuevo, parsearCodigoArticulo } from "@/lib/articulos-ipn";
+import { descripcionSugerida } from "@/lib/nota-venta";
+import { codigosDeDiseno, numerosDeCliente } from "@/lib/articulos";
 import { requerirPermiso } from "@/lib/auth";
 import { ordenesConRemito } from "@/lib/comprobantes";
 import { parsearRemito } from "@/lib/facturacion";
@@ -48,14 +52,22 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
     if (previa?.clienteId !== p.clienteId) return { error: "El cliente elegido está inactivo." };
   }
 
-  // El vinculo con el presupuesto es informativo: si no cierra (otro presupuesto, no
-  // aceptado o fuera del alcance del usuario), se guarda sin vinculo.
+  // El vinculo con el presupuesto es informativo: si no cierra (otro presupuesto, rechazado
+  // o fuera del alcance del usuario), se guarda sin vinculo. Un borrador o un enviado pasan a
+  // aceptado al crear la OT: generarla es la aceptacion del cliente (`generaOt`).
   // Sin item no hay vinculo: el presupuesto se valida a traves de su item.
   let presupuestoId = p.presupuestoItemId === null ? null : p.presupuestoId;
   let presupuestoItemId = p.presupuestoItemId;
+  let estadoPresupuesto: EstadoPresupuesto | null = null;
+  let codigoDelItem: string | null = null;
   if (presupuestoItemId !== null) {
     const [item] = await db
-      .select({ presupuestoId: presupuestoItems.presupuestoId, estado: presupuestos.estado, vendedorId: presupuestos.vendedorId })
+      .select({
+        presupuestoId: presupuestoItems.presupuestoId,
+        estado: presupuestos.estado,
+        vendedorId: presupuestos.vendedorId,
+        codigoInterno: presupuestoItems.codigoInterno,
+      })
       .from(presupuestoItems)
       .innerJoin(presupuestos, eq(presupuestoItems.presupuestoId, presupuestos.id))
       .where(eq(presupuestoItems.id, presupuestoItemId))
@@ -63,13 +75,15 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
     if (
       !item ||
       (presupuestoId !== null && item.presupuestoId !== presupuestoId) ||
-      item.estado !== "aceptado" ||
+      !generaOt(item.estado) ||
       !presupuestoAlAlcance(usuario, item.vendedorId)
     ) {
       presupuestoId = null;
       presupuestoItemId = null;
     } else {
       presupuestoId = item.presupuestoId;
+      estadoPresupuesto = item.estado;
+      codigoDelItem = item.codigoInterno;
     }
   }
 
@@ -101,32 +115,41 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
           .where(inArray(clientes.id, [actual.clienteId, p.clienteId]))
       ).map((c) => [c.id, c.razonSocial]),
     );
-    const cambios = cambiosOt(
-      {
-        cliente: nombres.get(actual.clienteId) ?? "—",
-        oc: actual.oc,
-        trabajo: actual.trabajo,
-        codigoInterno: actual.codigoInterno,
-        fechaEntrega: actual.fechaEntrega,
-        datos: actual.datos,
-      },
-      {
-        cliente: nombres.get(p.clienteId) ?? "—",
-        oc: cabecera.oc,
-        trabajo: cabecera.trabajo,
-        codigoInterno: cabecera.codigoInterno,
-        fechaEntrega: cabecera.fechaEntrega,
-        datos: datosNuevos,
-      },
-    );
+    const cambiosPara = (codigoInterno: string | null) =>
+      cambiosOt(
+        {
+          cliente: nombres.get(actual.clienteId) ?? "—",
+          oc: actual.oc,
+          trabajo: actual.trabajo,
+          codigoInterno: actual.codigoInterno,
+          fechaEntrega: actual.fechaEntrega,
+          datos: actual.datos,
+        },
+        {
+          cliente: nombres.get(p.clienteId) ?? "—",
+          oc: cabecera.oc,
+          trabajo: cabecera.trabajo,
+          codigoInterno,
+          fechaEntrega: cabecera.fechaEntrega,
+          datos: datosNuevos,
+        },
+      );
     const guardada = await db.transaction(async (tx) => {
+      const cod = await codigoConNumeroDeCliente(tx, p.clienteId, cabecera.codigoInterno);
+      const cambios = cambiosPara(cod.codigo);
       // Si la OT cambio de estado mientras se editaba (p. ej. se termino), no se pisa.
       const filas = await tx
         .update(ordenesTrabajo)
-        .set({ ...cabecera, datos: datosNuevos, actualizadoEn: new Date() })
+        .set({ ...cabecera, codigoInterno: cod.codigo, datos: datosNuevos, actualizadoEn: new Date() })
         .where(and(eq(ordenesTrabajo.id, id), eq(ordenesTrabajo.estado, actual.estado)))
         .returning({ id: ordenesTrabajo.id });
       if (filas.length === 0) return false;
+      const articulo = await articuloDeLaOt(tx, {
+        codigo: cod.codigo,
+        clienteId: p.clienteId,
+        presupuestoItemId: actual.presupuestoItemId,
+        trabajo: cabecera.trabajo,
+      });
       let etapas = "";
       // Si ya esta en produccion, las etapas pendientes se ajustan a los datos nuevos.
       if (actual.estado === "en_produccion") {
@@ -160,7 +183,8 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
         entidadId: id,
         accion: "editar",
         usuarioId: usuario.id,
-        resumen: resumenEdicion(`la OT ${actual.numero}`, cambios) + etapas,
+        resumen:
+          resumenEdicion(`la OT ${actual.numero}`, cambios) + etapas + numeroAsignadoTexto(cod.numeroAsignado) + articuloNuevoTexto(articulo),
         cambios,
       });
       return true;
@@ -178,6 +202,7 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
   for (let intento = 0; intento < 4 && nuevoId === null; intento++) {
     try {
       nuevoId = await db.transaction(async (tx) => {
+        const cod = await codigoConNumeroDeCliente(tx, p.clienteId, cabecera.codigoInterno);
         // El mayor se busca por numero, no por texto ("2026-12-1000" va despues de "2026-12-999").
         const delMes = await tx
           .select({ numero: ordenesTrabajo.numero })
@@ -187,6 +212,7 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
           .insert(ordenesTrabajo)
           .values({
             ...cabecera,
+            codigoInterno: cod.codigo,
             numero: siguienteNumero(prefijo, ultimoNumero(delMes.map((x) => x.numero))),
             presupuestoId,
             presupuestoItemId,
@@ -194,25 +220,141 @@ export async function guardarOrden(_prev: GuardarOrdenState, formData: FormData)
             datos: p.datos,
           })
           .returning({ id: ordenesTrabajo.id, numero: ordenesTrabajo.numero });
+        const articulo = await articuloDeLaOt(tx, { codigo: cod.codigo, clienteId: p.clienteId, presupuestoItemId, trabajo: cabecera.trabajo });
         await registrarHistorial(tx, {
           entidad: "ot",
           entidadId: fila.id,
           accion: "crear",
           usuarioId: usuario.id,
-          resumen: `Creó la OT ${fila.numero}: ${cabecera.trabajo}` + (presupuestoId !== null ? " (desde un presupuesto)" : ""),
+          resumen:
+            `Creó la OT ${fila.numero}: ${cabecera.trabajo}` +
+            (presupuestoId !== null ? " (desde un presupuesto)" : "") +
+            numeroAsignadoTexto(cod.numeroAsignado) +
+            articuloNuevoTexto(articulo),
         });
+        if (presupuestoId !== null && presupuestoItemId !== null && estadoPresupuesto !== null) {
+          await aceptarAlGenerarOt(tx, { presupuestoId, estado: estadoPresupuesto, ot: fila.numero, usuarioId: usuario.id });
+          // El item del presupuesto se queda con el codigo de la OT si no tenia (la nota de venta lo reusa).
+          if (cod.codigo !== null && !codigoDelItem?.trim()) {
+            await tx
+              .update(presupuestoItems)
+              .set({ codigoInterno: cod.codigo })
+              .where(and(eq(presupuestoItems.id, presupuestoItemId), or(isNull(presupuestoItems.codigoInterno), eq(presupuestoItems.codigoInterno, ""))));
+          }
+        }
         return fila.id;
       });
     } catch (e) {
+      if (e instanceof PresupuestoCambiado) {
+        return { error: "El presupuesto cambió de estado mientras armabas la OT. Recargá la página y revisalo." };
+      }
       // Dos altas a la vez pueden pedir el mismo numero: se reintenta.
       if (!esViolacionUnica(e) || intento === 3) throw e;
     }
   }
 
   revalidatePath("/ordenes");
-  if (presupuestoId !== null) revalidatePath(`/presupuestos/${presupuestoId}`);
+  if (presupuestoId !== null) {
+    revalidatePath(`/presupuestos/${presupuestoId}`);
+    revalidatePath("/presupuestos");
+  }
   redirect(`/ordenes/${nuevoId}`);
 }
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+class PresupuestoCambiado extends Error {}
+
+/**
+ * Un codigo de diseno nuevo ("NNN-Apodo-NN") que todavia no esta en el catalogo se da de alta como articulo,
+ * pendiente de cargar en iPN (`articulos.pendiente_ipn`). La descripcion es la del item del presupuesto,
+ * como en la nota de venta; sin item, el trabajo de la OT. Devuelve el codigo si lo creo.
+ */
+async function articuloDeLaOt(
+  tx: Tx,
+  { codigo, clienteId, presupuestoItemId, trabajo }: { codigo: string | null; clienteId: number; presupuestoItemId: number | null; trabajo: string },
+): Promise<string | null> {
+  if (codigo === null || (parsearCodigoArticulo(codigo)?.diseno ?? null) === null) return null;
+  const [item] =
+    presupuestoItemId !== null
+      ? await tx
+          .select({ descripcion: presupuestoItems.descripcion, entrada: presupuestoItems.entrada })
+          .from(presupuestoItems)
+          .where(eq(presupuestoItems.id, presupuestoItemId))
+          .limit(1)
+      : [];
+  const descripcion = (item ? descripcionSugerida(item.entrada, item.descripcion) : "").trim() || trabajo;
+  const creados = await tx
+    .insert(articulos)
+    .values({ codigo, descripcion, clienteId, pendienteIpn: true })
+    .onConflictDoNothing({ target: articulos.codigo })
+    .returning({ id: articulos.id });
+  return creados.length > 0 ? codigo : null;
+}
+
+const articuloNuevoTexto = (codigo: string | null) => (codigo === null ? "" : `; creó el artículo ${codigo} (falta darlo de alta en iPN)`);
+
+/**
+ * Generar la OT es la aceptacion del cliente (como emitir la nota de venta): un presupuesto en borrador o
+ * enviado pasa a aceptado, con el evento en el seguimiento y el historial. Si cambio de estado mientras
+ * tanto, no se pisa (`PresupuestoCambiado`).
+ */
+async function aceptarAlGenerarOt(
+  tx: Tx,
+  { presupuestoId, estado, ot, usuarioId }: { presupuestoId: number; estado: EstadoPresupuesto; ot: string; usuarioId: number },
+): Promise<void> {
+  if (estado === "aceptado") return;
+  const ahora = new Date();
+  const filas = await tx
+    .update(presupuestos)
+    .set({ estado: "aceptado", estadoEn: ahora, actualizadoEn: ahora })
+    .where(and(eq(presupuestos.id, presupuestoId), eq(presupuestos.estado, estado)))
+    .returning({ id: presupuestos.id });
+  if (filas.length === 0) throw new PresupuestoCambiado();
+  await tx.insert(presupuestoEventos).values({
+    presupuestoId,
+    tipo: "estado",
+    de: estado,
+    a: "aceptado",
+    nota: `OT ${ot}`,
+    usuarioId,
+    creadoEn: ahora,
+  });
+  await registrarHistorial(tx, {
+    entidad: "presupuesto",
+    entidadId: presupuestoId,
+    accion: "estado",
+    usuarioId,
+    resumen: `Cambió el estado de ${ETIQUETA_ESTADO_PRESUPUESTO[estado]} a ${ETIQUETA_ESTADO_PRESUPUESTO.aceptado}: OT ${ot}`,
+    creadoEn: ahora,
+  });
+}
+
+/**
+ * Si el cliente no tiene numero de iPN y el codigo es uno de diseno ("700-Lucas-01", el que propone el
+ * editor), le asigna ese numero, o el siguiente si otro cliente lo tomo mientras tanto (y el codigo se
+ * reescribe). Usa el mismo lock que la nota de venta para no dar dos veces el mismo numero.
+ */
+async function codigoConNumeroDeCliente(
+  tx: Tx,
+  clienteId: number,
+  codigo: string | null,
+): Promise<{ codigo: string | null; numeroAsignado: number | null }> {
+  const sinCambio = { codigo, numeroAsignado: null };
+  if (codigo === null) return sinCambio;
+  const numeroActual = async () =>
+    numeroClienteIpn((await tx.select({ codigo: clientes.codigo }).from(clientes).where(eq(clientes.id, clienteId)).limit(1))[0]?.codigo);
+  if ((await numeroActual()) !== null) return sinCambio;
+  await tx.execute(sql`select pg_advisory_xact_lock(7301)`);
+  if ((await numeroActual()) !== null) return sinCambio;
+  const { tomados, siguiente } = await numerosDeCliente(tx, (await codigosDeDiseno(tx)).usados);
+  const r = numeroParaClienteNuevo(codigo, tomados, siguiente);
+  if (!r) return sinCambio;
+  await tx.update(clientes).set({ codigo: numeroClienteTexto(r.numero) }).where(eq(clientes.id, clienteId));
+  return { codigo: r.codigo, numeroAsignado: r.numero };
+}
+
+const numeroAsignadoTexto = (n: number | null) => (n === null ? "" : `; el cliente quedó con el número ${numeroClienteTexto(n)}`);
 
 export type ProduccionState = { error?: string } | undefined;
 

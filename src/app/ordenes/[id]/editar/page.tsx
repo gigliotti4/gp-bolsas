@@ -5,6 +5,7 @@ import { AppShell } from "@/components/AppShell";
 import { db } from "@/db";
 import { clientes } from "@/db/schema";
 import { requerirPermiso } from "@/lib/auth";
+import { codigosParaOt } from "@/lib/articulos";
 import { formatearCuit } from "@/lib/cuit";
 import { ESTADOS_OT_EDITABLES } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
@@ -31,6 +32,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/editar">
   if (!orden) notFound();
   if (!ESTADOS_OT_EDITABLES.includes(orden.o.estado)) redirect(`/ordenes/${n}`);
 
+  const codigos = await codigosParaOt();
   const filas = await db
     .select({ id: clientes.id, razonSocial: clientes.razonSocial,
         codigo: clientes.codigo,
@@ -47,6 +49,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]/editar">
       </p>
       <EditorOrden
         clientes={filas.map((c) => ({ ...c, cuit: c.cuit ? formatearCuit(c.cuit) : null }))}
+        codigos={codigos}
         inicial={aInicialOrden(orden)}
         ordenId={orden.o.id}
       />

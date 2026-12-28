@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   aliasDeCliente,
+  codigoNuevoParaCliente,
   codigosParaRenglones,
+  numeroParaClienteNuevo,
   siguienteNumeroCliente,
   numeroClienteIpn,
   sugerirCodigoArticulo,
@@ -173,6 +175,37 @@ describe("numero de cliente nuevo", () => {
   it("sigue al mayor numero comun, sin los especiales ni los codigos largos", () => {
     expect(siguienteNumeroCliente(["634", "636", "082", "1000", "1100", "0001933642", null, "abc"])).toBe(637);
     expect(siguienteNumeroCliente([])).toBe(1);
+  });
+  it("saltea los numeros que ya usan codigos de diseño de clientes que no estan cargados", () => {
+    const disenos = ["632-CIMESMARILO-01", "633-Roberto-01", "634-Javier-01", "888-Nadalin-01", "001661"];
+    expect(siguienteNumeroCliente(["630", "631"], disenos)).toBe(635);
+    expect(siguienteNumeroCliente(["630", "632"], disenos)).toBe(635);
+    expect(siguienteNumeroCliente(["630"], ["700-Sebastian-01"])).toBe(631);
+  });
+});
+
+describe("codigo de un diseño nuevo en la OT", () => {
+  const usados = ["082-Lbologna-06", "082-Lbologna-02", "637-Brina-01"];
+  it("con el numero de iPN del cliente sigue su numeracion y su apodo", () => {
+    expect(codigoNuevoParaCliente({ codigo: "082", razonSocial: "La Bologna SRL" }, 700, usados)).toEqual({ codigo: "082-Lbologna-07", numero: 82, numeroNuevo: false });
+  });
+  it("un cliente sin numero usa el proximo, con el apodo de su nombre", () => {
+    expect(codigoNuevoParaCliente({ codigo: null, razonSocial: "Lucas Gigliotti" }, 700, usados)).toEqual({ codigo: "700-Lucas-01", numero: 700, numeroNuevo: true });
+    expect(codigoNuevoParaCliente({ codigo: "C-15", razonSocial: "X", nombreFantasia: "Tienda Sol" }, 700, usados).codigo).toBe("700-Tienda-01");
+  });
+});
+
+describe("numero para un cliente que no tenia", () => {
+  it("toma el numero del codigo si esta libre", () => {
+    expect(numeroParaClienteNuevo("700-Lucas-01", new Set([82, 637]), 638)).toEqual({ codigo: "700-Lucas-01", numero: 700 });
+  });
+  it("si otro cliente lo tomo, reescribe el codigo con el siguiente", () => {
+    expect(numeroParaClienteNuevo("638-Lucas-01", new Set([82, 638]), 639)).toEqual({ codigo: "639-Lucas-01", numero: 639 });
+  });
+  it("un codigo escrito a mano con otro formato no asigna numero", () => {
+    expect(numeroParaClienteNuevo("BOLSA-ROJA", new Set(), 1)).toBeNull();
+    expect(numeroParaClienteNuevo("700-Lucas", new Set(), 1)).toBeNull(); // sin numero de diseño
+    expect(numeroParaClienteNuevo("1000-Particular-01", new Set(), 1)).toBeNull(); // especiales, fuera de 1 a 999
   });
 });
 

@@ -16,6 +16,13 @@ export const ETIQUETA_ESTADO_PRESUPUESTO: Record<EstadoPresupuesto, string> = {
   rechazado: "Rechazado",
 };
 
+/**
+ * Desde que estados se genera la OT de un item (como la nota de venta): generarla es la aceptacion del
+ * cliente, asi que un borrador o un enviado pasan a aceptado al guardar la OT. Uno rechazado no.
+ */
+export const ESTADOS_QUE_GENERAN_OT: readonly EstadoPresupuesto[] = ["borrador", "enviado", "aceptado"];
+export const generaOt = (estado: EstadoPresupuesto) => ESTADOS_QUE_GENERAN_OT.includes(estado);
+
 /** Un evento de la bitacora: cambio de estado o nota de seguimiento. */
 export const TIPOS_EVENTO_PRESUPUESTO = ["estado", "nota"] as const;
 export type TipoEventoPresupuesto = (typeof TIPOS_EVENTO_PRESUPUESTO)[number];

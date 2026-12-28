@@ -153,7 +153,7 @@ export async function crearNotaVenta(_prev: NotaVentaState, formData: FormData):
         );
         const nuevos = d.renglones.flatMap((x, i) => {
           const c = codigos[i];
-          return c.nuevo && c.codigo !== null ? [{ codigo: c.codigo, descripcion: x.descripcion, clienteId: p.clienteId }] : [];
+          return c.nuevo && c.codigo !== null ? [{ codigo: c.codigo, descripcion: x.descripcion, clienteId: p.clienteId, pendienteIpn: true }] : [];
         });
         if (nuevos.length > 0) await tx.insert(articulos).values(nuevos).onConflictDoNothing({ target: articulos.codigo });
         // El item del presupuesto queda con su codigo: la OT lo precarga.

@@ -88,6 +88,8 @@ async function main() {
         ...(columnas.precioProveedores !== undefined && { precioProveedores: a.precioProveedores }),
         ...(columnas.idExterno !== undefined && { idExterno: a.idExterno }),
         atributos: a.atributos,
+        // Si iPN lo trae, ya esta dado de alta alla (aunque lo haya creado el sistema).
+        pendienteIpn: false,
         activo: true,
         actualizadoEn: new Date(),
       };

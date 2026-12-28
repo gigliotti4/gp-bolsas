@@ -8,6 +8,7 @@ import { clientes, presupuestos } from "@/db/schema";
 import { getUsuarioActual, inicioDe, tienePermiso } from "@/lib/auth";
 import { tieneOficina } from "@/lib/permisos";
 import { aceptadosSinFacturar, listosParaFacturar } from "@/lib/comprobantes";
+import { contarPendientesIpn } from "@/lib/articulos";
 import { dolarEfectivo } from "@/lib/dolar";
 import { parametrosVigentes } from "@/lib/parametros";
 
@@ -36,7 +37,8 @@ async function Contenido() {
 
   const params = await parametrosVigentes();
   const factura = tienePermiso(usuario, "facturacion");
-  const [dolar, conteo, ultimos, sinFacturar, listos] = await Promise.all([
+  const veArticulos = tienePermiso(usuario, "articulos.ver");
+  const [dolar, conteo, ultimos, sinFacturar, listos, paraIpn] = await Promise.all([
     dolarEfectivo(params.dolarModo, params.dolar),
     db
       .select({
@@ -64,6 +66,7 @@ async function Contenido() {
     factura ? aceptadosSinFacturar() : Promise.resolve(null),
     // Al terminar la produccion se factura.
     factura ? listosParaFacturar() : Promise.resolve([]),
+    veArticulos ? contarPendientesIpn() : Promise.resolve(0),
   ]);
   const c = conteo[0];
 
@@ -76,6 +79,8 @@ async function Contenido() {
         ]
       : []),
     ...(sinFacturar !== null ? [{ label: "Aceptados sin facturar", value: String(sinFacturar), href: "/presupuestos?estado=aceptado" }] : []),
+    // Codigos nuevos de OT o notas de venta que todavia no estan en iPN.
+    ...(paraIpn > 0 ? [{ label: "Códigos para cargar en iPN", value: String(paraIpn), href: "/articulos#para-ipn" }] : []),
     {
       label: dolar.fuente === "manual" ? "Dólar (manual)" : "Dólar oficial (venta BNA)",
       value: peso.format(dolar.venta),

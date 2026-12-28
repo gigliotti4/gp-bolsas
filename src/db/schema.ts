@@ -585,6 +585,11 @@ export const articulos = pgTable(
     idExterno: integer("id_externo"),
     /** Columnas del export que no mapean a nada conocido. */
     atributos: jsonb("atributos").$type<Record<string, string>>().notNull().default({}),
+    /**
+     * Codigo nuevo que genero el sistema (al guardar una OT o emitir una nota de venta) y que falta dar de alta
+     * en iPN. Se marca a mano en /articulos o solo, al importar el catalogo de iPN que ya lo trae.
+     */
+    pendienteIpn: boolean("pendiente_ipn").notNull().default(false),
     activo: boolean("activo").notNull().default(true),
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
     actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),

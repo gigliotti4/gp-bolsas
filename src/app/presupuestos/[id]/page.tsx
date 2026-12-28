@@ -7,7 +7,7 @@ import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { formatearCuit } from "@/lib/cuit";
 import { ETIQUETA_ESTADO_OT } from "@/lib/ot/opciones";
 import { ordenesDePresupuesto } from "@/lib/ordenes";
-import { ETIQUETA_ESTADO_PRESUPUESTO, transicionesPermitidas } from "@/lib/presupuesto-estados";
+import { ETIQUETA_ESTADO_PRESUPUESTO, generaOt, transicionesPermitidas } from "@/lib/presupuesto-estados";
 import { cargarPresupuesto, eventosDePresupuesto, vinculosDePresupuesto } from "@/lib/presupuestos";
 import { historialDe } from "@/lib/historial-datos";
 import { Historial } from "@/components/Historial";
@@ -108,6 +108,12 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
         </div>
       </div>
 
+      {creaOrdenes && veOrdenes && (p.estado === "borrador" || p.estado === "enviado") && (
+        <p className="rounded-btn bg-tint px-4 py-3 text-sm">
+          Cuando el cliente lo confirme, generá la OT de cada ítem desde la columna Detalle: al guardar la primera, el presupuesto
+          pasa a Aceptado.
+        </p>
+      )}
       {itemsSinOt > 0 && (
         <p className="rounded-btn aviso-atencion px-4 py-3 text-sm">
           {itemsSinOt === 1 ? "Hay 1 ítem sin orden de trabajo." : `Hay ${itemsSinOt} ítems sin orden de trabajo.`} Generala desde la
@@ -179,18 +185,27 @@ async function Contenido({ params }: { params: PageProps<"/presupuestos/[id]">["
                     <span className="font-semibold text-strong">{it.descripcion ?? "—"}</span>
                     {it.codigoInterno && <span className="block text-xs">Cód. {it.codigoInterno}</span>}
                     {e.confeccion && <span className="block text-xs">{e.confeccion}</span>}
-                    {veOrdenes && p.estado === "aceptado" && (() => {
+                    {veOrdenes && (() => {
                       const ot = otDelItem(it.id);
-                      return ot ? (
-                        <Link href={`/ordenes/${ot.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
-                          OT {ot.numero} · {ETIQUETA_ESTADO_OT[ot.estado]}
-                        </Link>
-                      ) : creaOrdenes ? (
-                        <Link href={`/ordenes/nueva?presupuestoItem=${it.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
+                      if (ot) {
+                        return (
+                          <Link href={`/ordenes/${ot.id}`} className="mt-1 block text-xs font-semibold text-brand hover:underline">
+                            OT {ot.numero} · {ETIQUETA_ESTADO_OT[ot.estado]}
+                          </Link>
+                        );
+                      }
+                      // Generar la OT es la aceptacion del cliente: un borrador o un enviado pasan a aceptado al guardarla.
+                      if (!creaOrdenes || !generaOt(p.estado)) return null;
+                      return (
+                        <Link
+                          href={`/ordenes/nueva?presupuestoItem=${it.id}`}
+                          title={p.estado === "aceptado" ? undefined : "Al guardar la OT, el presupuesto pasa a Aceptado"}
+                          className="mt-1 block text-xs font-semibold text-brand hover:underline"
+                        >
                           <ClipboardPlus size={14} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
                           Generar OT
                         </Link>
-                      ) : null;
+                      );
                     })()}
                   </td>
                   <td className="px-4 py-3">
