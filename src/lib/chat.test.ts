@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import {
+  MAX_TEXTO_CHAT,
+  actualizarMensajes,
+  leerIdChat,
+  limpiarTextoChat,
+  ordenarConversaciones,
+  porAvisar,
+  totalSinLeer,
+  ultimoIdDe,
+  unirMensajes,
+  type ConversacionChat,
+  type MensajeChat,
+} from "./chat";
+
+const msj = (id: number, autorId = 2): MensajeChat => ({ id, autorId, autor: "Ana", texto: `m${id}`, creadoEn: "2026-12-28T12:00:00.000Z" });
+const conv = (con: number, nombre: string, sinLeer = 0, ultimo: MensajeChat | null = null): ConversacionChat => ({
+  con,
+  nombre,
+  detalle: "",
+  activo: true,
+  sinLeer,
+  ultimo,
+});
+
+describe("chat", () => {
+  it("lee ids y rechaza lo que no lo es", () => {
+    expect([leerIdChat("0"), leerIdChat("12"), leerIdChat(7)]).toEqual([0, 12, 7]);
+    for (const v of ["", "-1", "1.5", "a", "9999999999", 1.5, -1, null, undefined, {}]) expect(leerIdChat(v)).toBeNull();
+  });
+
+  it("limpia el texto y rechaza vacios y largos", () => {
+    expect(limpiarTextoChat("  hola\r\nche\u0000 ")).toBe("hola\nche");
+    expect(limpiarTextoChat("   ")).toBeNull();
+    expect(limpiarTextoChat(3)).toBeNull();
+    expect(limpiarTextoChat("a".repeat(MAX_TEXTO_CHAT))).toHaveLength(MAX_TEXTO_CHAT);
+    expect(limpiarTextoChat("a".repeat(MAX_TEXTO_CHAT + 1))).toBeNull();
+  });
+
+  it("une mensajes sin repetir, aunque uno mas viejo llegue tarde", () => {
+    const actuales = [msj(1), msj(3)];
+    expect(unirMensajes(actuales, [msj(2), msj(3), msj(4)]).map((m) => m.id)).toEqual([1, 2, 3, 4]);
+    expect(unirMensajes(actuales, [msj(3)])).toBe(actuales);
+  });
+
+  it("si llego mas de una pagina empieza de nuevo, sin dejar huecos", () => {
+    expect(actualizarMensajes(null, { mensajes: [msj(1)], hayMas: false })).toEqual({ mensajes: [msj(1)], reinicio: true });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(1), msj(2)], hayMas: true })).toEqual({ mensajes: [msj(1), msj(2)], reinicio: false });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8), msj(9)], hayMas: true })).toEqual({ mensajes: [msj(8), msj(9)], reinicio: true });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8)], hayMas: false }).mensajes.map((m) => m.id)).toEqual([1, 8]);
+  });
+
+  it("ordena: general, recientes y despues por nombre", () => {
+    const l = [conv(5, "Zoe"), conv(4, "Beto"), conv(3, "Ana", 0, msj(2)), conv(0, "General"), conv(2, "Caro", 0, msj(9))];
+    expect(ordenarConversaciones(l).map((c) => c.con)).toEqual([0, 2, 3, 4, 5]);
+  });
+
+  it("avisa solo lo nuevo, ajeno y que no esta abierto", () => {
+    const r = { yo: 1, conversaciones: [conv(0, "General", 2, msj(10)), conv(2, "Ana", 1, msj(8)), conv(3, "Beto", 1, msj(12, 1)), conv(4, "Caro", 0, msj(11))] };
+    expect(porAvisar(r, 0, null).map((c) => c.con)).toEqual([0, 2]);
+    expect(porAvisar(r, 8, null).map((c) => c.con)).toEqual([0]);
+    expect(porAvisar(r, 0, 0).map((c) => c.con)).toEqual([2]);
+    expect(totalSinLeer(r.conversaciones)).toBe(4);
+    expect(ultimoIdDe(r)).toBe(12);
+    expect(ultimoIdDe({ yo: 1, conversaciones: [] })).toBe(0);
+  });
+});

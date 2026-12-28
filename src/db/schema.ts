@@ -6,6 +6,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -994,6 +995,34 @@ export const asistenteMensajes = pgTable(
     texto: text("texto").notNull(),
   },
   (t) => [index("asistente_mensajes_conversacion_idx").on(t.conversacionId, t.id)],
+);
+
+/** Chat interno entre usuarios (`src/lib/chat.ts`): `para_id` null = sala general; si no, mensaje directo. */
+export const chatMensajes = pgTable(
+  "chat_mensajes",
+  {
+    id: serial("id").primaryKey(),
+    autorId: integer("autor_id")
+      .notNull()
+      .references(() => usuarios.id),
+    paraId: integer("para_id").references(() => usuarios.id),
+    texto: text("texto").notNull(),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("chat_mensajes_para_idx").on(t.paraId, t.id), index("chat_mensajes_autor_idx").on(t.autorId, t.paraId, t.id)],
+);
+
+/** Hasta que mensaje leyo cada usuario en cada conversacion (`con` = el otro usuario, 0 = sala general). */
+export const chatLecturas = pgTable(
+  "chat_lecturas",
+  {
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    con: integer("con").notNull(),
+    ultimoId: integer("ultimo_id").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.usuarioId, t.con] })],
 );
 
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };

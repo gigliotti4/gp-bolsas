@@ -13,6 +13,7 @@ import {
   type AvisoPedido,
   type RespuestaAvisos,
 } from "@/lib/avisos";
+import { desbloquearAudioAlTocar, NOTAS_PEDIDO, sonar } from "@/lib/sonido";
 
 /*
  * Estado del modulo y no del componente: cada pagina vuelve a montar el AppShell,
@@ -25,8 +26,6 @@ let leidoDelNavegador = false;
 const oyentes = new Set<() => void>();
 /** Ultimo pedido que vio esta pestaña; null hasta la primera consulta (que no avisa lo viejo). */
 let ultimoVisto: number | null = null;
-let audio: AudioContext | null = null;
-let desbloqueoPuesto = false;
 
 /** Ultimo pedido anunciado con sonido, compartido entre pestañas: suena en una sola. */
 const CLAVE_ANUNCIADO = "gp_avisos_anunciado";
@@ -59,39 +58,6 @@ function anunciado(): number {
   return Number(localStorage.getItem(CLAVE_ANUNCIADO) ?? 0) || 0;
 }
 
-/** El navegador no deja sonar nada hasta que la persona toca la pagina: se prepara al primer toque. */
-function prepararAudio() {
-  try {
-    audio ??= new AudioContext();
-    if (audio.state === "suspended") void audio.resume();
-  } catch {
-    audio = null;
-  }
-}
-
-/** "Ding-dong" corto, generado (sin archivo de sonido). */
-function sonar() {
-  prepararAudio();
-  const ctx = audio;
-  if (!ctx) return;
-  const t0 = ctx.currentTime + 0.02;
-  for (const [frecuencia, demora] of [
-    [880, 0],
-    [1318.5, 0.18],
-  ]) {
-    const osc = ctx.createOscillator();
-    const vol = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = frecuencia;
-    vol.gain.setValueAtTime(0.0001, t0 + demora);
-    vol.gain.exponentialRampToValueAtTime(0.3, t0 + demora + 0.02);
-    vol.gain.exponentialRampToValueAtTime(0.0001, t0 + demora + 0.7);
-    osc.connect(vol).connect(ctx.destination);
-    osc.start(t0 + demora);
-    osc.stop(t0 + demora + 0.75);
-  }
-}
-
 /** Aviso del sistema operativo, para cuando el sistema esta en otra pestaña o ventana. */
 function notificar(p: AvisoPedido) {
   try {
@@ -122,20 +88,7 @@ export function AvisosPedidos() {
   const router = useRouter();
   const pathname = usePathname();
 
-  useEffect(() => {
-    if (!desbloqueoPuesto) {
-      desbloqueoPuesto = true;
-      const desbloquear = () => {
-        prepararAudio();
-        if (audio?.state === "running") {
-          window.removeEventListener("pointerdown", desbloquear);
-          window.removeEventListener("keydown", desbloquear);
-        }
-      };
-      window.addEventListener("pointerdown", desbloquear);
-      window.addEventListener("keydown", desbloquear);
-    }
-  }, []);
+  useEffect(desbloquearAudioAlTocar, []);
 
   useEffect(() => {
     let vivo = true;
@@ -159,7 +112,7 @@ export function AvisosPedidos() {
           const nuevos = porAnunciar(d.pedidos, anunciado());
           if (nuevos.length > 0) {
             localStorage.setItem(CLAVE_ANUNCIADO, String(Math.max(...nuevos.map((p) => p.id))));
-            if (estado.sonido) sonar();
+            if (estado.sonido) sonar(NOTAS_PEDIDO);
             if (document.hidden && estado.permiso === "granted") nuevos.forEach(notificar);
           }
           if (pathname === "/presupuestos" || pathname === "/presupuestos/web") router.refresh();
@@ -190,7 +143,7 @@ export function AvisosPedidos() {
     localStorage.setItem(CLAVE_SONIDO, sonido ? "1" : "0");
     cambiar((x) => ({ ...x, sonido }));
     if (sonido) {
-      sonar();
+      sonar(NOTAS_PEDIDO);
       if (e.permiso === "default") void pedirPermiso();
     }
   };

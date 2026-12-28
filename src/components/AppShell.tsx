@@ -7,10 +7,12 @@ import { logout } from "@/app/login/actions";
 import { Plus } from "lucide-react";
 import { SelectorTema } from "./SelectorTema";
 import { AvisosPedidos } from "./AvisosPedidos";
+import { AvisosChat } from "./chat/AvisosChat";
 
 /** Cada entrada pide un permiso (`src/lib/permisos.ts`); Usuarios es solo del admin. */
 const NAV: { href: string; label: string; permiso?: Permiso; soloAdmin?: boolean }[] = [
   { href: "/", label: "Inicio" },
+  { href: "/chat", label: "Chat" },
   { href: "/presupuestos", label: "Presupuestos", permiso: "presupuestos.ver" },
   { href: "/notas-venta", label: "Notas de venta", permiso: "presupuestos.ver" },
   { href: "/ordenes", label: "Órdenes de trabajo", permiso: "ordenes.ver" },
@@ -92,11 +94,15 @@ async function AccionInterna({ permiso, href, label }: { permiso: Permiso; href:
   );
 }
 
-/** Campanita de los pedidos web (sonido y aviso en vivo), para quien ve la bandeja. */
+/** Chat interno (todos) y campanita de los pedidos web (quien ve la bandeja), con sonido y aviso en vivo. */
 async function Avisos() {
   const usuario = await getUsuarioActual();
-  if (!tienePermiso(usuario, "presupuestos.ver")) return null;
-  return <AvisosPedidos />;
+  return (
+    <>
+      <AvisosChat ruta="/chat" />
+      {tienePermiso(usuario, "presupuestos.ver") && <AvisosPedidos />}
+    </>
+  );
 }
 
 export function AppShell({
