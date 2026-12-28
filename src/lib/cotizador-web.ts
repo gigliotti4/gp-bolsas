@@ -59,6 +59,12 @@ export type PerfilProductoWeb = {
   impresion: boolean;
   /** Medida fija (ancho x largo en cm): el visitante no la elige. */
   medidaFija?: { ancho: number; largo: number };
+  /**
+   * Medidas que se ofrecen primero, boca x alto en cm, de la mas vendida a la menos
+   * (clientes y renglones de ventas_ipn, nov-2024 a nov-2026); en bobinas, el ancho.
+   * No limitan: se cotiza cualquier medida.
+   */
+  medidas: readonly string[];
   /** Bobinas: sin largo, se venden por kilo. */
   sinLargo?: boolean;
 };
@@ -77,6 +83,7 @@ export const PRODUCTOS_WEB = {
     material: "B/D",
     colorMaster: "Cristal",
     adicional: "Camiseta",
+    medidas: ["40x50", "50x60", "50x70", "30x40", "60x70"],
     micrones: { liviana: 25, estandar: 40, reforzada: 60 },
     impresion: true,
   },
@@ -89,6 +96,7 @@ export const PRODUCTOS_WEB = {
     colorMaster: "Natural",
     adicional: "Lateral",
     perforacion: "Riñon",
+    medidas: ["30x40", "20x30", "40x50", "25x35", "50x60", "35x45"],
     micrones: { liviana: 50, estandar: 60, reforzada: 80 },
     impresion: true,
   },
@@ -101,6 +109,7 @@ export const PRODUCTOS_WEB = {
     colorMaster: "Natural",
     adicional: "Fondo",
     perforacion: "Riñon",
+    medidas: ["40x50", "40x40", "50x50"],
     micrones: { liviana: 40, estandar: 50, reforzada: 60 },
     impresion: true,
   },
@@ -114,6 +123,7 @@ export const PRODUCTOS_WEB = {
     adicional: "Lateral",
     pega: "Inviolable",
     solapa: true,
+    medidas: ["35x45", "45x55", "25x35", "55x65"],
     micrones: { liviana: 50, estandar: 60, reforzada: 70 },
     impresion: true,
   },
@@ -127,6 +137,7 @@ export const PRODUCTOS_WEB = {
     adicional: "Lateral",
     pega: "Inviolable",
     solapa: true,
+    medidas: ["35x45", "45x55", "25x35"],
     micrones: { liviana: 50, estandar: 60, reforzada: 70 },
     // Las frases ya vienen impresas (1 color, 1 cara); no lleva el logo del cliente.
     impresion: false,
@@ -139,6 +150,7 @@ export const PRODUCTOS_WEB = {
     material: "Rec Tuti",
     colorMaster: "Negro",
     adicional: "Fondo",
+    medidas: ["80x110", "60x100", "95x120", "60x110"],
     micrones: { liviana: 45, estandar: 55, reforzada: 60 },
     impresion: false,
   },
@@ -150,7 +162,9 @@ export const PRODUCTOS_WEB = {
     material: "A/D",
     colorMaster: "Negro",
     adicional: "Fondo",
-    micrones: { liviana: 20, estandar: 25, reforzada: 30 },
+    medidas: ["50x70", "45x60", "35x40"],
+    // Casi todo lo vendido es de 20.
+    micrones: { liviana: 15, estandar: 20, reforzada: 25 },
     impresion: false,
   },
   "bobinas-tubo": {
@@ -161,6 +175,7 @@ export const PRODUCTOS_WEB = {
     material: "B/D",
     colorMaster: "Cristal",
     adicional: "",
+    medidas: ["40", "6", "20", "30", "15", "50"],
     micrones: { liviana: 28, estandar: 40, reforzada: 60 },
     impresion: true,
     sinLargo: true,
@@ -173,9 +188,60 @@ export const PRODUCTOS_WEB = {
     material: "B/D",
     colorMaster: "Cristal",
     adicional: "",
+    medidas: ["20x25"],
     micrones: { liviana: 20, estandar: 25, reforzada: 30 },
     impresion: false,
     medidaFija: { ancho: 20, largo: 25 },
+  },
+  // Los que siguen no tienen pagina en el sitio: hoy los ofrece solo el asistente.
+  "bolsas-de-fondo": {
+    nombre: "Bolsas transparentes de fondo",
+    categoria: "bolsa",
+    tipo: "Tubo",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "Fondo",
+    medidas: ["15x25", "20x30", "30x40", "25x40", "40x50", "60x90"],
+    micrones: { liviana: 45, estandar: 60, reforzada: 80 },
+    impresion: true,
+  },
+  "bolsas-laterales": {
+    nombre: "Bolsas laterales sin manija",
+    categoria: "bolsa",
+    tipo: "Ab 1 Lado",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "Lateral",
+    medidas: ["35x40", "25x38", "30x40", "20x25", "30x30", "25x30"],
+    micrones: { liviana: 40, estandar: 60, reforzada: 80 },
+    impresion: true,
+  },
+  "bolsas-con-pega": {
+    nombre: "Bolsas laterales con pega",
+    categoria: "bolsa",
+    tipo: "Ab 1 Lado",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "Lateral",
+    pega: "Comun",
+    medidas: ["30x40", "25x35", "25x40", "40x45", "35x40", "15x10"],
+    micrones: { liviana: 50, estandar: 60, reforzada: 70 },
+    impresion: true,
+  },
+  "bolsas-con-fuelle": {
+    nombre: "Bolsas con fuelle sin manija",
+    categoria: "bolsa",
+    tipo: "Fuelle",
+    unidadVenta: "Unid",
+    material: "B/D",
+    colorMaster: "Cristal",
+    adicional: "Fondo",
+    medidas: ["20x30", "26x45", "40x50", "60x100", "80x100"],
+    micrones: { liviana: 30, estandar: 45, reforzada: 60 },
+    impresion: true,
   },
 } as const satisfies Record<string, PerfilProductoWeb>;
 

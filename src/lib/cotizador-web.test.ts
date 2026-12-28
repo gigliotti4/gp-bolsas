@@ -105,6 +105,35 @@ describe("cotizador web", () => {
     );
   });
 
+  it("las medidas que se ofrecen son validas para cada producto", () => {
+    for (const producto of SLUGS_PRODUCTO_WEB) {
+      const { medidas } = PRODUCTOS_WEB[producto];
+      expect(medidas.length, producto).toBeGreaterThan(0);
+      expect(new Set<string>(medidas).size, producto).toBe(medidas.length);
+      for (const m of medidas) {
+        const [ancho, largo = 0] = m.split("x").map(Number);
+        expect(pedidoWebSchema.safeParse({ ...base, producto, ancho, largo }).success, `${producto} ${m}`).toBe(true);
+        expect(cotizarPedido({ ...base, producto, ancho, largo }, tarifas).precio, `${producto} ${m}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("las transparentes: la de fondo y la de fuelle van boca x alto, las laterales al reves", () => {
+    const medida = (producto: PedidoWeb["producto"]) => {
+      const e = entradaDesdePedido({ ...base, producto, ancho: 30, largo: 40 });
+      return [e.ancho, e.largo];
+    };
+    expect(medida("bolsas-de-fondo")).toEqual([30, 40]);
+    expect(medida("bolsas-con-fuelle")).toEqual([30, 40]);
+    expect(medida("bolsas-laterales")).toEqual([40, 30]);
+    expect(medida("bolsas-con-pega")).toEqual([40, 30]);
+  });
+
+  it("la pega se cobra", () => {
+    const precio = (producto: PedidoWeb["producto"]) => cotizarPedido({ ...base, producto }, tarifas).precio;
+    expect(precio("bolsas-con-pega")).toBeGreaterThan(precio("bolsas-laterales"));
+  });
+
   it("cada perfil usa materiales que existen en las tarifas", () => {
     for (const perfil of Object.values(PRODUCTOS_WEB)) {
       expect(tarifas.coefMaterial[perfil.material], perfil.nombre).toBeDefined();

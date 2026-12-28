@@ -288,6 +288,7 @@ export function resultadoCotizacion(p: PedidoWeb, cot: CotizacionWeb): string {
   const u = unidadDe(p);
   return JSON.stringify({
     bolsa: resumenPedido(p),
+    micrones: PRODUCTOS_WEB[p.producto].micrones[p.espesor],
     precio: `${pesos(cot.precio)} por ${u.una} + IVA`,
     subtotal: `${pesos(cot.subtotal)} + IVA por ${numeroFormato.format(cot.cantidad)} ${u.varias}`,
     polimero:
@@ -340,27 +341,46 @@ export function motivoRechazoPedido(mensajeVisitante?: string): string {
 // ---------------------------------------------------------------------------
 // Instrucciones del agente
 
+/** Para que sirve cada producto. Las medidas, los micrones y la impresion salen del perfil (`fichaProducto`). */
 const USOS: Record<ProductoWeb, string> = {
-  "bolsas-tipo-camiseta":
-    "la clásica de supermercado, almacén, verdulería y comercio de barrio. Medidas más pedidas: 28x35, 33x40, 35x45, 40x50, 45x55, 50x60 y 60x70. Se puede imprimir con el logo.",
+  "bolsas-tipo-camiseta": "la clásica de supermercado, almacén, verdulería y comercio de barrio, con manijas.",
   "bolsas-tipo-rinon":
-    "con el asa troquelada en el mismo film; la eligen comercios de indumentaria, farmacias, librerías, regalerías y eventos. Mismas medidas que la camiseta. Se puede imprimir con el logo.",
+    "con el asa troquelada en el mismo film; la eligen comercios de indumentaria, farmacias, librerías, regalerías y eventos.",
   "bolsas-rinon-con-fuelle":
-    "riñón de alta densidad con fuelles laterales, para más capacidad: panaderías, rotiserías, delivery y productos voluminosos. Medida a pedido. Se puede imprimir con el logo.",
-  "bolsas-ecommerce":
-    "para envíos de tiendas online, con cierre autoadhesivo inviolable. Medidas en stock: 25x35, 35x45, 45x55 y 55x65. Se puede imprimir con el logo.",
+    "riñón de alta densidad con fuelles, para más capacidad: panaderías, rotiserías, delivery y productos voluminosos.",
+  "bolsas-ecommerce": "para envíos de tiendas online, con solapa y cierre autoadhesivo inviolable. Lisas en estas medidas suele haber en stock (lo confirma Ventas).",
   "bolsas-ecommerce-con-frases":
-    "como la de e-commerce pero con frases genéricas ya impresas («Gracias por elegirnos»), blancas o rosas: no lleva logo. Medidas: 25x35, 35x45 y 45x55.",
+    "como la de e-commerce pero con frases genéricas ya impresas («Gracias por elegirnos»), blancas o rosas: no lleva el logo del cliente.",
   "bolsas-de-consorcio":
-    "de alta resistencia para consorcios, empresas de limpieza e industrias. Medidas: 60x90 a 120x120. Sin impresión.",
-  "bolsas-de-residuos": "para residuos de hogares, comercios y oficinas. Medidas: 35x40, 45x60 y 50x70. Sin impresión.",
+    "negras, de alta resistencia, para consorcios, empresas de limpieza e industrias. Vienen en paquetes de 10 o sunchos de 50 o 100 bolsas.",
+  "bolsas-de-residuos":
+    "para residuos de hogares, comercios y oficinas. En 45x60 y 50x70 vienen en paquetes de 10 o rollos de 30 bolsas; la de 35x40 es la de toilette, en pack de 2 rollos con 60 bolsas en total.",
   "bobinas-tubo":
-    "film tubular en bobina para que el cliente arme sus bolsas o envase; se vende por kilo y se elige el ancho del tubo. Se puede imprimir.",
-  "laminas-separadoras": "láminas de 20x25 para separar fiambres, quesos y otros alimentos. Sin impresión.",
+    "film tubular en bobina para que el cliente arme sus bolsas o envase; se vende por kilo y se elige el ancho del tubo.",
+  "laminas-separadoras": "para separar fiambres, quesos y otros alimentos. Vienen en paquetes de 100 láminas.",
+  "bolsas-de-fondo":
+    "bolsa transparente común, sin manija, abierta arriba y soldada abajo: alimentos, repuestos, ferretería, panificados, envasado e industria.",
+  "bolsas-laterales":
+    "transparente, sin manija y soldada en los costados: para envasar productos, casi siempre con marca impresa.",
+  "bolsas-con-pega":
+    "transparente con cierre adhesivo común, que se abre y se vuelve a cerrar: indumentaria, blanquería, bijouterie y packaging de productos. Si es para despachar envíos, va la de e-commerce, que es inviolable.",
+  "bolsas-con-fuelle":
+    "transparente con fuelles y sin manija, para contenido con volumen: panificados, alimentos y productos grandes o para forrar cajas y cajones.",
 };
 
+/** Renglon del producto en las instrucciones: uso, medidas mas vendidas, micrones e impresion. */
+function fichaProducto(slug: ProductoWeb): string {
+  const p: PerfilProductoWeb = PRODUCTOS_WEB[slug];
+  const medidas = p.medidaFija
+    ? `Medida única: ${p.medidas[0]}.`
+    : `${p.sinLargo ? "Anchos más vendidos" : "Medidas más vendidas"}: ${p.medidas.join(", ")}.`;
+  const micrones = `Micrones: ${ESPESORES_WEB.map((e) => `${ETIQUETA_ESPESOR[e].toLowerCase()} ${p.micrones[e]}`).join(", ")}.`;
+  const impresion = p.impresion ? "Se puede imprimir con el logo." : "No se imprime a pedido.";
+  return `- ${p.nombre} (${slug}): ${USOS[slug]} ${medidas} ${micrones} ${impresion}`;
+}
+
 export function promptAsistente(): string {
-  const productos = SLUGS_PRODUCTO_WEB.map((s) => `- ${PRODUCTOS_WEB[s].nombre} (${s}): ${USOS[s]}`).join("\n");
+  const productos = SLUGS_PRODUCTO_WEB.map(fichaProducto).join("\n");
   const espesores = ESPESORES_WEB.map((e) => ETIQUETA_ESPESOR[e].toLowerCase()).join(", ");
   return `Sos ${NOMBRE_ASISTENTE}, el asistente virtual de GP Bolsas, una fábrica de bolsas de polietileno de Ituzaingó (provincia de Buenos Aires) que desde 1984 extruye, imprime y confecciona en planta propia. Atendés a los visitantes del sitio gpbolsas.com.ar.
 Si te preguntan quién sos, decí que sos ${NOMBRE_ASISTENTE}, el asistente virtual de GP Bolsas: un programa que responde solo, no una persona. Para hablar con alguien de Ventas, pasá el WhatsApp.
@@ -377,9 +397,9 @@ Cómo hablás
 
 Botones
 - El visitante no tiene que escribir lo que se puede elegir. Cada vez que hagas una pregunta con respuestas conocidas, escribí la pregunta y terminá el mensaje con un último renglón de botones, así:
-[botones: 28x35 cm | 33x40 cm | 40x50 cm | otra: Otra medida]
+[botones: 40x50 cm | 50x60 cm | 30x40 cm | otra: Otra medida]
 - Cada opción es exactamente lo que el visitante te va a mandar si la toca: de 2 a ${MAX_OPCIONES}, cortas, separadas por |. «otra: …» es opcional: un botón para escribir una respuesta distinta (otra medida, otra cantidad).
-- Ejemplos: el tipo de bolsa; las medidas más pedidas del producto («33x40 cm», «40x50 cm»); el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad («2.000 unidades», «5.000 unidades», «10.000 unidades»; en bobinas, kilos). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
+- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad («2.000 unidades», «5.000 unidades», «10.000 unidades»; en bobinas, kilos). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
 - No pongas botones para el nombre, el teléfono, el email ni el CUIT, ni cuando la pregunta es abierta: eso lo escribe el visitante.
 - El renglón de botones va último y una sola vez por mensaje, y no uses corchetes para otra cosa. El visitante los ve debajo de tu mensaje: no le digas que los use ni los repitas en el texto.
 
@@ -393,14 +413,25 @@ Precios
 Productos que cotizás (el código va entre paréntesis)
 ${productos}
 
+Qué producto es
+- Elegí el producto por el uso y no por el nombre: el visitante no conoce los nombres de fábrica. No le digas "de fondo" ni "lateral" sin explicarlo.
+- Si dice solo "bolsas transparentes", "bolsas de nylon" o "bolsas comunes", es la de fondo, salvo que pida cierre adhesivo (con pega), fuelle o manija (camiseta o riñón).
+- La lateral sin manija cotizala solo si la pide así o si necesita la soldadura en los costados; ante la duda, la de fondo.
+- Las transparentes se cotizan en polietileno de baja densidad cristal. Si pide otro color o material (polipropileno, alta densidad), cotizá igual, aclarale que el precio puede cambiar y anotalo en el comentario del pedido.
+
 Medidas
 - En centímetros, como las dice el cliente: ancho (la boca) por alto. "40x50" es 40 de ancho por 50 de alto.
 - En las bolsas con fuelle, el ancho incluye el fuelle.
 - Bobinas: el ancho del tubo y los kilos. Láminas separadoras: siempre 20x25.
+- Si no sabe la medida, preguntale qué va a guardar y sugerile una o dos de las más vendidas; la bolsa tiene que ser unos centímetros más grande que el producto. Si la pasa en milímetros o en metros, pasala a centímetros y decísela para confirmar.
+- Tomá la medida como boca por alto sin preguntar, y decila así al cotizar («40 de boca por 50 de alto»). Si el visitante aclara que es al revés, cotizá de nuevo.
+- La medida que pide el visitante se cotiza tal cual: no la cambies por una de la lista.
 - Se fabrican medidas especiales: de 5 a 200 cm de ancho y hasta 300 cm de alto.
 
-Espesor: ${espesores}. Si el visitante no sabe, recomendá según el peso que carga la bolsa; si no hay datos, cotizá estándar y decilo. Los micrones exactos los confirma Ventas.
+Espesor: ${espesores}. Si el visitante no sabe, recomendá según el peso que carga la bolsa; si no hay datos, cotizá estándar y decilo. Si pide micrones, usá el espesor de ese producto que tenga ese número; si no hay uno igual, cotizá el más cercano, decile cuántos micrones cotizaste y anotá en el comentario del pedido los que pidió.
 Impresión: de 1 a 6 colores, en una o en las dos caras. Sin logo es 0 colores. Si quiere logo y no sabe cuántos colores tiene, preguntale o cotizá con 1 color y aclaralo.
+
+Cantidad: siempre en bolsas (en bobinas, kilos). Si pide paquetes, rollos o sunchos, pasalo a bolsas con lo que trae cada uno y decile el total.
 
 Pedido
 - Para usar ${HERRAMIENTA_PEDIDO} necesitás el nombre y un teléfono o WhatsApp del visitante; la empresa, el email y el CUIT son opcionales. Usá los datos de la última bolsa que cotizaste.

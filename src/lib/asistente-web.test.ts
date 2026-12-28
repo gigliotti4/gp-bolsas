@@ -2,16 +2,18 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   HERRAMIENTAS_ASISTENTE,
+  MAX_OPCIONES,
   archivoAgente,
   leerEntradaHerramienta,
   motivoRechazoPedido,
   pedidoAsistenteSchema,
   pesos,
+  promptAsistente,
   resultadoCotizacion,
   resumenConfirmacion,
   separarBotones,
 } from "./asistente-web";
-import { SLUGS_PRODUCTO_WEB, type CotizacionWeb } from "./cotizador-web";
+import { PRODUCTOS_WEB, SLUGS_PRODUCTO_WEB, type CotizacionWeb } from "./cotizador-web";
 
 const bolsa = { producto: "bolsas-tipo-camiseta", ancho: 40, largo: 50, espesor: "estandar", colores: 1, caras: 1, cantidad: 5000 };
 const cot = (c: Partial<CotizacionWeb> = {}): CotizacionWeb =>
@@ -25,6 +27,17 @@ describe("definicion del agente", () => {
   it("las herramientas ofrecen los mismos productos que el cotizador", () => {
     for (const h of HERRAMIENTAS_ASISTENTE) {
       if ("producto" in h.input_schema.properties) expect(h.input_schema.properties.producto.enum).toEqual([...SLUGS_PRODUCTO_WEB]);
+    }
+  });
+
+  it("las instrucciones traen las medidas y los micrones del perfil, y entran en los botones", () => {
+    const prompt = promptAsistente();
+    for (const slug of SLUGS_PRODUCTO_WEB) {
+      const p = PRODUCTOS_WEB[slug];
+      const renglon = prompt.split("\n").find((l) => l.includes(`(${slug})`));
+      expect(renglon, slug).toContain(p.medidas.join(", "));
+      expect(renglon, slug).toContain(`estándar ${p.micrones.estandar}`);
+      expect(p.medidas.length, slug).toBeLessThanOrEqual(MAX_OPCIONES);
     }
   });
 
@@ -112,6 +125,7 @@ describe("resultados", () => {
     const r = leerEntradaHerramienta(bolsa, false);
     if (!r.ok) throw new Error(r.error);
     const json = JSON.parse(resultadoCotizacion(r.pedido, cot()));
+    expect(json.micrones).toBe(40);
     expect(json.precio).toBe("$ 158,98 por unidad + IVA");
     expect(json.subtotal).toBe("$ 794.900,00 + IVA por 5.000 unidades");
     expect(json.polimero).toMatch(/^\$ 273\.828,69 \+ IVA/);
