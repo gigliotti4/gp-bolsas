@@ -85,14 +85,18 @@ export async function datosPantalla(sector: Sector): Promise<DatosPantalla> {
     if (falta) esperan.set(t.etapa.id, { sector: falta.sector, estado: falta.estado });
   }
 
+  // Maquina de cada tarea que espera: la asignada antes de iniciar o, en extrusion, la que pide la OT.
   const sugeridas = new Map<number, string>();
-  if (sector === "extrusion") {
-    for (const t of tareas) {
-      if (t.etapa.estado !== "pendiente") continue;
-      const id = maquinaSugerida(maqs, sector, t.orden.datos.extrusion.maquina);
-      const m = id === null ? undefined : maqs.find((x) => x.id === id);
-      if (m) sugeridas.set(t.etapa.id, m.nombre);
+  for (const t of tareas) {
+    if (t.etapa.estado !== "pendiente") continue;
+    if (t.maquina) {
+      sugeridas.set(t.etapa.id, t.maquina);
+      continue;
     }
+    if (sector !== "extrusion") continue;
+    const id = maquinaSugerida(maqs, sector, t.orden.datos.extrusion.maquina);
+    const m = id === null ? undefined : maqs.find((x) => x.id === id);
+    if (m) sugeridas.set(t.etapa.id, m.nombre);
   }
 
   return { tareas, maquinas: maqs, pausas, esperan, sugeridas };

@@ -127,6 +127,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             ahora={ahora}
             soloLectura={!puedeEditar || !tienePermiso(usuario, "produccion.tablet")}
             puedeResolver={puedeEditar}
+            puedeAsignar={puedeEditar || tienePermiso(usuario, "produccion.control")}
             maquinas={maquinas}
             maquinaOt={d.extrusion.maquina}
             operarios={operarios}

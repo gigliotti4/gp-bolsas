@@ -33,3 +33,20 @@ describe("fichaSector", () => {
     expect(datoClaveSector(d, c, "impresion")).toContain("2 col.");
   });
 });
+
+describe("fichaSector con los datos del Excel nuevo", () => {
+  it("agrega prioridad, codigos y la nota del sector solo si estan cargados", () => {
+    const d = datosVacios();
+    Object.assign(d.extrusion, { medida: 30, micronaje: 25, metros: 3000 });
+    const sin = fichaSector(d, calcularOt(d), "extrusion");
+    expect(sin.some(([k]) => k === "Nota" || k === "Prioridad" || k === "Código del material")).toBe(false);
+
+    d.prioridad = "Urgente";
+    Object.assign(d.extrusion, { codigoMaterial: "220", masterColor: "Blanco", codigoMaster: "M1", nota: "Ojo con el espesor" });
+    const con = fichaSector(d, calcularOt(d), "extrusion");
+    expect(con[0]).toEqual(["Prioridad", "URGENTE"]);
+    expect(con).toContainEqual(["Código del material", "220"]);
+    expect(con).toContainEqual(["Master color", "Blanco · cód. M1"]);
+    expect(con.at(-1)).toEqual(["Nota", "Ojo con el espesor"]);
+  });
+});

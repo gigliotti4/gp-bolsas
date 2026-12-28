@@ -21,6 +21,7 @@ import {
 import { AccionesEtapa } from "@/components/produccion/AccionesEtapa";
 import { resolverProblema } from "@/app/produccion/actions";
 import { Cronometro } from "@/app/produccion/Cronometro";
+import { AsignarMaquina } from "./AsignarMaquina";
 
 const fechaHora = new Intl.DateTimeFormat("es-AR", {
   dateStyle: "short",
@@ -44,6 +45,7 @@ export function PanelEtapas({
   ahora,
   soloLectura = false,
   puedeResolver = false,
+  puedeAsignar = false,
   maquinas = [],
   maquinaOt = null,
   operarios = [],
@@ -57,6 +59,8 @@ export function PanelEtapas({
   soloLectura?: boolean;
   /** Puede dar por resuelto un problema (ordenes.editar). */
   puedeResolver?: boolean;
+  /** Puede asignar la maquina de las etapas que no arrancaron (ordenes.editar o produccion.control). */
+  puedeAsignar?: boolean;
   /** Hora de la consulta, para avisar de un tramo en curso demasiado largo. */
   ahora: Date;
   /** Todas las maquinas: nombre de la de cada etapa y, al iniciar, las del sector. */
@@ -94,7 +98,7 @@ export function PanelEtapas({
             </div>
 
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-              <dt className="text-foreground/70">Máquina</dt>
+              <dt className="text-foreground/70">{e.estado === "pendiente" ? "Máquina asignada" : "Máquina"}</dt>
               <dd className="text-right font-semibold text-strong">
                 {e.maquinaId
                   ? (maquinas.find((m) => m.id === e.maquinaId)?.nombre ?? "—")
@@ -169,6 +173,14 @@ export function PanelEtapas({
               <p className="rounded-btn aviso-atencion p-2 text-xs">
                 Lleva más de {HORAS_TRAMO_LARGO} h en curso sin pausar: revisá si quedó abierta. El tiempo real puede estar inflado.
               </p>
+            )}
+
+            {puedeAsignar && estadoOt === "en_produccion" && e.estado === "pendiente" && (
+              <AsignarMaquina
+                etapaId={e.id}
+                maquinaId={e.maquinaId}
+                maquinas={maquinasDelSector(maquinas, e.sector).map((m) => ({ id: m.id, nombre: m.nombre }))}
+              />
             )}
 
             {!habilitada && e.estado === "pendiente" && (

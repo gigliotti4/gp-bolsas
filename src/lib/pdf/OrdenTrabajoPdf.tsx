@@ -4,6 +4,16 @@ import type { OtDatos } from "@/lib/ot/input";
 import { colorFilmTexto, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { EMPRESA } from "./condiciones";
 
+/**
+ * Orden de trabajo, version "Excel + tablet" (diciembre 2026): el orden del
+ * Excel nuevo de la planta (bloques numerados con nota, "Ejecuto", fecha y
+ * terminado si/no) y, en cada sector en produccion, un QR que abre su tarea en
+ * la tablet para cargar lo producido y el scrap. Sin planillas para llenar a
+ * mano: eso lo registra la tablet.
+ */
+
+export type SectorPdf = "extrusion" | "impresion" | "confeccion";
+
 /** Datos que necesita el PDF de la OT; sin dependencias de la base ni de Next. */
 export type OrdenTrabajoPdfData = {
   numero: string;
@@ -20,74 +30,58 @@ export type OrdenTrabajoPdfData = {
   logo: Buffer;
   /** Foto o boceto de la bolsa con el logo del cliente, si se cargo. */
   muestra: { data: Buffer; format: "jpg" | "png" } | null;
+  /** QR (PNG) de la tarea de cada sector en la tablet; solo los que tienen etapa (OT en produccion). */
+  qr: Partial<Record<SectorPdf, Buffer>>;
+  /** Maquina asignada a cada etapa en produccion (manda sobre la que dice la planilla). */
+  maquinas: Partial<Record<SectorPdf, string>>;
 };
-
-/** Filas en blanco que llena el taller. Ajustar si la hoja no entra en una A4. */
-export const FILAS_BOBINAS = 24;
-export const FILAS_PESOS = 35;
 
 const VERDE = "#077A0A";
 const GRIS = "#4E4E4E";
+const TINTA = "#1F1F1F";
 const LINEA = "#B9CDB9";
 const TINTE = "#F1F7F1";
-const PUNTOS = "………………";
-
-/**
- * Alto de la foto de muestra segun lo largo de nota, observaciones y muestra:
- * cada renglon que crece una de esas cajas se lo saca a la foto, para que la OT
- * siga entrando en una A4. Con textos cortos queda en ALTO_MUESTRA.
- */
-export const ALTO_MUESTRA = 118;
-const ALTO_MUESTRA_MIN = 36;
-const CARACTERES_POR_RENGLON = 30;
-const ALTO_RENGLON = 8.5;
-export function altoMuestra(t: { nota: string; observaciones: string; muestra: string }): number {
-  const renglones = (x: string) => x.split("\n").reduce((acc, l) => acc + Math.max(1, Math.ceil(l.length / CARACTERES_POR_RENGLON)), 0);
-  const extra = Math.max(0, Math.max(renglones(t.nota), renglones(t.observaciones), renglones(t.muestra)) - 2);
-  return Math.max(ALTO_MUESTRA_MIN, ALTO_MUESTRA - extra * ALTO_RENGLON);
-}
+const ROJO = "#C1121F";
+const PUNTOS = "………";
 
 const s = StyleSheet.create({
-  pagina: { padding: 20, paddingBottom: 56, fontSize: 7.5, color: GRIS, fontFamily: "Helvetica" },
-  cabecera: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  logo: { width: 105, height: 43 },
-  titulo: { fontSize: 13, fontFamily: "Helvetica-Bold", color: VERDE, textAlign: "center" },
-  subtitulo: { fontSize: 8, textAlign: "center", marginTop: 1 },
-  cajaNumero: { borderWidth: 1, borderColor: VERDE, padding: 4, minWidth: 130 },
-  numero: { fontSize: 12, fontFamily: "Helvetica-Bold", color: VERDE },
-  filaDatos: { flexDirection: "row", marginTop: 5, borderWidth: 1, borderColor: LINEA, backgroundColor: TINTE },
-  celdaDato: { padding: 3, flex: 1 },
+  pagina: { padding: 20, paddingBottom: 48, fontSize: 7.5, color: GRIS, fontFamily: "Helvetica" },
+  cabecera: { flexDirection: "row", alignItems: "center", gap: 10, borderBottomWidth: 2, borderBottomColor: VERDE, paddingBottom: 5 },
+  logo: { width: 110, height: 45, objectFit: "contain" },
+  titulo: { fontSize: 16, fontFamily: "Helvetica-Bold", color: VERDE },
+  numero: { fontSize: 13, fontFamily: "Helvetica-Bold", color: TINTA, marginTop: 2 },
+  fechas: { width: 170, borderWidth: 1, borderColor: GRIS },
+  fechasFila: { flexDirection: "row" },
+  fechaCelda: { flex: 1, padding: 3 },
   etiqueta: { fontSize: 6, textTransform: "uppercase", color: GRIS },
-  valor: { fontSize: 8.5, fontFamily: "Helvetica-Bold", color: "#2B2B2B" },
-  cuerpo: { flexDirection: "row", marginTop: 6, gap: 6 },
-  izquierda: { flex: 1, gap: 5 },
-  derecha: { width: 104 },
-  seccion: { borderWidth: 1, borderColor: LINEA },
-  barra: { backgroundColor: VERDE, color: "#FFFFFF", fontFamily: "Helvetica-Bold", fontSize: 8, paddingVertical: 2, paddingHorizontal: 4 },
-  pares: { flexDirection: "row", flexWrap: "wrap", padding: 3 },
-  par: { flexDirection: "row", paddingVertical: 1.2, paddingRight: 4 },
-  parEtiqueta: { color: GRIS },
-  parValor: { fontFamily: "Helvetica-Bold", color: "#2B2B2B" },
-  tabla: { borderWidth: 1, borderColor: LINEA },
-  th: { flexDirection: "row", backgroundColor: TINTE, borderBottomWidth: 1, borderBottomColor: LINEA },
-  tr: { flexDirection: "row", borderBottomWidth: 0.5, borderBottomColor: LINEA },
-  td: { paddingVertical: 1.6, paddingHorizontal: 2, borderRightWidth: 0.5, borderRightColor: LINEA, fontSize: 6.5 },
-  manual: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 3, paddingBottom: 3, gap: 8 },
-  cajaTexto: { flex: 1, borderWidth: 1, borderColor: LINEA, minHeight: 34, padding: 3 },
-  muestra: { width: "100%", height: ALTO_MUESTRA, objectFit: "contain", objectPosition: "center" },
-  pie: {
-    position: "absolute",
-    bottom: 18,
-    left: 20,
-    right: 20,
-    borderTopWidth: 1,
-    borderTopColor: LINEA,
-    paddingTop: 4,
-    fontSize: 6.5,
-    textAlign: "center",
-  },
-  firmas: { flexDirection: "row", justifyContent: "space-between", marginBottom: 4 },
-  firma: { width: "30%", borderTopWidth: 1, borderTopColor: GRIS, paddingTop: 2, textAlign: "center", fontSize: 7 },
+  fechaValor: { fontSize: 9, fontFamily: "Helvetica-Bold", color: TINTA },
+  urgente: { backgroundColor: ROJO, color: "#FFFFFF", fontFamily: "Helvetica-Bold", fontSize: 10, textAlign: "center", padding: 3 },
+  normal: { borderTopWidth: 1, borderTopColor: LINEA, padding: 3, fontSize: 7.5 },
+  bloque: { flexDirection: "row", borderWidth: 1, borderColor: GRIS, marginTop: 6 },
+  numBloque: { width: 20, backgroundColor: VERDE, color: "#FFFFFF", fontFamily: "Helvetica-Bold", fontSize: 13, textAlign: "center", paddingTop: 4 },
+  cuerpo: { flex: 1, padding: 4 },
+  tituloBloque: { flexDirection: "row", justifyContent: "space-between", marginBottom: 2 },
+  tituloTexto: { fontFamily: "Helvetica-Bold", color: VERDE, fontSize: 9 },
+  maquina: { fontFamily: "Helvetica-Bold", color: TINTA, fontSize: 8.5 },
+  pares: { flexDirection: "row", flexWrap: "wrap" },
+  par: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 1.3, paddingRight: 8, borderBottomWidth: 0.5, borderBottomColor: "#DDDDDD", borderBottomStyle: "dotted" },
+  parValor: { fontFamily: "Helvetica-Bold", color: TINTA, textAlign: "right" },
+  tiempo: { flexDirection: "row", justifyContent: "space-between", backgroundColor: TINTE, paddingVertical: 2, paddingHorizontal: 4, marginTop: 3, fontFamily: "Helvetica-Bold", color: TINTA },
+  carga: { flexDirection: "row", gap: 8, marginTop: 4 },
+  cargaCelda: { flex: 1, borderBottomWidth: 0.8, borderBottomColor: GRIS, paddingTop: 9, fontSize: 6.5 },
+  nota: { borderWidth: 0.8, borderColor: LINEA, minHeight: 16, padding: 2, marginTop: 4, fontSize: 7 },
+  firma: { width: 92, borderLeftWidth: 1, borderLeftColor: GRIS, padding: 4, justifyContent: "space-between", gap: 4 },
+  linea: { borderBottomWidth: 0.8, borderBottomColor: GRIS, height: 13 },
+  check: { width: 7, height: 7, borderWidth: 0.8, borderColor: TINTA, marginRight: 2 },
+  checkFila: { flexDirection: "row", alignItems: "center", gap: 2 },
+  qr: { width: 52, height: 52, alignSelf: "center" },
+  qrTexto: { fontSize: 5.5, textAlign: "center", marginTop: 2 },
+  checks: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 3 },
+  etapas: { flexDirection: "row", borderWidth: 1, borderColor: GRIS, marginTop: 6 },
+  etapa: { flex: 1, padding: 3, borderRightWidth: 0.5, borderRightColor: LINEA },
+  etapaFirma: { borderTopWidth: 0.5, borderTopColor: LINEA, marginTop: 9, paddingTop: 1, fontSize: 5.5, color: "#888888" },
+  muestra: { width: 150, height: 92, objectFit: "contain" },
+  pie: { position: "absolute", bottom: 16, left: 20, right: 20, borderTopWidth: 1, borderTopColor: VERDE, paddingTop: 3, fontSize: 6.5, textAlign: "center" },
 });
 
 const n0 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
@@ -96,64 +90,128 @@ const n2 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 const fmtFecha = (d: Date) =>
   new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeZone: "America/Argentina/Buenos_Aires" }).format(d);
 const fechaCorta = (iso: string) => iso.split("-").reverse().join("/");
-/** Valor sin definir: linea punteada para completar a mano, como el Excel. */
+/** Valor sin definir: puntos para completar a mano, como el Excel. */
 const o = (v: string | number | null | undefined, sufijo = "") =>
   v === null || v === undefined || v === "" ? PUNTOS : `${v}${sufijo}`;
-const siNo = (b: boolean) => (b ? "Si" : "—");
+const siNo = (b: boolean) => (b ? "Sí" : "—");
+const conCodigo = (base: string, codigo: string | undefined) => (codigo ? `${base} · cód. ${codigo}` : base);
 
-function Par({ k, v, w = "33%" }: { k: string; v: string; w?: string }) {
+function Par({ k, v, w = "33.3%" }: { k: string; v: string; w?: string }) {
   return (
     <View style={[s.par, { width: w }]}>
-      <Text style={s.parEtiqueta}>{k}: </Text>
+      <Text>{k}</Text>
       <Text style={s.parValor}>{v}</Text>
     </View>
   );
 }
 
-function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
+function Check({ texto, marcado = false }: { texto: string; marcado?: boolean }) {
   return (
-    <View style={s.seccion} wrap={false}>
-      <Text style={s.barra}>{titulo}</Text>
-      {children}
+    <View style={s.checkFila}>
+      <View style={[s.check, marcado ? { backgroundColor: TINTA } : {}]} />
+      <Text>{texto}</Text>
     </View>
   );
 }
 
-/** Tabla vacia para llenar a mano. La primera columna se numera. */
-function TablaBlanca({ columnas, filas, desde = 1 }: { columnas: { t: string; w: string }[]; filas: number; desde?: number }) {
+/** Columna derecha de cada bloque: quien lo hizo, cuando, si termino y el QR de la tablet. */
+function Firma({ qr }: { qr?: Buffer }) {
   return (
-    <View style={s.tabla}>
-      <View style={s.th}>
-        {columnas.map((c) => (
-          <Text key={c.t} style={[s.td, { width: c.w, fontFamily: "Helvetica-Bold" }]}>
-            {c.t}
-          </Text>
-        ))}
+    <View style={s.firma}>
+      <View>
+        <Text>Ejecutó</Text>
+        <View style={s.linea} />
       </View>
-      {Array.from({ length: filas }, (_, i) => (
-        <View key={i} style={s.tr}>
-          {columnas.map((c, j) => (
-            <Text key={c.t} style={[s.td, { width: c.w }]}>
-              {j === 0 ? String(desde + i) : " "}
-            </Text>
-          ))}
+      <View>
+        <Text>Fecha</Text>
+        <View style={s.linea} />
+      </View>
+      <View>
+        <Text style={{ marginBottom: 2 }}>Terminado</Text>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Check texto="Sí" />
+          <Check texto="No" />
         </View>
-      ))}
+      </View>
+      {qr && (
+        <View>
+          {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
+          <Image src={{ data: qr, format: "png" }} style={s.qr} />
+          <Text style={s.qrTexto}>Cargar en la tablet</Text>
+        </View>
+      )}
     </View>
   );
 }
 
-function Manual({ items }: { items: string[] }) {
+function Bloque({
+  n,
+  titulo,
+  maquina,
+  etiquetaMaquina = "Máquina",
+  qr,
+  children,
+}: {
+  n: number;
+  titulo: string;
+  maquina?: string;
+  etiquetaMaquina?: string;
+  qr?: Buffer;
+  children: React.ReactNode;
+}) {
   return (
-    <View style={s.manual}>
-      {items.map((t) => (
-        <Text key={t}>
-          {t}: ____________
+    <View style={s.bloque} wrap={false}>
+      <Text style={s.numBloque}>{n}</Text>
+      <View style={s.cuerpo}>
+        <View style={s.tituloBloque}>
+          <Text style={s.tituloTexto}>{titulo}</Text>
+          {maquina !== undefined && (
+            <Text style={s.maquina}>
+              {etiquetaMaquina}: {maquina}
+            </Text>
+          )}
+        </View>
+        {children}
+      </View>
+      <Firma qr={qr} />
+    </View>
+  );
+}
+
+function Tiempo({ min, detalle }: { min: number; detalle?: string }) {
+  return (
+    <View style={s.tiempo}>
+      <Text>Tiempo de producción estimado{detalle ? ` (${detalle})` : ""}</Text>
+      <Text>{formatearMinutos(min)}</Text>
+    </View>
+  );
+}
+
+/** Lo que el operario anota (y despues carga en la tablet). */
+function Carga({ hecho }: { hecho: string }) {
+  return (
+    <View style={s.carga}>
+      {["Hs inicio", "Hs fin", hecho, "Scrap kg"].map((t) => (
+        <Text key={t} style={s.cargaCelda}>
+          {t}
         </Text>
       ))}
     </View>
   );
 }
+
+function Nota({ texto }: { texto?: string }) {
+  return (
+    <View style={s.nota}>
+      <Text>
+        <Text style={{ color: GRIS }}>Nota: </Text>
+        <Text style={{ color: TINTA }}>{texto ?? ""}</Text>
+      </Text>
+    </View>
+  );
+}
+
+const ETAPAS_PLANILLA = ["Logística", "Extrusión", "Impresión", "Confección", "Troquelado", "Administración", "Entrega"];
 
 export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
   const { datos, calculo: c } = d;
@@ -162,13 +220,12 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
   const cf = datos.confeccion;
   const em = datos.embalaje;
   const r = datos.rendimientos;
-  const colBob = [
-    { t: "Bob", w: "14%" },
-    { t: "Kg", w: "28%" },
-    { t: "Mts", w: "28%" },
-    { t: "Hs", w: "30%" },
-  ];
-  const mitad = Math.ceil(FILAS_BOBINAS / 2);
+  const urgente = datos.prioridad === "Urgente";
+  const imprime = i.colores > 0;
+  const confecciona = cf.tipo !== "Sin Confeccion";
+  const notaGeneral = [datos.nota, datos.observaciones, datos.muestra].map((t) => t.trim()).filter(Boolean).join(" · ");
+  const descripcion = [d.trabajo, datos.descripcionMaterial.trim()].filter(Boolean).join(" · ");
+  let n = 1;
 
   return (
     <Document title={`OT ${d.numero}`} author={EMPRESA.nombre}>
@@ -176,184 +233,154 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
         <View style={s.cabecera}>
           {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
           <Image src={{ data: d.logo, format: "png" }} style={s.logo} />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={s.titulo}>ORDEN DE TRABAJO</Text>
-            <Text style={s.subtitulo}>Producción interna · {EMPRESA.lema}</Text>
+            <Text style={s.numero}>OT N° {d.numero}</Text>
           </View>
-          <View style={s.cajaNumero}>
-            <Text style={s.etiqueta}>OT N°</Text>
-            <Text style={s.numero}>{d.numero}</Text>
-            <Text>Cód. int.: {o(d.codigoInterno)}</Text>
-            <Text>Fecha: {fmtFecha(d.fecha)}</Text>
+          <View style={s.fechas}>
+            <View style={s.fechasFila}>
+              <View style={[s.fechaCelda, { borderRightWidth: 1, borderRightColor: LINEA }]}>
+                <Text style={s.etiqueta}>Ejecución</Text>
+                <Text style={s.fechaValor}>{fmtFecha(d.fecha)}</Text>
+              </View>
+              <View style={s.fechaCelda}>
+                <Text style={s.etiqueta}>Entrega</Text>
+                <Text style={s.fechaValor}>{fechaCorta(d.fechaEntrega)}</Text>
+              </View>
+            </View>
+            {urgente ? <Text style={s.urgente}>URGENTE</Text> : <Text style={s.normal}>Prioridad: Normal</Text>}
           </View>
         </View>
 
-        <View style={s.filaDatos}>
-          <View style={[s.celdaDato, { flex: 1.4 }]}>
-            <Text style={s.etiqueta}>Cliente</Text>
-            <Text style={s.valor}>{d.cliente}</Text>
+        <Bloque n={n++} titulo="CLIENTE">
+          <View style={s.pares}>
+            <Par k="Cliente" v={d.cliente} w="66.6%" />
+            <Par k="OC" v={o(d.oc)} />
+            <Par k="Código interno" v={o(d.codigoInterno)} w="66.6%" />
+            <Par k="Armó la OT" v={d.creadoPor} />
+            <Par k="Descripción" v={descripcion} w="100%" />
           </View>
-          <View style={[s.celdaDato, { flex: 0.6 }]}>
-            <Text style={s.etiqueta}>OC</Text>
-            <Text style={s.valor}>{o(d.oc)}</Text>
+          <Nota texto={notaGeneral} />
+        </Bloque>
+
+        <Bloque n={n++} titulo="EXTRUSIÓN" maquina={d.maquinas.extrusion ?? o(e.maquina)} qr={d.qr.extrusion}>
+          <View style={s.pares}>
+            <Par k="Kg pedido" v={e.kgPedido ? `${n1.format(e.kgPedido)} kg` : PUNTOS} />
+            <Par k="Kg a extruir" v={`${n1.format(c.kgTotal)} kg`} />
+            <Par k="Total bobinas" v={c.totalBobinas > 0 ? n1.format(c.totalBobinas) : PUNTOS} />
+            <Par k="Medida" v={`${n2.format(e.medida)} cm`} />
+            <Par k="Micronaje" v={n0.format(e.micronaje)} />
+            <Par k="Metros" v={n0.format(e.metros)} />
+            <Par k="Material" v={conCodigo(o(e.material), e.codigoMaterial)} />
+            <Par k="Kg material" v={`${n1.format(c.kgMaterial)} kg`} />
+            <Par k="Color" v={o(colorFilmTexto(e))} />
+            <Par k="Lineal" v={conCodigo(`${n1.format(e.pctLineal)} %`, e.codigoLineal)} />
+            <Par k="Kg lineal" v={`${n1.format(c.kgLineal)} kg`} />
+            <Par k="Tratado" v={o(e.tratado)} />
+            <Par k="Master" v={`${n1.format(e.pctMaster)} % · ${n2.format(c.kgMaster)} kg`} />
+            <Par k="Master color" v={conCodigo(o(e.masterColor), e.codigoMaster)} />
+            <Par k="Grado" v={o(e.gradoMaster)} />
+            <Par k="Bobina tipo" v={o(e.bobinaTipo)} />
+            <Par k="Mts x bobina" v={o(e.mtsPorBobina)} />
+            <Par k="Kg x bobina" v={c.kgPorBobina > 0 ? `${n2.format(c.kgPorBobina)} kg` : PUNTOS} />
           </View>
-          <View style={[s.celdaDato, { flex: 1.4 }]}>
-            <Text style={s.etiqueta}>Trabajo</Text>
-            <Text style={s.valor}>{d.trabajo}</Text>
-          </View>
-          <View style={[s.celdaDato, { flex: 1.2 }]}>
-            <Text style={s.etiqueta}>Material</Text>
-            <Text style={s.valor}>{o(datos.descripcionMaterial)}</Text>
-          </View>
-          <View style={[s.celdaDato, { flex: 0.6 }]}>
-            <Text style={s.etiqueta}>Entrega</Text>
-            <Text style={s.valor}>{fechaCorta(d.fechaEntrega)}</Text>
-          </View>
-        </View>
+          <Tiempo min={c.tiempoExtrusionMin} detalle={`${n0.format(r.kgPorHoraExtrusion)} kg/h`} />
+          <Carga hecho="Kg hechos" />
+          <Nota texto={e.nota} />
+        </Bloque>
 
-        <View style={s.cuerpo}>
-          <View style={s.izquierda}>
-            <Seccion titulo="EXTRUSIÓN">
-              <View style={s.pares}>
-                <Par k="Máquina" v={o(e.maquina)} />
-                <Par k="Medida" v={`${n2.format(e.medida)} cm`} />
-                <Par k="Micronaje" v={n0.format(e.micronaje)} />
-                <Par k="Metros" v={n0.format(e.metros)} />
-                <Par k="Mts x bob" v={o(e.mtsPorBobina)} />
-                <Par k="Total bob" v={c.totalBobinas > 0 ? n1.format(c.totalBobinas) : PUNTOS} />
-                <Par k="Material" v={o(e.material)} />
-                <Par k="Color" v={o(colorFilmTexto(e))} />
-                <Par k="Bob. tipo" v={o(e.bobinaTipo)} />
-                <Par k="Tratado" v={o(e.tratado)} />
-                <Par k="% Lineal" v={`${n1.format(e.pctLineal)} %`} />
-                <Par k="% Master" v={`${n1.format(e.pctMaster)} %`} />
-                <Par k="Kg total" v={`${n1.format(c.kgTotal)} kg`} />
-                <Par k="Kg material" v={`${n1.format(c.kgMaterial)} kg`} />
-                <Par k="Kg lineal" v={`${n1.format(c.kgLineal)} kg`} />
-                <Par k="Kg master" v={`${n2.format(c.kgMaster)} kg`} />
-                <Par k="Kg x bobina" v={c.kgPorBobina > 0 ? `${n2.format(c.kgPorBobina)} kg` : PUNTOS} />
-                <Par k="Grado" v={o(e.gradoMaster)} />
-              </View>
-              <View style={{ flexDirection: "row", gap: 4, paddingHorizontal: 3 }}>
-                <View style={{ flex: 1 }}>
-                  <TablaBlanca columnas={colBob} filas={mitad} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <TablaBlanca columnas={colBob} filas={FILAS_BOBINAS - mitad} desde={mitad + 1} />
-                </View>
-              </View>
-              <View style={[s.pares, { paddingBottom: 0 }]}>
-                <Par k="Tiempo estimado" v={`${formatearMinutos(c.tiempoExtrusionMin)} (${n0.format(r.kgPorHoraExtrusion)} kg/h)`} w="50%" />
-                <Par k="Material a utilizar" v={`${o(e.material)} · lineal ${n0.format(e.pctLineal)} % · ${o(e.gradoMaster)}`} w="50%" />
-              </View>
-              <Manual items={["Hs inicio", "Hs fin", "Realizado"]} />
-            </Seccion>
-
-            <Seccion titulo="IMPRESIÓN">
-              <View style={s.pares}>
-                <Par k="Cilindro" v={o(i.cilindro, " cm")} />
-                <Par k="Bolsas x vuelta" v={i.posturas === null ? "Continuo" : String(i.posturas)} />
-                <Par k="Caras iguales" v={o(i.carasIguales)} />
-                <Par k="Colores" v={String(i.colores)} />
-                <Par k="Caras" v={String(i.caras)} />
-                <Par k="Postura" v={o(i.postura)} />
-                {i.colores > 0 && <Par k="Colores" v={tintasTexto(i)} w="100%" />}
-                <Par k="Taco Reg" v={siNo(i.tacoReg)} w="16.6%" />
-                <Par k="Taco GP" v={siNo(i.tacoGp)} w="16.6%" />
-                <Par k="Info adic" v={siNo(i.infoAdic)} w="16.6%" />
-                <Par k="Ab 1/Lado" v={siNo(i.abierto1Lado)} w="16.6%" />
-                <Par k="Refilado" v={siNo(i.refilado)} w="16.6%" />
-                <Par k="Otros" v={siNo(i.otros)} w="16.6%" />
-                <Par k="T. montado" v={formatearMinutos(c.tiempoMontadoMin)} />
-                <Par k="T. impresión" v={formatearMinutos(c.tiempoImpresionMin)} />
-                <Par k="Total" v={formatearMinutos(c.tiempoImpresionTotalMin)} />
-              </View>
-              <Manual items={["Hs inicio", "Hs fin", "Realizado", "Mts"]} />
-            </Seccion>
-
-            <Seccion titulo="CONFECCIÓN">
-              <View style={s.pares}>
-                <Par k="Confección" v={cf.tipo} />
-                <Par k="Ancho" v={`${n2.format(c.ancho)} cm`} />
-                <Par k="Largo" v={c.largo === null ? PUNTOS : `${n2.format(c.largo)} cm`} />
-                <Par k="Bolsas aprox" v={c.bolsasAprox > 0 ? n0.format(c.bolsasAprox) : PUNTOS} />
-                <Par k="Pista" v={cf.pista} />
-                <Par k="Tiempo estimado" v={`${formatearMinutos(c.tiempoConfeccionMin)} (${n0.format(r.unidPorMinutoConfeccion)} u/min)`} />
-                <Par k="Refilado" v={o(cf.refilado)} w="25%" />
-                <Par k="Abierto" v={o(cf.abierto)} w="25%" />
-                <Par k="Perforación" v={o(cf.perforacion)} w="25%" />
-                <Par k="Adhesivo" v={o(cf.adhesivo)} w="25%" />
-                <Par k="Ultrasonido" v={o(cf.ultrasonido)} w="25%" />
-                <Par k="Troquelado" v={o(cf.troquelado)} w="25%" />
-                <Par k="Troquel manual" v={o(cf.troquelManual)} w="25%" />
-              </View>
-              <Manual items={["Hs inicio", "Hs fin", "Realizado"]} />
-            </Seccion>
-
-            <Seccion titulo="EMBALAJE">
-              <View style={s.pares}>
-                <Par k="Tipo" v={em.tipo === "Bob" ? "Bobina" : "Bolsa"} />
-                <Par k="Medida" v={medidaTexto(datos, c)} />
-                <Par k="Imp" v={`${i.colores} col / ${i.caras} cara${i.caras === 2 ? "s" : ""}`} />
-                <Par k="Paq ind" v={`${n0.format(r.unidPaqueteInd)} u · ${n2.format(c.kgPorPaqueteEmbalaje)} kg`} />
-                <Par k="Paq grande" v={`${n0.format(r.unidPaqueteGde)} u · ${n2.format(c.kgPorPaqueteGde)} kg`} />
-                <Par k="Total paq" v={c.totalPaquetesGde > 0 ? n1.format(c.totalPaquetesGde) : PUNTOS} />
-                <Par k="Funda" v={`${o(em.funda)} · ${o(em.fundaMedida)}`} />
-                <Par k="Pallet" v={o(em.pallet)} />
-                <Par k="P/Envío transp." v={em.envioTransporte ? "Si" : "No"} />
-              </View>
-              <View style={{ flexDirection: "row", gap: 4, padding: 3 }}>
-                <View style={s.cajaTexto}>
-                  <Text style={s.etiqueta}>Nota</Text>
-                  <Text>{datos.nota}</Text>
-                </View>
-                <View style={s.cajaTexto}>
-                  <Text style={s.etiqueta}>Observaciones</Text>
-                  <Text>{datos.observaciones}</Text>
-                </View>
-                <View style={s.cajaTexto}>
-                  <Text style={s.etiqueta}>Muestra</Text>
-                  <Text>{datos.muestra}</Text>
-                </View>
-              </View>
-            </Seccion>
-
-            {d.muestra && (
-              <Seccion titulo="MUESTRA · ASÍ TIENE QUE QUEDAR LA BOLSA">
-                <View style={{ padding: 3 }}>
-                  {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
-                  <Image src={d.muestra} style={[s.muestra, { height: altoMuestra(datos) }]} />
-                </View>
-              </Seccion>
-            )}
-          </View>
-
-          <View style={s.derecha}>
-            <Text style={[s.barra, { textAlign: "center" }]}>PESOS Y CANTIDADES</Text>
-            <TablaBlanca
-              columnas={[
-                { t: "N°", w: "22%" },
-                { t: "Kg x paq", w: "44%" },
-                { t: "Cant", w: "34%" },
-              ]}
-              filas={FILAS_PESOS}
+        {imprime ? (
+          <Bloque n={n++} titulo="IMPRESIÓN" maquina={d.maquinas.impresion ?? o(i.maquina)} qr={d.qr.impresion}>
+            <View style={s.pares}>
+              <Par k="Colores / caras" v={`${i.colores} / ${i.caras}`} />
+              <Par k="Cilindro Ø" v={o(i.cilindro, " cm")} />
+              <Par k="Bolsas x vuelta" v={i.posturas === null ? "Continuo" : String(i.posturas)} />
+              <Par k="Colores" v={tintasTexto(i)} w="100%" />
+              <Par k="Caras iguales" v={o(i.carasIguales)} />
+              <Par k="Postura" v={o(i.postura)} />
+              <Par k="T. montado" v={formatearMinutos(c.tiempoMontadoMin)} />
+            </View>
+            <View style={s.checks}>
+              <Check texto="Taco reg." marcado={i.tacoReg} />
+              <Check texto="Taco GP" marcado={i.tacoGp} />
+              <Check texto="Info adic." marcado={i.infoAdic} />
+              <Check texto="Ab. 1 lado" marcado={i.abierto1Lado} />
+              <Check texto="Refilado" marcado={i.refilado} />
+              <Check texto="Otros" marcado={i.otros} />
+            </View>
+            <Tiempo
+              min={c.tiempoImpresionTotalMin}
+              detalle={`montado ${formatearMinutos(c.tiempoMontadoMin)} + impresión ${formatearMinutos(c.tiempoImpresionMin)}`}
             />
-            <View style={[s.tr, { borderWidth: 1, borderColor: LINEA, borderTopWidth: 0 }]}>
-              <Text style={[s.td, { width: "22%", fontFamily: "Helvetica-Bold" }]}>Total</Text>
-              <Text style={[s.td, { width: "44%" }]}> </Text>
-              <Text style={[s.td, { width: "34%" }]}> </Text>
+            <Carga hecho="Mts hechos" />
+            <Nota texto={i.nota} />
+          </Bloque>
+        ) : null}
+
+        {confecciona ? (
+          <Bloque
+            n={n++}
+            titulo="CONFECCIÓN"
+            maquina={d.maquinas.confeccion ? `${d.maquinas.confeccion} · ${cf.tipo}` : cf.tipo}
+            etiquetaMaquina={d.maquinas.confeccion ? "Máquina" : "Tipo"}
+            qr={d.qr.confeccion}
+          >
+            <View style={s.pares}>
+              <Par k="Ancho x largo" v={`${n2.format(c.ancho)} x ${c.largo === null ? PUNTOS : n2.format(c.largo)} cm`} />
+              <Par k="Bolsas aprox." v={c.bolsasAprox > 0 ? n0.format(c.bolsasAprox) : PUNTOS} />
+              <Par k="Velocidad" v={`${n0.format(r.unidPorMinutoConfeccion)} u/min`} />
+              <Par k="Refilado" v={o(cf.refilado)} />
+              <Par k="Abierto" v={o(cf.abierto)} />
+              <Par k="Perforación" v={o(cf.perforacion)} />
+              <Par k="Adhesivo" v={o(cf.adhesivo)} />
+              <Par k="Ultrasonido" v={o(cf.ultrasonido)} />
+              <Par k="Troquelado" v={o(cf.troquelado)} />
+              <Par k="Troquel manual" v={o(cf.troquelManual)} />
+              <Par k="Pista" v={cf.pista} />
+            </View>
+            <Tiempo min={c.tiempoConfeccionMin} />
+            <Carga hecho="Bolsas hechas" />
+            <Nota texto={cf.nota} />
+          </Bloque>
+        ) : null}
+
+        <View style={s.bloque} wrap={false}>
+          <Text style={s.numBloque}>{n++}</Text>
+          <View style={s.cuerpo}>
+            <Text style={[s.tituloTexto, { marginBottom: 2 }]}>EMBALAJE</Text>
+            <View style={s.pares}>
+              <Par k="Tipo" v={em.tipo === "Bob" ? "Bobina" : "Bolsa"} w="50%" />
+              <Par k="Medida" v={medidaTexto(datos, c)} w="50%" />
+              <Par k="Paq. individual" v={`${n0.format(r.unidPaqueteInd)} u · ${n2.format(c.kgPorPaqueteEmbalaje)} kg`} w="50%" />
+              <Par k="Paq. grande" v={`${n0.format(r.unidPaqueteGde)} u · ${n2.format(c.kgPorPaqueteGde)} kg`} w="50%" />
+              <Par k="Total paquetes" v={c.totalPaquetesGde > 0 ? n1.format(c.totalPaquetesGde) : PUNTOS} w="50%" />
+              <Par k="Funda" v={`${o(em.funda)} · ${o(em.fundaMedida)}`} w="50%" />
+              <Par k="Pallet" v={o(em.pallet)} w="50%" />
+              <Par k="Para envío" v={siNo(em.envioTransporte)} w="50%" />
             </View>
           </View>
+          {d.muestra && (
+            <View style={{ borderLeftWidth: 1, borderLeftColor: GRIS, padding: 3 }}>
+              <Text style={[s.etiqueta, { marginBottom: 2 }]}>Muestra</Text>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- el Image de react-pdf no tiene alt */}
+              <Image src={d.muestra} style={s.muestra} />
+            </View>
+          )}
+        </View>
+
+        <View style={s.etapas} wrap={false}>
+          {ETAPAS_PLANILLA.map((t) => (
+            <View key={t} style={s.etapa}>
+              <Check texto={t} />
+              <Text style={s.etapaFirma}>fecha y firma</Text>
+            </View>
+          ))}
         </View>
 
         <View style={s.pie} fixed>
-          <View style={s.firmas}>
-            <Text style={s.firma}>Ejecutado</Text>
-            <Text style={{ fontSize: 7.5, fontFamily: "Helvetica-Bold", color: VERDE }}>
-              Tiempo estimado de trabajo completo: {formatearMinutos(c.tiempoTotalMin)}
-            </Text>
-            <Text style={s.firma}>Aprobado</Text>
-          </View>
+          <Text style={{ fontFamily: "Helvetica-Bold", color: VERDE, marginBottom: 2 }}>
+            Tiempo estimado de trabajo completo: {formatearMinutos(c.tiempoTotalMin)}
+          </Text>
           <Text>
             {EMPRESA.telefono} - {EMPRESA.direccion} · {EMPRESA.emails}
           </Text>

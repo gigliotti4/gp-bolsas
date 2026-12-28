@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  agruparPorMaquina,
+  SIN_MAQUINA,
   codigoExtrusoraDeOt,
+  elegirMaquinaAsignada,
   elegirMaquinaInicio,
   elegirOperario,
   extrusionDeTercero,
   FUERA_DE_PLANTA,
   horasSemana,
+  maquinaAlPasarAProduccion,
   maquinaDesdeCampos,
   maquinaSchema,
   maquinasDelSector,
@@ -169,5 +173,47 @@ describe("operariosDelSector y elegirOperario", () => {
     expect(elegirOperario("2", gente, "extrusion").ok).toBe(false);
     expect(elegirOperario("4", gente, "extrusion").ok).toBe(false);
     expect(elegirOperario("99", gente, "extrusion").ok).toBe(false);
+  });
+});
+
+describe("maquinaAlPasarAProduccion", () => {
+  it("asigna la extrusora propia que pide la OT", () => {
+    expect(maquinaAlPasarAProduccion(PLANTA, "2")).toBe(2);
+    expect(maquinaAlPasarAProduccion(PLANTA, "1 + MicroPerf")).toBe(1);
+  });
+  it("sin numero, de un tercero o inexistente queda sin asignar", () => {
+    expect(maquinaAlPasarAProduccion(PLANTA, null)).toBeNull();
+    expect(maquinaAlPasarAProduccion(PLANTA, "Unifilm")).toBeNull();
+    expect(maquinaAlPasarAProduccion(PLANTA, "9")).toBeNull();
+  });
+});
+
+describe("elegirMaquinaAsignada", () => {
+  it("vacio quita la maquina", () => {
+    expect(elegirMaquinaAsignada("", PLANTA, "impresion")).toEqual({ ok: true, maquinaId: null });
+  });
+  it("acepta una maquina activa del sector", () => {
+    expect(elegirMaquinaAsignada("5", PLANTA, "impresion")).toEqual({ ok: true, maquinaId: 5 });
+  });
+  it("rechaza otra del sector, una desactivada o fuera de planta", () => {
+    expect(elegirMaquinaAsignada("1", PLANTA, "impresion").ok).toBe(false);
+    expect(elegirMaquinaAsignada("8", PLANTA, "confeccion").ok).toBe(false);
+    expect(elegirMaquinaAsignada(FUERA_DE_PLANTA, PLANTA, "extrusion").ok).toBe(false);
+  });
+});
+
+describe("agruparPorMaquina", () => {
+  it("agrupa por maquina, conserva el orden de cada grupo y deja sin asignar al final", () => {
+    const g = agruparPorMaquina([
+      { id: 1, maquina: null },
+      { id: 2, maquina: "Extrusora 2" },
+      { id: 3, maquina: "Extrusora 1" },
+      { id: 4, maquina: "Extrusora 2" },
+    ]);
+    expect(g.map((x) => [x.maquina, x.tareas.map((t) => t.id)])).toEqual([
+      ["Extrusora 1", [3]],
+      ["Extrusora 2", [2, 4]],
+      [SIN_MAQUINA, [1]],
+    ]);
   });
 });

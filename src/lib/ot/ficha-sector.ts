@@ -14,7 +14,38 @@ const n2 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 const sd = (v: string | number | null) => (v === null || v === "" ? "—" : String(v));
 const kg = (v: number) => `${n2.format(v)} kg`;
 
+/** Renglones optativos del Excel nuevo (prioridad, codigos, nota del sector): solo si estan cargados. */
+function extras(filas: [string, string | null | undefined | false][]): [string, string][] {
+  return filas.filter((f): f is [string, string] => typeof f[1] === "string" && f[1].trim() !== "");
+}
+
 export function fichaSector(d: OtDatos, c: OtCalculo, sector: Sector): [string, string][] {
+  const urgente: [string, string][] = d.prioridad === "Urgente" ? [["Prioridad", "URGENTE"]] : [];
+  return [...urgente, ...fichaBase(d, c, sector), ...extrasSector(d, sector)];
+}
+
+function extrasSector(d: OtDatos, sector: Sector): [string, string][] {
+  const e = d.extrusion;
+  switch (sector) {
+    case "extrusion":
+      return extras([
+        ["Kg pedido", e.kgPedido ? kg(e.kgPedido) : null],
+        ["Código del material", e.codigoMaterial],
+        ["Código del lineal", e.codigoLineal],
+        ["Master color", [e.masterColor, e.codigoMaster && `cód. ${e.codigoMaster}`].filter(Boolean).join(" · ")],
+        ["Nota", e.nota],
+      ]);
+    case "impresion":
+      return extras([
+        ["Máquina", d.impresion.maquina],
+        ["Nota", d.impresion.nota],
+      ]);
+    case "confeccion":
+      return extras([["Nota", d.confeccion.nota]]);
+  }
+}
+
+function fichaBase(d: OtDatos, c: OtCalculo, sector: Sector): [string, string][] {
   switch (sector) {
     case "extrusion":
       return [

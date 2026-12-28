@@ -66,6 +66,33 @@ export function maquinaSugerida(maquinas: readonly MaquinaMinima[], sector: Sect
 }
 
 /**
+ * Maquina que se asigna sola a la extrusion al pasar la OT a produccion: la
+ * extrusora propia que pide la OT ("1", "2 + Extruder Banda"), si esta activa.
+ * Sin numero (un tercero o sin definir) queda sin asignar.
+ */
+export function maquinaAlPasarAProduccion(maquinas: readonly MaquinaMinima[], maquinaOt: string | null | undefined): number | null {
+  const codigo = codigoExtrusoraDeOt(maquinaOt);
+  if (!codigo) return null;
+  return maquinasDelSector(maquinas, "extrusion").find((m) => m.codigo === codigo)?.id ?? null;
+}
+
+/**
+ * Valida la maquina que se le asigna a una etapa pendiente, antes de iniciarla,
+ * para ordenar la cola por maquina. Vacio = sin asignar.
+ */
+export function elegirMaquinaAsignada(
+  valor: string | null | undefined,
+  maquinas: readonly MaquinaMinima[],
+  sector: Sector,
+): { ok: true; maquinaId: number | null } | { ok: false; error: string } {
+  const v = (valor ?? "").trim();
+  if (v === "") return { ok: true, maquinaId: null };
+  const m = maquinasDelSector(maquinas, sector).find((x) => x.id === Number(v));
+  if (!m) return { ok: false, error: "Esa máquina no es de este sector o está desactivada." };
+  return { ok: true, maquinaId: m.id };
+}
+
+/**
  * Valida la maquina que manda la tablet al iniciar una etapa. Si el sector
  * tiene maquinas activas hay que elegir una; en extrusion ademas se acepta
  * "fuera de planta" (lo hace un tercero) y queda sin maquina.
@@ -170,4 +197,22 @@ export function maquinaDesdeCampos(campos: {
     horasPorDia: campos.horasPorDia ?? undefined,
     diasPorSemana: campos.diasPorSemana ?? undefined,
   });
+}
+
+/** Grupo de la cola sin maquina asignada: va al final. */
+export const SIN_MAQUINA = "Sin máquina asignada";
+
+/**
+ * Separa la cola por maquina asignada (en el orden de la lista, que es por
+ * entrega), con los grupos por nombre de maquina y "sin asignar" al final.
+ */
+export function agruparPorMaquina<T extends { maquina: string | null }>(tareas: readonly T[]): { maquina: string; tareas: T[] }[] {
+  const grupos = new Map<string, T[]>();
+  for (const t of tareas) {
+    const k = t.maquina ?? SIN_MAQUINA;
+    grupos.set(k, [...(grupos.get(k) ?? []), t]);
+  }
+  return [...grupos.entries()]
+    .sort(([a], [b]) => (a === SIN_MAQUINA ? 1 : b === SIN_MAQUINA ? -1 : a.localeCompare(b, "es", { numeric: true })))
+    .map(([maquina, ts]) => ({ maquina, tareas: ts }));
 }

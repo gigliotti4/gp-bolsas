@@ -218,6 +218,16 @@ const ETIQUETAS_OT: Record<string, string> = {
   "impresion.tacoGp": "Impresión · Taco GP",
   "impresion.infoAdic": "Impresión · Info adicional",
   "confeccion.troquelManual": "Confección · Troquel manual",
+  prioridad: "Prioridad",
+  "extrusion.kgPedido": "Extrusión · Kg pedido",
+  "extrusion.codigoMaterial": "Extrusión · Código del material",
+  "extrusion.codigoLineal": "Extrusión · Código del lineal",
+  "extrusion.masterColor": "Extrusión · Master color",
+  "extrusion.codigoMaster": "Extrusión · Código del master",
+  "extrusion.nota": "Extrusión · Nota",
+  "impresion.maquina": "Impresión · Máquina",
+  "impresion.nota": "Impresión · Nota",
+  "confeccion.nota": "Confección · Nota",
 };
 
 /** Cambios de una OT al editarla: cabecera y todos los datos de la planilla. */

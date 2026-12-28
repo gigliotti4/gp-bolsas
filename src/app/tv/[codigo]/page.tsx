@@ -103,7 +103,7 @@ async function Pantalla({ params }: { params: PageProps<"/tv/[codigo]">["params"
                 d={d}
                 sector={sector}
                 hoy={hoy}
-                proxima={sector === "extrusion" ? r.paraHacer.find((t) => d.sugeridas.get(t.etapa.id) === maquina.nombre) : undefined}
+                proxima={r.paraHacer.find((t) => d.sugeridas.get(t.etapa.id) === maquina.nombre)}
               />
             ))}
             {r.sinMaquina.length > 0 && (

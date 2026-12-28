@@ -7,6 +7,7 @@ import { datoClaveSector } from "@/lib/ot/ficha-sector";
 import { fechaCorta, fechaIso } from "@/lib/ot/formato";
 import { ETIQUETA_ESTADO_ETAPA, ETIQUETA_SECTOR, SECTORES } from "@/lib/ot/opciones";
 import { colaSector, type TareaCola } from "@/lib/produccion";
+import { agruparPorMaquina } from "@/lib/maquinas";
 
 export default function ProduccionPage({ searchParams }: PageProps<"/produccion">) {
   return (
@@ -37,7 +38,7 @@ function Tarjeta({ t, hoy }: { t: TareaCola; hoy: string }) {
       <p className="text-base">{t.orden.trabajo}</p>
       {t.maquina && (
         <p className="text-base font-semibold text-strong">
-          {t.maquina}
+          {t.etapa.estado === "pendiente" ? `Máquina: ${t.maquina}` : t.maquina}
           {t.operario && ` · ${t.operario}`}
         </p>
       )}
@@ -119,7 +120,13 @@ async function Cola({ searchParams }: { searchParams: PageProps<"/produccion">["
         )}
       </div>
       <Seccion titulo="En curso" tareas={enCurso} hoy={hoy} vacio="No hay ninguna tarea en curso." />
-      <Seccion titulo="Para hacer" tareas={paraHacer} hoy={hoy} vacio="No hay tareas esperando. Buen momento para un mate." />
+      {paraHacer.some((t) => t.maquina) ? (
+        agruparPorMaquina(paraHacer).map((g) => (
+          <Seccion key={g.maquina} titulo={`Para hacer · ${g.maquina}`} tareas={g.tareas} hoy={hoy} vacio="" />
+        ))
+      ) : (
+        <Seccion titulo="Para hacer" tareas={paraHacer} hoy={hoy} vacio="No hay tareas esperando. Buen momento para un mate." />
+      )}
       {proximas.length > 0 && <Seccion titulo="Próximas" tareas={proximas} hoy={hoy} vacio="" />}
     </div>
   );

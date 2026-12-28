@@ -6,7 +6,7 @@ import { codigoNuevoParaCliente, numeroClienteIpn, parsearCodigoArticulo } from 
 import { numeroDeTexto } from "@/lib/facturacion";
 import { calcularOt, type OtCalculo } from "@/lib/ot/calculo";
 import { formatearMinutos } from "@/lib/ot/formato";
-import { ordenSchema, type OrdenPayload } from "@/lib/ot/input";
+import { ordenSchema, PRIORIDADES_OT, type OrdenPayload } from "@/lib/ot/input";
 import {
   ABIERTOS,
   ADHESIVOS,
@@ -50,6 +50,7 @@ type Form = {
   codigoInterno: string;
   fechaEntrega: string;
   descripcionMaterial: string;
+  prioridad: string;
   extrusion: {
     maquina: string;
     medida: string;
@@ -64,6 +65,12 @@ type Form = {
     pctLineal: string;
     pctMaster: string;
     gradoMaster: string;
+    kgPedido: string;
+    codigoMaterial: string;
+    codigoLineal: string;
+    masterColor: string;
+    codigoMaster: string;
+    nota: string;
   };
   impresion: {
     cilindro: string;
@@ -81,6 +88,8 @@ type Form = {
     abierto1Lado: boolean;
     refilado: boolean;
     otros: boolean;
+    maquina: string;
+    nota: string;
   };
   confeccion: {
     tipo: string;
@@ -94,6 +103,7 @@ type Form = {
     /** Solo sin cilindro. */
     largo: string;
     pista: string;
+    nota: string;
   };
   embalaje: { tipo: string; funda: string; fundaMedida: string; pallet: string; envioTransporte: boolean };
   nota: string;
@@ -109,6 +119,8 @@ const numONull = (t: string) => (t.trim() === "" ? null : num(t));
 /** Vacio = el valor por defecto; ilegible = NaN, para que el schema avise en vez de guardar el defecto. */
 const numO = (t: string, defecto: number) => (t.trim() === "" ? defecto : num(t));
 const oNull = (t: string) => (t === "" ? null : t);
+/** Campo nuevo y optativo: vacio no se guarda, asi las OT viejas no muestran cambios en el historial al editarlas. */
+const opt = (t: string) => (t.trim() === "" ? undefined : t.trim());
 
 function aForm(p: OrdenPayload): Form {
   const d = p.datos;
@@ -119,6 +131,7 @@ function aForm(p: OrdenPayload): Form {
     codigoInterno: p.codigoInterno,
     fechaEntrega: p.fechaEntrega,
     descripcionMaterial: d.descripcionMaterial,
+    prioridad: d.prioridad ?? "Normal",
     extrusion: {
       maquina: txt(d.extrusion.maquina),
       medida: d.extrusion.medida > 0 ? txt(d.extrusion.medida) : "",
@@ -133,6 +146,12 @@ function aForm(p: OrdenPayload): Form {
       pctLineal: txt(d.extrusion.pctLineal),
       pctMaster: txt(d.extrusion.pctMaster),
       gradoMaster: txt(d.extrusion.gradoMaster),
+      kgPedido: txt(d.extrusion.kgPedido),
+      codigoMaterial: d.extrusion.codigoMaterial ?? "",
+      codigoLineal: d.extrusion.codigoLineal ?? "",
+      masterColor: d.extrusion.masterColor ?? "",
+      codigoMaster: d.extrusion.codigoMaster ?? "",
+      nota: d.extrusion.nota ?? "",
     },
     impresion: {
       cilindro: txt(d.impresion.cilindro),
@@ -148,6 +167,8 @@ function aForm(p: OrdenPayload): Form {
       abierto1Lado: d.impresion.abierto1Lado,
       refilado: d.impresion.refilado,
       otros: d.impresion.otros,
+      maquina: d.impresion.maquina ?? "",
+      nota: d.impresion.nota ?? "",
     },
     confeccion: {
       tipo: d.confeccion.tipo,
@@ -160,6 +181,7 @@ function aForm(p: OrdenPayload): Form {
       troquelManual: txt(d.confeccion.troquelManual),
       largo: txt(d.confeccion.largo),
       pista: d.confeccion.pista,
+      nota: d.confeccion.nota ?? "",
     },
     embalaje: {
       tipo: d.embalaje.tipo,
@@ -194,6 +216,7 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
     fechaEntrega: f.fechaEntrega,
     datos: {
       descripcionMaterial: f.descripcionMaterial,
+      prioridad: f.prioridad === "Urgente" ? "Urgente" : undefined,
       extrusion: {
         maquina: oNull(f.extrusion.maquina),
         medida: num(f.extrusion.medida),
@@ -209,6 +232,12 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         pctLineal: numO(f.extrusion.pctLineal, 0),
         pctMaster: numO(f.extrusion.pctMaster, 0),
         gradoMaster: oNull(f.extrusion.gradoMaster),
+        kgPedido: f.extrusion.kgPedido.trim() === "" ? undefined : num(f.extrusion.kgPedido),
+        codigoMaterial: opt(f.extrusion.codigoMaterial),
+        codigoLineal: opt(f.extrusion.codigoLineal),
+        masterColor: opt(f.extrusion.masterColor),
+        codigoMaster: opt(f.extrusion.codigoMaster),
+        nota: opt(f.extrusion.nota),
       },
       impresion: {
         cilindro: numONull(f.impresion.cilindro),
@@ -227,6 +256,8 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         abierto1Lado: f.impresion.abierto1Lado,
         refilado: f.impresion.refilado,
         otros: f.impresion.otros,
+        maquina: opt(f.impresion.maquina),
+        nota: opt(f.impresion.nota),
       },
       confeccion: {
         tipo: f.confeccion.tipo,
@@ -240,6 +271,7 @@ function aPayload(f: Form, fijos: { presupuestoId: number | null; presupuestoIte
         // Con cilindro el largo es opcional: vacio, sale del cilindro / posturas.
         largo: numONull(f.confeccion.largo),
         pista: f.confeccion.pista,
+        nota: opt(f.confeccion.nota),
       },
       embalaje: {
         tipo: f.embalaje.tipo,
@@ -548,6 +580,9 @@ export function EditorOrden({
           <Campo etiqueta="Fecha de entrega *">
             <input type="date" value={f.fechaEntrega} onChange={(ev) => set("fechaEntrega", ev.target.value)} className="input" />
           </Campo>
+          <Campo etiqueta="Prioridad">
+            <Sel valor={f.prioridad} onChange={(v) => set("prioridad", v)} opciones={PRIORIDADES_OT} />
+          </Campo>
           <Campo etiqueta="Trabajo *" ancho="col-span-2 lg:col-span-3">
             <input value={f.trabajo} onChange={(ev) => set("trabajo", ev.target.value)} className="input" />
           </Campo>
@@ -573,11 +608,17 @@ export function EditorOrden({
           <Campo etiqueta="Metros *">
             <Num valor={e.metros} onChange={(v) => setE("metros", v)} />
           </Campo>
+          <Campo etiqueta="Kg pedido">
+            <Num valor={e.kgPedido} onChange={(v) => setE("kgPedido", v)} />
+          </Campo>
           <Campo etiqueta="Mts por bobina">
             <Num valor={e.mtsPorBobina} onChange={(v) => setE("mtsPorBobina", v)} />
           </Campo>
           <Campo etiqueta="Material">
             <Sel valor={e.material} onChange={(v) => setE("material", v)} opciones={MATERIALES_OT} vacio="Sin definir" />
+          </Campo>
+          <Campo etiqueta="Código del material">
+            <input value={e.codigoMaterial} onChange={(ev) => setE("codigoMaterial", ev.target.value)} maxLength={30} className="input" />
           </Campo>
           <Campo etiqueta="Color">
             <Sel valor={e.color} onChange={(v) => setE("color", v)} opciones={COLORES_FILM} vacio="Sin definir" />
@@ -602,15 +643,30 @@ export function EditorOrden({
           <Campo etiqueta="% lineal">
             <Num valor={e.pctLineal} onChange={(v) => setE("pctLineal", v)} />
           </Campo>
+          <Campo etiqueta="Código del lineal">
+            <input value={e.codigoLineal} onChange={(ev) => setE("codigoLineal", ev.target.value)} maxLength={30} className="input" />
+          </Campo>
           <Campo etiqueta="% master">
             <Num valor={e.pctMaster} onChange={(v) => setE("pctMaster", v)} lista={PCT_MASTER_SUGERIDOS} id="pct-master" />
           </Campo>
           <Campo etiqueta="Grado / master">
             <Sel valor={e.gradoMaster} onChange={(v) => setE("gradoMaster", v)} opciones={GRADOS_MASTER} vacio="Sin definir" />
           </Campo>
+          <Campo etiqueta="Master color">
+            <input value={e.masterColor} onChange={(ev) => setE("masterColor", ev.target.value)} maxLength={40} className="input" />
+          </Campo>
+          <Campo etiqueta="Código del master">
+            <input value={e.codigoMaster} onChange={(ev) => setE("codigoMaster", ev.target.value)} maxLength={30} className="input" />
+          </Campo>
+          <Campo etiqueta="Nota para extrusión" ancho="col-span-2 sm:col-span-4 lg:col-span-6">
+            <input value={e.nota} onChange={(ev) => setE("nota", ev.target.value)} maxLength={500} className="input" />
+          </Campo>
         </Seccion>
 
         <Seccion titulo="Impresión">
+          <Campo etiqueta="Máquina impresora">
+            <input value={i.maquina} onChange={(ev) => setI("maquina", ev.target.value)} maxLength={40} className="input" />
+          </Campo>
           <Campo etiqueta="Cilindro (cm)">
             <Num valor={i.cilindro} onChange={(v) => setI("cilindro", v)} lista={CILINDROS_SUGERIDOS} id="cilindros" />
           </Campo>
@@ -652,6 +708,9 @@ export function EditorOrden({
             <Check etiqueta="Refilado" valor={i.refilado} onChange={(v) => setI("refilado", v)} />
             <Check etiqueta="Otros" valor={i.otros} onChange={(v) => setI("otros", v)} />
           </div>
+          <Campo etiqueta="Nota para impresión" ancho="col-span-2 sm:col-span-4 lg:col-span-6">
+            <input value={i.nota} onChange={(ev) => setI("nota", ev.target.value)} maxLength={500} className="input" />
+          </Campo>
         </Seccion>
 
         <Seccion titulo="Confección">
@@ -690,6 +749,9 @@ export function EditorOrden({
           </Campo>
           <Campo etiqueta="Pista">
             <Sel valor={c.pista} onChange={(v) => setC("pista", v)} opciones={PISTAS} />
+          </Campo>
+          <Campo etiqueta="Nota para confección" ancho="col-span-2 sm:col-span-4 lg:col-span-6">
+            <input value={c.nota} onChange={(ev) => setC("nota", ev.target.value)} maxLength={500} className="input" />
           </Campo>
         </Seccion>
 

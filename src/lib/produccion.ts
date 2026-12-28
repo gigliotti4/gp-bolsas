@@ -37,7 +37,7 @@ export type TareaCola = {
     calculo: OtCalculo;
   };
   cliente: string;
-  /** Maquina en la que se esta trabajando (null si no se inicio o la hace un tercero). */
+  /** Maquina de la etapa: en la que se trabaja o, si no arranco, la asignada (null si no tiene o la hace un tercero). */
   maquina: string | null;
   /** Quien trabaja ahora (tramo abierto), si se cargo. */
   operario: string | null;

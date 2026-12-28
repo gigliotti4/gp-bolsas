@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { articulos, clientes, ordenesTrabajo, otEtapas, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
+import { articulos, clientes, maquinas, ordenesTrabajo, otEtapas, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { ETIQUETA_ESTADO_PRESUPUESTO, generaOt, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { numeroClienteIpn, numeroClienteTexto, numeroParaClienteNuevo, parsearCodigoArticulo } from "@/lib/articulos-ipn";
@@ -24,6 +24,7 @@ import { prefijoMes, ultimoNumero, siguienteNumero } from "@/lib/ot/numero";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, type EstadoOt } from "@/lib/ot/opciones";
 import { cambiosOt, diferencias, resumenEdicion } from "@/lib/historial";
 import { registrarHistorial } from "@/lib/historial-datos";
+import { elegirMaquinaAsignada, maquinaAlPasarAProduccion, type MaquinaMinima } from "@/lib/maquinas";
 
 export type GuardarOrdenState = { error?: string } | undefined;
 
@@ -381,7 +382,11 @@ export async function pasarAProduccion(_prev: ProduccionState, formData: FormDat
       .returning({ id: ordenesTrabajo.id });
     if (filas.length === 0) return false;
     const nuevas = etapasNuevas(o.datos);
-    await tx.insert(otEtapas).values(nuevas.map((e) => ({ ...e, ordenId: id })));
+    // La extrusion arranca asignada a la extrusora que pide la OT; el resto se asigna despues.
+    const extrusora = maquinaAlPasarAProduccion(await listaMaquinas(), o.datos.extrusion.maquina);
+    await tx
+      .insert(otEtapas)
+      .values(nuevas.map((e) => ({ ...e, ordenId: id, maquinaId: e.sector === "extrusion" ? extrusora : null })));
     await registrarHistorial(tx, {
       entidad: "ot",
       entidadId: id,
@@ -621,4 +626,72 @@ export async function quitarImagenOrden(formData: FormData) {
   });
   revalidatePath(`/ordenes/${img.ordenId}`);
   revalidatePath("/produccion", "layout");
+}
+
+async function listaMaquinas(): Promise<MaquinaMinima[]> {
+  return db
+    .select({
+      id: maquinas.id,
+      sector: maquinas.sector,
+      nombre: maquinas.nombre,
+      codigo: maquinas.codigo,
+      activa: maquinas.activa,
+      principal: maquinas.principal,
+      orden: maquinas.orden,
+    })
+    .from(maquinas);
+}
+
+export type AsignarMaquinaState = { error?: string; ok?: boolean } | undefined;
+
+/**
+ * Asigna (o quita) la maquina de una etapa pendiente, antes de iniciarla: la
+ * cola de la tablet y la tele la ordenan por maquina y al iniciar se propone
+ * esa. Una etapa ya iniciada no se toca: su maquina la elige la tablet.
+ */
+export async function asignarMaquinaEtapa(_prev: AsignarMaquinaState, formData: FormData): Promise<AsignarMaquinaState> {
+  const usuario = await requerirPermiso("ordenes.editar", "produccion.control");
+  const etapaId = Number(formData.get("etapaId"));
+  if (!Number.isInteger(etapaId)) return { error: "Etapa inválida." };
+  const [etapa] = await db
+    .select({ id: otEtapas.id, ordenId: otEtapas.ordenId, sector: otEtapas.sector, estado: otEtapas.estado, maquinaId: otEtapas.maquinaId, estadoOt: ordenesTrabajo.estado })
+    .from(otEtapas)
+    .innerJoin(ordenesTrabajo, eq(otEtapas.ordenId, ordenesTrabajo.id))
+    .where(eq(otEtapas.id, etapaId))
+    .limit(1);
+  if (!etapa) return { error: "La etapa no existe." };
+  if (etapa.estadoOt !== "en_produccion" || etapa.estado !== "pendiente") {
+    return { error: "Solo se asigna la máquina de una etapa que todavía no arrancó." };
+  }
+  const lista = await listaMaquinas();
+  const elegida = elegirMaquinaAsignada(String(formData.get("maquina") ?? ""), lista, etapa.sector);
+  if (!elegida.ok) return { error: elegida.error };
+  if (elegida.maquinaId === etapa.maquinaId) return { ok: true };
+
+  const nombre = (mid: number | null) => lista.find((m) => m.id === mid)?.nombre ?? null;
+  const ok = await db.transaction(async (tx) => {
+    const filas = await tx
+      .update(otEtapas)
+      .set({ maquinaId: elegida.maquinaId, actualizadoEn: new Date() })
+      .where(and(eq(otEtapas.id, etapaId), eq(otEtapas.estado, "pendiente")))
+      .returning({ id: otEtapas.id });
+    if (filas.length === 0) return false;
+    const nueva = nombre(elegida.maquinaId);
+    await registrarHistorial(tx, {
+      entidad: "ot",
+      entidadId: etapa.ordenId,
+      accion: "etapa",
+      usuarioId: usuario.id,
+      resumen: nueva
+        ? `Asignó ${ETIQUETA_SECTOR[etapa.sector]} a ${nueva}`
+        : `Quitó la máquina asignada a ${ETIQUETA_SECTOR[etapa.sector]}`,
+      cambios: [{ campo: `${ETIQUETA_SECTOR[etapa.sector]} · Máquina`, antes: nombre(etapa.maquinaId) ?? "—", despues: nueva ?? "—" }],
+    });
+    return true;
+  });
+  if (!ok) return { error: "La etapa arrancó mientras tanto. Recargá la página." };
+
+  revalidatePath(`/ordenes/${etapa.ordenId}`);
+  revalidatePath("/produccion");
+  return { ok: true };
 }

@@ -31,6 +31,10 @@ export type { OtCalculo } from "./calculo";
 
 const texto = (max: number) => z.string().trim().max(max, `Máximo ${max} caracteres.`);
 
+/** Prioridad de la OT (Excel nuevo de la planta). Las OT viejas no la traen: valen "Normal". */
+export const PRIORIDADES_OT = ["Normal", "Urgente"] as const;
+export type PrioridadOt = (typeof PRIORIDADES_OT)[number];
+
 export const rendimientosSchema = z.object({
   kgPorHoraExtrusion: z.number().positive("Los kg por hora deben ser mayores a 0."),
   minPorColorMontaje: z.number().min(0),
@@ -58,6 +62,7 @@ export const otDatosSchema = z
   .object({
     /** D11: descripcion libre del producto. */
     descripcionMaterial: texto(300),
+    prioridad: z.enum(PRIORIDADES_OT).optional(),
     extrusion: z.object({
       maquina: z.enum(MAQUINAS_EXTRUSION).nullable(), // F14
       medida: z.number({ error: "Ingresá la medida." }).positive("La medida debe ser mayor a 0.").max(300, "La medida máxima es 300 cm."), // D15
@@ -73,6 +78,15 @@ export const otDatosSchema = z
       pctLineal: z.number({ error: "Ingresá el % lineal." }).min(0, "El % lineal va de 0 a 100.").max(100, "El % lineal va de 0 a 100."), // G25
       pctMaster: z.number({ error: "Ingresá el % master." }).min(0, "El % master va de 0 a 100.").max(100, "El % master va de 0 a 100."), // G27
       gradoMaster: z.enum(GRADOS_MASTER).nullable(), // B65
+      /** Lo que pidio el cliente en kg (referencia; los kg a extruir salen de los metros). */
+      kgPedido: z.number().positive("Los kg pedidos deben ser mayores a 0.").max(1_000_000).nullable().optional(),
+      /** Codigos de materia prima del Excel nuevo ("220"). Texto libre. */
+      codigoMaterial: texto(30).optional(),
+      codigoLineal: texto(30).optional(),
+      masterColor: texto(40).optional(),
+      codigoMaster: texto(30).optional(),
+      /** Nota para el sector (sale en su bloque del PDF y en la tablet). */
+      nota: texto(500).optional(),
     })
       // El resto es polietileno: si lineal + master pasan de 100, el kg de material da negativo.
       .refine((e) => e.pctLineal + e.pctMaster <= 100, { path: ["pctMaster"], message: "El % lineal más el % master no pueden pasar de 100." }),
@@ -91,6 +105,9 @@ export const otDatosSchema = z
       abierto1Lado: z.boolean(), // O31
       refilado: z.boolean(), // O32
       otros: z.boolean(), // O33
+      /** Maquina impresora (texto libre, como el Excel nuevo). */
+      maquina: texto(40).optional(),
+      nota: texto(500).optional(),
     }),
     confeccion: z.object({
       tipo: z.enum(CONFECCIONES_OT), // K43
@@ -104,6 +121,7 @@ export const otDatosSchema = z
       troquelado: z.enum(SI_NO).nullable(), // K49
       troquelManual: z.enum(SI_NO).nullable(), // P48
       pista: z.enum(PISTAS), // N55
+      nota: texto(500).optional(),
     }),
     embalaje: z.object({
       tipo: z.enum(TIPOS_EMBALAJE), // N60
