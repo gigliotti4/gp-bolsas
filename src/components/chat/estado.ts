@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { INTERVALO_RESUMEN_CHAT_MS, porAvisar, ultimoIdDe, type ConversacionChat, type ResumenChat } from "@/lib/chat";
+import { INTERVALO_RESUMEN_CHAT_MS, porAvisar, ultimoIdDe, type ConversacionChat, type ResumenChat, textoDeMensaje } from "@/lib/chat";
 import { NOTAS_CHAT, sonar } from "@/lib/sonido";
 
 /*
@@ -76,7 +76,7 @@ export async function pedirChat<T>(url: string): Promise<T | null> {
 
 function notificar(c: ConversacionChat, ruta: string) {
   try {
-    const n = new Notification(tituloTarjeta(c), { body: c.ultimo?.texto, tag: `chat-${c.con}`, icon: "/pwa/icono-192.png" });
+    const n = new Notification(tituloTarjeta(c), { body: c.ultimo ? textoDeMensaje(c.ultimo) : undefined, tag: `chat-${c.con}`, icon: "/pwa/icono-192.png" });
     n.onclick = () => {
       window.focus();
       window.location.assign(enlaceChat(ruta, c.con));

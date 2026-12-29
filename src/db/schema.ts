@@ -1029,6 +1029,23 @@ export const chatMensajes = pgTable(
   (t) => [index("chat_mensajes_para_idx").on(t.paraId, t.id), index("chat_mensajes_autor_idx").on(t.autorId, t.paraId, t.id)],
 );
 
+/** Archivo adjunto a un mensaje del chat (uno por mensaje): PDF, JPG o PNG en base64, como los de la OT. */
+export const chatArchivos = pgTable(
+  "chat_archivos",
+  {
+    id: serial("id").primaryKey(),
+    mensajeId: integer("mensaje_id")
+      .notNull()
+      .unique()
+      .references(() => chatMensajes.id, { onDelete: "cascade" }),
+    nombre: text("nombre").notNull(),
+    /** Sacado del contenido (`mimeDeContenido`), no del navegador. */
+    mime: text("mime").notNull(),
+    tamano: integer("tamano").notNull(),
+    datos: text("datos").notNull(),
+  },
+);
+
 /** Hasta que mensaje leyo cada usuario en cada conversacion (`con` = el otro usuario, 0 = sala general). */
 export const chatLecturas = pgTable(
   "chat_lecturas",

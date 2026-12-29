@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, Send, Volume2, VolumeX } from "lucide-react";
-import { enviarMensaje, marcarLeido } from "@/app/chat/actions";
+import { ArrowLeft, Check, CheckCheck, FileText, Paperclip, Send, Smile, Volume2, VolumeX } from "lucide-react";
+import { avisarEscribiendo, enviarArchivo, enviarMensaje, marcarLeido } from "@/app/chat/actions";
+import { ARCHIVO_OT_ACCEPT } from "@/lib/archivo-ot";
 import {
+  AVISO_ESCRIBIENDO_MS,
+  EMOJIS_CHAT,
   INTERVALO_CHAT_MS,
   MAX_TEXTO_CHAT,
   SALA_GENERAL,
   actualizarMensajes,
   cuantosEnLinea,
   estaEnLinea,
+  tamanoLegible,
+  textoDeMensaje,
+  textoEscribiendo,
   textoPresencia,
   unirMensajes,
   type ConversacionChat,
@@ -108,8 +114,9 @@ export function PantallaChat({ inicial, ruta }: { inicial: number | null; ruta: 
 function vistaPrevia(c: ConversacionChat, yo: number): string {
   const m = c.ultimo;
   if (!m) return "";
-  if (m.autorId === yo) return `Vos: ${m.texto}`;
-  return c.con === SALA_GENERAL ? `${m.autor}: ${m.texto}` : m.texto;
+  const texto = textoDeMensaje(m);
+  if (m.autorId === yo) return `Vos: ${texto}`;
+  return c.con === SALA_GENERAL ? `${m.autor}: ${texto}` : texto;
 }
 
 function Conversacion({
@@ -132,6 +139,11 @@ function Conversacion({
   const [mensajes, setMensajes] = useState<MensajeChat[] | null>(null);
   const [hayMas, setHayMas] = useState(false);
   const [leidos, setLeidos] = useState<ReadonlySet<number>>(new Set());
+  const [escriben, setEscriben] = useState<string[]>([]);
+  const [emojis, setEmojis] = useState(false);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const archivoInput = useRef<HTMLInputElement>(null);
+  const ultimoAviso = useRef(-Infinity);
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -156,6 +168,7 @@ function Conversacion({
         lista = r.mensajes;
         setMensajes((m) => (r.reinicio ? r.mensajes : unirMensajes(m ?? [], p.mensajes)));
         sumarLeidos(setLeidos, p.leidos);
+        setEscriben((e) => (e.join("|") === p.escribiendo.join("|") ? e : p.escribiendo));
         if (r.reinicio) setHayMas(p.hayMas);
         const ultimo = p.mensajes.at(-1)?.id ?? 0;
         if (ultimo > leido && !document.hidden) {
@@ -223,6 +236,54 @@ function Conversacion({
     }
   };
 
+  const enviarAdjunto = async (archivo: File) => {
+    if (enviando) return;
+    setEnviando(true);
+    setError(null);
+    try {
+      const datos = new FormData();
+      datos.set("con", String(con));
+      datos.set("archivo", archivo);
+      datos.set("texto", texto);
+      const r = await enviarArchivo(datos);
+      if (r.error) setError(r.error);
+      else {
+        setTexto("");
+        alFinal.current = true;
+        void traerNuevos.current();
+      }
+    } catch {
+      setError("No se pudo mandar el archivo (hasta 4 MB). Revisá la conexión y probá de nuevo.");
+    } finally {
+      setEnviando(false);
+      if (archivoInput.current) archivoInput.current.value = "";
+    }
+  };
+
+  /** Mientras se tipea, avisa cada pocos segundos que se esta escribiendo (`ahora`: el timeStamp del evento). */
+  const escribir = (valor: string, ahora: number) => {
+    setTexto(valor);
+    if (valor.trim() && ahora - ultimoAviso.current > AVISO_ESCRIBIENDO_MS) {
+      ultimoAviso.current = ahora;
+      avisarEscribiendo(con).catch(() => {});
+    }
+  };
+
+  /** Pone el emoji donde esta el cursor. */
+  const ponerEmoji = (emoji: string, ahora: number) => {
+    const t = area.current;
+    const desde = t?.selectionStart ?? texto.length;
+    const hasta = t?.selectionEnd ?? texto.length;
+    const nuevo = (texto.slice(0, desde) + emoji + texto.slice(hasta)).slice(0, MAX_TEXTO_CHAT);
+    escribir(nuevo, ahora);
+    requestAnimationFrame(() => {
+      t?.focus();
+      t?.setSelectionRange(desde + emoji.length, desde + emoji.length);
+    });
+  };
+
+  const tipea = textoEscribiendo(escriben, con === SALA_GENERAL);
+
   return (
     <section className="flex min-h-0 min-w-0 flex-col" aria-label={`Conversación: ${nombre}`}>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
@@ -231,10 +292,16 @@ function Conversacion({
         </button>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-strong">{nombre}</p>
-          <p className="truncate text-xs text-foreground/70">
-            {presencia && <span className={enLinea ? "font-semibold text-brand" : undefined}>{presencia}</span>}
-            {presencia && " · "}
-            {detalle}
+          <p className="truncate text-xs text-foreground/70" aria-live="polite">
+            {tipea ? (
+              <span className="font-semibold italic text-brand">{tipea}</span>
+            ) : (
+              <>
+                {presencia && <span className={enLinea ? "font-semibold text-brand" : undefined}>{presencia}</span>}
+                {presencia && " · "}
+                {detalle}
+              </>
+            )}
           </p>
         </div>
       </div>
@@ -267,7 +334,8 @@ function Conversacion({
                 {(!previo || fmtDia.format(new Date(previo.creadoEn)) !== dia) && <p className="text-center text-xs text-foreground/70 first-letter:uppercase">{dia}</p>}
                 <div className={`max-w-[85%] rounded-btn border border-line px-3 py-2 text-sm ${mio ? "justify-self-end bg-tint" : "justify-self-start bg-background"}`}>
                   {!mio && con === SALA_GENERAL && <p className="text-xs font-semibold text-brand">{m.autor}</p>}
-                  <p className="whitespace-pre-wrap text-strong [overflow-wrap:anywhere]">{m.texto}</p>
+                  {m.archivo && <Adjunto archivo={m.archivo} />}
+                  {m.texto && <p className="whitespace-pre-wrap text-strong [overflow-wrap:anywhere]">{m.texto}</p>}
                   <p className="flex items-center justify-end gap-1 text-[0.7rem] text-foreground/70">
                     {fmtHora.format(fecha)}
                     {mio &&
@@ -291,11 +359,59 @@ function Conversacion({
             ev.preventDefault();
             void enviar();
           }}
-          className="flex items-end gap-2 border-t border-line p-3"
+          className="relative flex items-end gap-2 border-t border-line p-3"
         >
+          {emojis && (
+            <div
+              role="dialog"
+              aria-label="Emojis"
+              onKeyDown={(ev) => ev.key === "Escape" && setEmojis(false)}
+              className="absolute bottom-full left-3 z-10 mb-2 grid w-72 max-w-[calc(100%-1.5rem)] grid-cols-6 gap-1 rounded-btn border border-line bg-background p-2 shadow-lg"
+            >
+              {EMOJIS_CHAT.map((e) => (
+                <button key={e} type="button" onClick={(ev) => ponerEmoji(e, ev.timeStamp)} className="h-10 rounded-btn text-xl hover:bg-tint" aria-label={`Emoji ${e}`}>
+                  {e}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => setEmojis((v) => !v)}
+              title="Emojis"
+              aria-label="Emojis"
+              aria-expanded={emojis}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-btn text-foreground/70 hover:bg-tint hover:text-strong"
+            >
+              <Smile size={20} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => archivoInput.current?.click()}
+              disabled={enviando}
+              title="Mandar un archivo (PDF, JPG o PNG, hasta 4 MB)"
+              aria-label="Mandar un archivo"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-btn text-foreground/70 hover:bg-tint hover:text-strong"
+            >
+              <Paperclip size={20} aria-hidden="true" />
+            </button>
+            <input
+              ref={archivoInput}
+              type="file"
+              accept={ARCHIVO_OT_ACCEPT}
+              hidden
+              onChange={(ev) => {
+                const f = ev.target.files?.[0];
+                if (f) void enviarAdjunto(f);
+              }}
+            />
+          </div>
           <textarea
+            ref={area}
             value={texto}
-            onChange={(ev) => setTexto(ev.target.value)}
+            onFocus={() => setEmojis(false)}
+            onChange={(ev) => escribir(ev.target.value, ev.timeStamp)}
             onKeyDown={(ev) => {
               if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) {
                 ev.preventDefault();
@@ -322,4 +438,26 @@ function Conversacion({
 /** Agrega los vistos nuevos sin rehacer el conjunto si no cambio (un leido no vuelve atras). */
 function sumarLeidos(set: (f: (prev: ReadonlySet<number>) => ReadonlySet<number>) => void, nuevos: number[]) {
   set((prev) => (nuevos.every((id) => prev.has(id)) ? prev : new Set([...prev, ...nuevos])));
+}
+
+/** Archivo de un mensaje: las imagenes se ven en la burbuja; el PDF, como un enlace. */
+function Adjunto({ archivo }: { archivo: NonNullable<MensajeChat["archivo"]> }) {
+  const url = `/api/chat/archivo/${archivo.id}`;
+  if (archivo.mime.startsWith("image/")) {
+    return (
+      <a href={url} target="_blank" rel="noopener" className="mb-1 block" title={`Abrir ${archivo.nombre}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- archivo privado servido por la API, sin optimizar */}
+        <img src={url} alt={archivo.nombre} loading="lazy" className="max-h-60 max-w-full rounded-btn border border-line object-contain" />
+      </a>
+    );
+  }
+  return (
+    <a href={url} target="_blank" rel="noopener" className="mb-1 flex items-center gap-2 rounded-btn border border-line bg-surface px-2 py-1.5 hover:border-brand">
+      <FileText size={20} aria-hidden="true" className="shrink-0 text-brand" />
+      <span className="min-w-0">
+        <span className="block truncate font-semibold text-strong">{archivo.nombre}</span>
+        <span className="block text-[0.7rem] text-foreground/70">PDF · {tamanoLegible(archivo.tamano)}</span>
+      </span>
+    </a>
+  );
 }

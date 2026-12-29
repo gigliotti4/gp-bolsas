@@ -8,6 +8,10 @@ import {
   limpiarTextoChat,
   ordenarConversaciones,
   porAvisar,
+  primerNombre,
+  tamanoLegible,
+  textoDeMensaje,
+  textoEscribiendo,
   textoPresencia,
   totalSinLeer,
   ultimoIdDe,
@@ -16,7 +20,7 @@ import {
   type MensajeChat,
 } from "./chat";
 
-const msj = (id: number, autorId = 2): MensajeChat => ({ id, autorId, autor: "Ana", texto: `m${id}`, creadoEn: "2026-12-28T12:00:00.000Z" });
+const msj = (id: number, autorId = 2): MensajeChat => ({ id, autorId, autor: "Ana", texto: `m${id}`, creadoEn: "2026-12-28T12:00:00.000Z", archivo: null });
 const conv = (con: number, nombre: string, sinLeer = 0, ultimo: MensajeChat | null = null): ConversacionChat => ({
   con,
   nombre,
@@ -48,10 +52,10 @@ describe("chat", () => {
   });
 
   it("si llego mas de una pagina empieza de nuevo, sin dejar huecos", () => {
-    expect(actualizarMensajes(null, { mensajes: [msj(1)], hayMas: false, leidos: [] })).toEqual({ mensajes: [msj(1)], reinicio: true });
-    expect(actualizarMensajes([msj(1)], { mensajes: [msj(1), msj(2)], hayMas: true, leidos: [] })).toEqual({ mensajes: [msj(1), msj(2)], reinicio: false });
-    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8), msj(9)], hayMas: true, leidos: [] })).toEqual({ mensajes: [msj(8), msj(9)], reinicio: true });
-    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8)], hayMas: false, leidos: [] }).mensajes.map((m) => m.id)).toEqual([1, 8]);
+    expect(actualizarMensajes(null, { mensajes: [msj(1)], hayMas: false, leidos: [], escribiendo: [] })).toEqual({ mensajes: [msj(1)], reinicio: true });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(1), msj(2)], hayMas: true, leidos: [], escribiendo: [] })).toEqual({ mensajes: [msj(1), msj(2)], reinicio: false });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8), msj(9)], hayMas: true, leidos: [], escribiendo: [] })).toEqual({ mensajes: [msj(8), msj(9)], reinicio: true });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8)], hayMas: false, leidos: [], escribiendo: [] }).mensajes.map((m) => m.id)).toEqual([1, 8]);
   });
 
   it("ordena: general, recientes y despues por nombre", () => {
@@ -94,5 +98,22 @@ describe("chat", () => {
       ],
     };
     expect(cuantosEnLinea(r)).toBe(1);
+  });
+
+  it("escribiendo: en un directo solo la palabra, en General quienes", () => {
+    expect(textoEscribiendo([], false)).toBe("");
+    expect(textoEscribiendo(["Meert, Natacha"], false)).toBe("escribiendo…");
+    expect(textoEscribiendo(["Meert, Natacha"], true)).toBe("Natacha está escribiendo…");
+    expect(textoEscribiendo(["Meert, Natacha", "Gelpi, Delfina"], true)).toBe("Natacha y Delfina están escribiendo…");
+    expect(textoEscribiendo(["a", "b", "c"], true)).toBe("3 personas están escribiendo…");
+    expect(primerNombre("operario-1")).toBe("operario-1");
+  });
+
+  it("un mensaje que es solo un archivo se muestra con su nombre", () => {
+    const archivo = { id: 1, nombre: "plano.pdf", mime: "application/pdf", tamano: 2048 };
+    expect(textoDeMensaje({ texto: "", archivo })).toBe("📎 plano.pdf");
+    expect(textoDeMensaje({ texto: "mirá", archivo })).toBe("mirá");
+    expect(tamanoLegible(2048)).toBe("2 KB");
+    expect(tamanoLegible(3 * 1024 * 1024 + 300_000)).toBe("3,3 MB");
   });
 });

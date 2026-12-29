@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { MessageCircle, X } from "lucide-react";
-import { totalSinLeer } from "@/lib/chat";
+import { totalSinLeer, textoDeMensaje } from "@/lib/chat";
 import { desbloquearAudioAlTocar } from "@/lib/sonido";
 import { cerrarTarjeta, seguirResumen, tituloTarjeta, useChat } from "./estado";
 
@@ -37,7 +37,7 @@ export function AvisosChat({ ruta }: { ruta: "/chat" | "/produccion/chat" }) {
             <MessageCircle size={18} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
             <Link href={`${ruta}?con=${c.con}`} onClick={() => cerrarTarjeta(c.con)} className="min-w-0 flex-1">
               <span className="block truncate font-semibold text-strong">{tituloTarjeta(c)}</span>
-              <span className="line-clamp-2 break-words text-foreground/80">{c.ultimo?.texto}</span>
+              <span className="line-clamp-2 break-words text-foreground/80">{c.ultimo ? textoDeMensaje(c.ultimo) : ""}</span>
             </Link>
             <button
               type="button"

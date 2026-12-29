@@ -12,7 +12,16 @@ export const INTERVALO_CHAT_MS = 2_500;
 /** Cada cuanto se pregunta, en todas las pantallas, si hay mensajes sin leer. */
 export const INTERVALO_RESUMEN_CHAT_MS = 5_000;
 
-export type MensajeChat = { id: number; autorId: number; autor: string; texto: string; creadoEn: string };
+/** Adjunto de un mensaje (sin el contenido: se baja de `/api/chat/archivo/ID`). */
+export type ArchivoChat = { id: number; nombre: string; mime: string; tamano: number };
+
+/** `texto` puede venir vacio si el mensaje es solo un archivo. */
+export type MensajeChat = { id: number; autorId: number; autor: string; texto: string; creadoEn: string; archivo: ArchivoChat | null };
+
+/** Cuanto dura el "escribiendo…" sin otro aviso del que escribe. */
+export const ESCRIBIENDO_MS = 6_000;
+/** Cada cuanto, como mucho, avisa el navegador que se esta escribiendo. */
+export const AVISO_ESCRIBIENDO_MS = 2_500;
 
 /**
  * En linea = la pagina pidio el resumen con la pestaña a la vista hace menos de esto
@@ -36,7 +45,8 @@ export type ConversacionChat = {
 /** `ahora`: la hora del servidor, para medir "en linea" sin depender del reloj de cada equipo. */
 export type ResumenChat = { yo: number; ahora: string; conversaciones: ConversacionChat[] };
 /** `leidos`: mis mensajes de la pagina que ya leyo el otro (en General, todos los demas): el visto azul. */
-export type PaginaChat = { mensajes: MensajeChat[]; hayMas: boolean; leidos: number[] };
+/** `escribiendo`: quienes estan escribiendo en esta conversacion ahora (sin uno mismo). */
+export type PaginaChat = { mensajes: MensajeChat[]; hayMas: boolean; leidos: number[]; escribiendo: string[] };
 
 /** Id de conversacion (0 = general) o de mensaje que llega en la URL o en una action; null si no sirve. */
 export function leerIdChat(valor: unknown): number | null {
@@ -118,3 +128,40 @@ export function textoPresencia(vistoEn: string | null, ahora: string): string {
 export function cuantosEnLinea(r: ResumenChat): number {
   return r.conversaciones.filter((c) => c.con !== SALA_GENERAL && c.activo && estaEnLinea(c.vistoEn, r.ahora)).length;
 }
+
+/** "Ugarteche, Mauro" -> "Mauro"; "operario-1" queda igual. */
+export function primerNombre(nombre: string): string {
+  const coma = nombre.indexOf(",");
+  const resto = coma < 0 ? nombre : nombre.slice(coma + 1);
+  return resto.trim().split(/\s+/)[0] || nombre;
+}
+
+/** En un directo, "escribiendo…"; en General, quienes. "" si nadie. */
+export function textoEscribiendo(nombres: string[], general: boolean): string {
+  if (nombres.length === 0) return "";
+  if (!general) return "escribiendo…";
+  const n = nombres.map(primerNombre);
+  if (n.length === 1) return `${n[0]} está escribiendo…`;
+  if (n.length === 2) return `${n[0]} y ${n[1]} están escribiendo…`;
+  return `${n.length} personas están escribiendo…`;
+}
+
+/** Lo que se muestra de un mensaje en la lista y en los avisos: el texto o, si es solo un archivo, su nombre. */
+export function textoDeMensaje(m: Pick<MensajeChat, "texto" | "archivo">): string {
+  if (m.texto) return m.texto;
+  return m.archivo ? `📎 ${m.archivo.nombre}` : "";
+}
+
+export function tamanoLegible(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+}
+
+/** Emojis del boton del chat, los mas usados primero. */
+export const EMOJIS_CHAT = [
+  "😀", "😂", "😅", "😊", "😍", "😘", "😎", "🤔", "😮", "😢", "😭", "😡",
+  "👍", "👎", "👏", "🙏", "💪", "👌", "✌️", "🤝", "🙌", "👀", "💯", "🔥",
+  "✅", "❌", "⚠️", "❓", "❤️", "💚", "🎉", "⏰", "📦", "🏭", "🧾", "📄",
+  "🚚", "📞", "☕", "🍕", "➡️", "🆗",
+] as const;

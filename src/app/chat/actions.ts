@@ -1,8 +1,9 @@
 "use server";
 
 import { getUsuarioActual } from "@/lib/auth";
+import { ARCHIVO_OT_MAX_BYTES, mimeDeContenido, validarArchivoOt } from "@/lib/archivo-ot";
 import { MAX_TEXTO_CHAT, leerIdChat, limpiarTextoChat } from "@/lib/chat";
-import { guardarMensaje, marcarLeidoHasta } from "@/lib/chat-datos";
+import { guardarMensaje, marcarEscribiendo, marcarLeidoHasta } from "@/lib/chat-datos";
 
 /** El chat es de todos los usuarios activos: no pide un permiso aparte. */
 export async function enviarMensaje(con: number, texto: string): Promise<{ error?: string }> {
@@ -21,4 +22,33 @@ export async function marcarLeido(con: number, hasta: number): Promise<void> {
   const id = leerIdChat(hasta);
   if (destino === null || id === null) return;
   await marcarLeidoHasta(usuario.id, destino, id);
+}
+
+/** Mensaje con un archivo (PDF, JPG o PNG de hasta 4 MB); el texto es optativo. */
+export async function enviarArchivo(formData: FormData): Promise<{ error?: string }> {
+  const usuario = await getUsuarioActual();
+  const destino = leerIdChat(Number(formData.get("con")));
+  const archivo = formData.get("archivo");
+  const bruto = formData.get("texto");
+  const texto = typeof bruto === "string" && bruto.trim() ? limpiarTextoChat(bruto) : "";
+  if (destino === null) return { error: "Conversación inválida." };
+  if (texto === null) return { error: `El texto puede tener hasta ${MAX_TEXTO_CHAT} caracteres.` };
+  if (!(archivo instanceof File)) return { error: "Elegí un archivo." };
+  const problema = validarArchivoOt(archivo);
+  if (problema) return { error: problema };
+  const bytes = new Uint8Array(await archivo.arrayBuffer());
+  if (bytes.length > ARCHIVO_OT_MAX_BYTES) return { error: "El archivo es demasiado grande." };
+  const mime = mimeDeContenido(bytes);
+  if (!mime) return { error: "Solo se pueden mandar PDF, JPG o PNG." };
+  const nombre = (archivo.name || "archivo").replace(/[\u0000-\u001f]/g, "").slice(0, 120);
+  const ok = await guardarMensaje(usuario.id, destino, texto, { nombre, mime, tamano: bytes.length, datos: Buffer.from(bytes).toString("base64") });
+  return ok ? {} : { error: "Ese usuario no puede recibir mensajes." };
+}
+
+/** Avisa que se esta escribiendo (el navegador lo manda cada pocos segundos mientras se tipea). */
+export async function avisarEscribiendo(con: number): Promise<void> {
+  const usuario = await getUsuarioActual();
+  const destino = leerIdChat(con);
+  if (destino === null || destino === usuario.id) return;
+  marcarEscribiendo(usuario.id, usuario.nombre, destino);
 }

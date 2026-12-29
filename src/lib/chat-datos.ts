@@ -1,9 +1,9 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { chatLecturas, chatMensajes, usuarios } from "@/db/schema";
+import { chatArchivos, chatLecturas, chatMensajes, usuarios } from "@/db/schema";
 import { ETIQUETA_ROL } from "./auth";
-import { MENSAJES_POR_PAGINA, SALA_GENERAL, ordenarConversaciones, type ConversacionChat, type MensajeChat, type PaginaChat, type ResumenChat } from "./chat";
+import { ESCRIBIENDO_MS, MENSAJES_POR_PAGINA, SALA_GENERAL, ordenarConversaciones, type ConversacionChat, type MensajeChat, type PaginaChat, type ResumenChat } from "./chat";
 import { ETIQUETA_SECTOR } from "./ot/opciones";
 
 /** Mensajes de una conversacion. Los directos, solo los que van de `yo` al otro o del otro a `yo`: nadie lee los ajenos. */
@@ -21,13 +21,25 @@ const columnas = {
   autor: usuarios.nombre,
   texto: chatMensajes.texto,
   creadoEn: chatMensajes.creadoEn,
+  archivoId: chatArchivos.id,
+  archivoNombre: chatArchivos.nombre,
+  archivoMime: chatArchivos.mime,
+  archivoTamano: chatArchivos.tamano,
 };
-const aMensaje = (m: Omit<MensajeChat, "creadoEn"> & { creadoEn: Date }): MensajeChat => ({
+type FilaMensaje = Omit<MensajeChat, "creadoEn" | "archivo"> & {
+  creadoEn: Date;
+  archivoId: number | null;
+  archivoNombre: string | null;
+  archivoMime: string | null;
+  archivoTamano: number | null;
+};
+const aMensaje = (m: FilaMensaje): MensajeChat => ({
   id: m.id,
   autorId: m.autorId,
   autor: m.autor,
   texto: m.texto,
   creadoEn: m.creadoEn.toISOString(),
+  archivo: m.archivoId === null ? null : { id: m.archivoId, nombre: m.archivoNombre ?? "archivo", mime: m.archivoMime ?? "", tamano: m.archivoTamano ?? 0 },
 });
 
 /**
@@ -40,6 +52,28 @@ const presencias = ((globalThis as { __chatPresencia?: Map<number, number> }).__
 /** Lo llama `GET /api/chat` cuando la pestaña esta a la vista. */
 export function marcarPresencia(yo: number) {
   presencias.set(yo, Date.now());
+}
+
+/** Quien esta escribiendo y donde: clave "autor:conversacion" (0 = General). Tambien en memoria. */
+const escribiendo = ((globalThis as { __chatEscribiendo?: Map<string, { ms: number; nombre: string }> }).__chatEscribiendo ??= new Map());
+
+export function marcarEscribiendo(yo: number, nombre: string, con: number) {
+  escribiendo.set(`${yo}:${con}`, { ms: Date.now(), nombre });
+}
+
+/** Nombres de los que escriben en la conversacion que mira `yo`: en un directo, el otro escribiendole a el. */
+function escribiendoEn(yo: number, con: number): string[] {
+  const limite = Date.now() - ESCRIBIENDO_MS;
+  const nombres: string[] = [];
+  for (const [clave, e] of escribiendo) {
+    if (e.ms < limite) {
+      escribiendo.delete(clave);
+      continue;
+    }
+    const [autor, donde] = clave.split(":").map(Number);
+    if (con === SALA_GENERAL ? donde === SALA_GENERAL && autor !== yo : autor === con && donde === yo) nombres.push(e.nombre);
+  }
+  return nombres;
 }
 
 const vistoEnDe = (id: number): string | null => {
@@ -63,7 +97,8 @@ export async function resumenChat(yo: number): Promise<ResumenChat> {
       .select({ con: idsUltimos.con, ...columnas })
       .from(idsUltimos)
       .innerJoin(chatMensajes, eq(chatMensajes.id, idsUltimos.id))
-      .innerJoin(usuarios, eq(usuarios.id, chatMensajes.autorId)),
+      .innerJoin(usuarios, eq(usuarios.id, chatMensajes.autorId))
+      .leftJoin(chatArchivos, eq(chatArchivos.mensajeId, chatMensajes.id)),
     // De la sala general, un usuario nuevo no tiene "sin leer" lo que se hablo antes de su alta.
     db
       .select({ con: sql<number>`case when ${chatMensajes.paraId} is null then 0 else ${chatMensajes.autorId} end`.as("con"), n: sql<number>`count(*)::int` })
@@ -122,11 +157,12 @@ export async function mensajesDe(yo: number, con: number, antes: number | null):
     .select(columnas)
     .from(chatMensajes)
     .innerJoin(usuarios, eq(usuarios.id, chatMensajes.autorId))
+    .leftJoin(chatArchivos, eq(chatArchivos.mensajeId, chatMensajes.id))
     .where(and(deConversacion(yo, con), antes === null ? undefined : lt(chatMensajes.id, antes)))
     .orderBy(desc(chatMensajes.id))
     .limit(MENSAJES_POR_PAGINA + 1);
   const mensajes = filas.slice(0, MENSAJES_POR_PAGINA).map(aMensaje).reverse();
-  return { mensajes, hayMas: filas.length > MENSAJES_POR_PAGINA, leidos: await leidosDe(yo, con, mensajes) };
+  return { mensajes, hayMas: filas.length > MENSAJES_POR_PAGINA, leidos: await leidosDe(yo, con, mensajes), escribiendo: escribiendoEn(yo, con) };
 }
 
 /**
@@ -161,15 +197,34 @@ async function leidosDe(yo: number, con: number, mensajes: MensajeChat[]): Promi
   return filas.map((f) => f.id);
 }
 
-/** Guarda el mensaje; false si el destinatario no existe, esta dado de baja o es uno mismo. */
-export async function guardarMensaje(yo: number, con: number, texto: string): Promise<boolean> {
+export type ArchivoNuevoChat = { nombre: string; mime: string; tamano: number; datos: string };
+
+/** Guarda el mensaje (y su archivo); false si el destinatario no existe, esta dado de baja o es uno mismo. */
+export async function guardarMensaje(yo: number, con: number, texto: string, archivo?: ArchivoNuevoChat): Promise<boolean> {
   if (con === yo) return false;
   if (con !== SALA_GENERAL) {
     const [otro] = await db.select({ activo: usuarios.activo }).from(usuarios).where(eq(usuarios.id, con));
     if (!otro?.activo) return false;
   }
-  await db.insert(chatMensajes).values({ autorId: yo, paraId: con === SALA_GENERAL ? null : con, texto });
+  await db.transaction(async (tx) => {
+    const [m] = await tx
+      .insert(chatMensajes)
+      .values({ autorId: yo, paraId: con === SALA_GENERAL ? null : con, texto })
+      .returning({ id: chatMensajes.id });
+    if (archivo) await tx.insert(chatArchivos).values({ mensajeId: m.id, ...archivo });
+  });
+  escribiendo.delete(`${yo}:${con}`);
   return true;
+}
+
+/** El archivo, solo si `yo` puede ver su mensaje: el de General, cualquiera; un directo, los dos que hablan. */
+export async function archivoDeChat(yo: number, id: number) {
+  const [a] = await db
+    .select({ nombre: chatArchivos.nombre, mime: chatArchivos.mime, datos: chatArchivos.datos })
+    .from(chatArchivos)
+    .innerJoin(chatMensajes, eq(chatMensajes.id, chatArchivos.mensajeId))
+    .where(and(eq(chatArchivos.id, id), or(isNull(chatMensajes.paraId), eq(chatMensajes.paraId, yo), eq(chatMensajes.autorId, yo))));
+  return a ?? null;
 }
 
 /** Marca leido hasta el ultimo mensaje de la conversacion que no pase de `hasta`. Nunca retrocede. */
