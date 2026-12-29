@@ -35,8 +35,23 @@ import { abrirConversacion, alternarSonidoChat, consultarResumen, pedirChat, use
 const fmtDia = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long", timeZone: ZONA_HORARIA });
 const fmtHora = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: ZONA_HORARIA });
 
-/** Chat interno: la lista de conversaciones y la elegida. En el celular se ve una cosa o la otra. */
-export function PantallaChat({ inicial, ruta }: { inicial: number | null; ruta: "/chat" | "/produccion/chat" }) {
+/**
+ * Chat interno: la lista de conversaciones y la elegida. Si no hay lugar (celular o la ventana
+ * flotante, medido con container queries) se ve una cosa o la otra. `flotante`: va en la
+ * ventana del globo (`ChatFlotante`): ocupa todo su alto y no cambia la direccion de la pagina.
+ */
+export function PantallaChat({
+  inicial,
+  ruta,
+  flotante = false,
+  alElegir,
+}: {
+  inicial: number | null;
+  ruta: "/chat" | "/produccion/chat";
+  flotante?: boolean;
+  /** Avisa la conversacion elegida (la ventana flotante la recuerda al cambiar de pagina). */
+  alElegir?: (con: number | null) => void;
+}) {
   const { resumen, sonido } = useChat();
   const [elegida, setElegida] = useState<number | null>(inicial);
   const conversaciones = resumen?.conversaciones ?? [];
@@ -44,13 +59,19 @@ export function PantallaChat({ inicial, ruta }: { inicial: number | null; ruta: 
 
   const elegir = (con: number | null) => {
     setElegida(con);
-    window.history.replaceState(null, "", con === null ? ruta : `${ruta}?con=${con}`);
+    alElegir?.(con);
+    if (!flotante) window.history.replaceState(null, "", con === null ? ruta : `${ruta}?con=${con}`);
   };
 
-  if (!resumen) return <p className="text-sm">Cargando el chat…</p>;
+  if (!resumen) return <p className="p-3 text-sm">Cargando el chat…</p>;
   return (
-    <div className="grid h-[calc(100dvh-9rem)] min-h-80 overflow-hidden rounded-btn border border-line bg-background md:grid-cols-[17rem_minmax(0,1fr)]">
-      <div className={`${actual ? "hidden md:flex" : "flex"} min-h-0 flex-col border-line md:border-r`}>
+    <div className={`@container ${flotante ? "h-full" : ""}`} data-pantalla-chat={flotante ? undefined : ""}>
+    <div
+      className={`grid min-h-80 overflow-hidden bg-background @3xl:grid-cols-[17rem_minmax(0,1fr)] ${
+        flotante ? "h-full" : "h-[calc(100dvh-9rem)] rounded-btn border border-line"
+      }`}
+    >
+      <div className={`${actual ? "hidden @3xl:flex" : "flex"} min-h-0 flex-col border-line @3xl:border-r`}>
         <div className="flex items-center justify-between border-b border-line px-3 py-2">
           <p className="text-sm font-semibold text-strong">Conversaciones</p>
           <button
@@ -112,8 +133,9 @@ export function PantallaChat({ inicial, ruta }: { inicial: number | null; ruta: 
           volver={() => elegir(null)}
         />
       ) : (
-        <p className="hidden items-center justify-center p-6 text-sm text-foreground/70 md:flex">Elegí una conversación para empezar.</p>
+        <p className="hidden items-center justify-center p-6 text-sm text-foreground/70 @3xl:flex">Elegí una conversación para empezar.</p>
       )}
+    </div>
     </div>
   );
 }
@@ -386,7 +408,7 @@ function Conversacion({
   return (
     <section className="flex min-h-0 min-w-0 flex-col" aria-label={`Conversación: ${nombre}`}>
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <button type="button" onClick={volver} title="Volver a las conversaciones" aria-label="Volver a las conversaciones" className="inline-flex h-9 w-9 items-center justify-center rounded-btn hover:bg-tint md:hidden">
+        <button type="button" onClick={volver} title="Volver a las conversaciones" aria-label="Volver a las conversaciones" className="inline-flex h-9 w-9 items-center justify-center rounded-btn hover:bg-tint @3xl:hidden">
           <ArrowLeft size={18} aria-hidden="true" />
         </button>
         <div className="min-w-0">
@@ -562,7 +584,7 @@ function Conversacion({
             <div className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 rounded-btn border border-line px-3" role="status">
               <span className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-danger" aria-hidden="true" />
               <span className="font-semibold text-strong">Grabando {duracionLegible(grabando)}</span>
-              <span className="hidden text-xs text-foreground/70 sm:inline">máximo {duracionLegible(MAX_SEGUNDOS_VOZ)}</span>
+              <span className="hidden text-xs text-foreground/70 @md:inline">máximo {duracionLegible(MAX_SEGUNDOS_VOZ)}</span>
             </div>
           ) : (
           <textarea

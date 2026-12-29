@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { desc, eq, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { AccesosDirectos, EncabezadoUsuario, TarjetasPrincipales } from "@/components/PanelAccesos";
 import { db } from "@/db";
 import { clientes, presupuestos } from "@/db/schema";
 import { getUsuarioActual, inicioDe, tienePermiso } from "@/lib/auth";
@@ -18,7 +19,7 @@ import { bobinasDelSector } from "@/lib/ot/bobinas";
 
 export default function Home() {
   return (
-    <AppShell active="/" title="Inicio">
+    <AppShell active="/" title="Dashboard">
       <Suspense fallback={<p className="text-sm">Cargando…</p>}>
         <Contenido />
       </Suspense>
@@ -95,9 +96,14 @@ async function Contenido() {
 
   return (
     <>
-      <p className="mb-4 text-sm">
-        Hola, <span className="font-semibold text-strong">{usuario.nombre}</span>.
-      </p>
+      {/* Lo mismo que el menu del celular: quien es, las cuatro secciones principales y los demas accesos. */}
+      <div className="flex flex-col gap-6">
+        <EncabezadoUsuario usuario={usuario} />
+        <TarjetasPrincipales usuario={usuario} excluir="/" columnas="grid-cols-2 lg:grid-cols-4" />
+        <AccesosDirectos usuario={usuario} excluir="/" columnas="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" />
+      </div>
+
+      <h2 className="mb-3 mt-8 text-base font-semibold text-strong">Números</h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {stats.map((s) => {
           const cuerpo = (

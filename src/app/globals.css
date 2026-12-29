@@ -53,6 +53,8 @@
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Menu lateral achicado a iconos (`BotonAchicarMenu`). */
+@custom-variant menu-chico (&:where([data-menu="chico"], [data-menu="chico"] *));
 
 @theme inline {
   --color-background: var(--background);
