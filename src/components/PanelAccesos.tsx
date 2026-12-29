@@ -152,11 +152,14 @@ export function AccesosDirectos({
   active,
   excluir,
   columnas = "grid-cols-1",
+  compacto = false,
 }: {
   usuario: UsuarioSesion;
   active?: string;
   excluir?: string;
   columnas?: string;
+  /** En el celular, cuadros chicos de a dos (solo icono y nombre), para que no ocupen toda la pantalla. */
+  compacto?: boolean;
 }) {
   const { accesos } = accesosDe(usuario, excluir);
   if (accesos.length === 0) return null;
@@ -169,18 +172,22 @@ export function AccesosDirectos({
             key={i.href}
             href={i.href}
             aria-current={i.href === active ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-2xl border bg-surface p-4 shadow-sm transition-colors hover:border-brand ${
-              i.href === active ? "border-brand" : "border-line"
-            }`}
+            className={`flex items-center gap-3 rounded-2xl border bg-surface shadow-sm transition-colors hover:border-brand ${
+              compacto ? "p-3 sm:p-4" : "p-4"
+            } ${i.href === active ? "border-brand" : "border-line"}`}
           >
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-tint text-brand">
+            <span
+              className={`inline-flex shrink-0 items-center justify-center rounded-xl bg-tint text-brand ${
+                compacto ? "h-9 w-9 sm:h-11 sm:w-11" : "h-11 w-11"
+              }`}
+            >
               <i.icono size={22} aria-hidden="true" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold text-brand">{i.label}</span>
-              <span className="block text-sm text-foreground/80">{i.detalle}</span>
+              <span className={`block font-semibold text-brand ${compacto ? "text-sm leading-tight sm:text-base" : ""}`}>{i.label}</span>
+              <span className={`text-sm text-foreground/80 ${compacto ? "hidden sm:block" : "block"}`}>{i.detalle}</span>
             </span>
-            <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-foreground/50" />
+            <ArrowRight size={18} aria-hidden="true" className={`shrink-0 text-foreground/50 ${compacto ? "hidden sm:block" : ""}`} />
           </Link>
         ))}
       </div>

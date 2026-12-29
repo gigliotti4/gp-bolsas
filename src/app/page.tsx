@@ -100,24 +100,25 @@ async function Contenido() {
       <div className="flex flex-col gap-6">
         <EncabezadoUsuario usuario={usuario} />
         <TarjetasPrincipales usuario={usuario} excluir="/" columnas="grid-cols-2 lg:grid-cols-4" />
-        <AccesosDirectos usuario={usuario} excluir="/" columnas="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" />
+        <AccesosDirectos usuario={usuario} excluir="/" columnas="grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" compacto />
       </div>
 
       <h2 className="mb-3 mt-8 text-base font-semibold text-strong">Números</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* De a dos tambien en el celular; si quedan impares, el ultimo (el dolar) va a lo ancho. */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 [&>:last-child:nth-child(odd)]:col-span-2 xl:[&>:last-child:nth-child(odd)]:col-span-1">
         {stats.map((s) => {
           const cuerpo = (
             <>
               <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">{s.label}</p>
-              <p className="mt-2 text-3xl font-bold text-brand">{s.value}</p>
+              <p className="mt-1 text-2xl font-bold text-brand sm:mt-2 sm:text-3xl">{s.value}</p>
             </>
           );
           return s.href ? (
-            <Link key={s.label} href={s.href} className="rounded-btn border border-line bg-tint p-4 hover:border-brand">
+            <Link key={s.label} href={s.href} className="rounded-btn border border-line bg-tint p-3 hover:border-brand sm:p-4">
               {cuerpo}
             </Link>
           ) : (
-            <div key={s.label} className="rounded-btn border border-line bg-tint p-4">
+            <div key={s.label} className="rounded-btn border border-line bg-tint p-3 sm:p-4">
               {cuerpo}
             </div>
           );
@@ -127,17 +128,17 @@ async function Contenido() {
       {enPlanta !== null && <OtsEnProduccion ots={enPlanta} hoy={fechaIso(new Date())} />}
 
       {listos.length > 0 && (
-        <section className="mt-8 rounded-btn border border-line p-6">
+        <section className="mt-8 rounded-btn border border-line p-4 sm:p-6">
           <h2 className="text-lg">Listos para facturar</h2>
           <p className="mt-1 text-sm text-foreground/70">Terminó la producción de todas sus OT y falta registrar la factura.</p>
           <ul className="mt-3 divide-y divide-line text-sm">
             {listos.map((l) => (
-              <li key={l.id} className="flex items-center justify-between py-2">
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-x-4 py-2">
                 <Link href={`/presupuestos/${l.id}`} className="font-semibold text-brand hover:underline">
                   {l.numero}
                 </Link>
-                <span className="mx-4 flex-1 truncate">{l.cliente}</span>
-                <span className="text-xs">
+                <span className="min-w-0 flex-1 truncate">{l.cliente}</span>
+                <span className="w-full text-xs sm:w-auto">
                   Falta facturar <span className="font-semibold text-strong">{peso.format(l.saldo)}</span>
                   {l.segunNv ? " (según la nota de venta)" : ""}
                 </span>
@@ -147,7 +148,7 @@ async function Contenido() {
         </section>
       )}
 
-      <section className="mt-8 rounded-btn border border-line p-6">
+      <section className="mt-8 rounded-btn border border-line p-4 sm:p-6">
         <h2 className="text-lg">Últimos presupuestos</h2>
         {ultimos.length === 0 ? (
           <p className="mt-2 text-sm">
@@ -157,12 +158,12 @@ async function Contenido() {
         ) : (
           <ul className="mt-3 divide-y divide-line text-sm">
             {ultimos.map((u) => (
-              <li key={u.id} className="flex items-center justify-between py-2">
+              <li key={u.id} className="flex flex-wrap items-center justify-between gap-x-4 py-2">
                 <Link href={`/presupuestos/${u.id}`} className="font-semibold text-brand hover:underline">
                   {u.numero}
                 </Link>
-                <span className="mx-4 flex-1 truncate">{u.cliente}</span>
-                <span className="text-xs">{fecha.format(u.creadoEn)} · {u.estado}</span>
+                <span className="min-w-0 flex-1 truncate">{u.cliente}</span>
+                <span className="w-full text-xs sm:w-auto">{fecha.format(u.creadoEn)} · {u.estado}</span>
               </li>
             ))}
           </ul>
@@ -182,7 +183,7 @@ const CLASE_ETAPA: Record<OtEnPlanta["etapas"][number]["estado"], string> = {
 /** Todas las OT que estan en planta: como va cada sector y en que maquina. */
 function OtsEnProduccion({ ots, hoy }: { ots: OtEnPlanta[]; hoy: string }) {
   return (
-    <section className="mt-8 rounded-btn border border-line p-6">
+    <section className="mt-8 rounded-btn border border-line p-4 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg">
           OT en producción <span className="text-base font-normal">({ots.length})</span>
@@ -194,7 +195,10 @@ function OtsEnProduccion({ ots, hoy }: { ots: OtEnPlanta[]; hoy: string }) {
       {ots.length === 0 ? (
         <p className="mt-2 text-sm">No hay órdenes en producción.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-line text-sm">
+        <>
+        {/* En el celular se ven las primeras (las urgentes van primero); el boton muestra el resto sin recargar. */}
+        <input type="checkbox" id="ver-todas-ot" className="peer sr-only" />
+        <ul className="mt-3 divide-y divide-line text-sm max-md:[&>li:nth-child(n+7)]:hidden max-md:peer-checked:[&>li:nth-child(n+7)]:flex">
           {ots.map((o) => {
             const vencida = o.fechaEntrega < hoy;
             return (
@@ -231,7 +235,19 @@ function OtsEnProduccion({ ots, hoy }: { ots: OtEnPlanta[]; hoy: string }) {
             );
           })}
         </ul>
+        {ots.length > OT_EN_CELULAR && (
+          // El hidden va en un contenedor: `.btn` esta fuera de las capas de Tailwind y le gana.
+          <div className="mt-2 md:hidden peer-checked:hidden">
+            <label htmlFor="ver-todas-ot" className="btn btn-secondary w-full cursor-pointer">
+              Ver las {ots.length - OT_EN_CELULAR} restantes
+            </label>
+          </div>
+        )}
+        </>
       )}
     </section>
   );
 }
+
+/** Cuantas OT en produccion se ven de entrada en el celular (va de la mano con `nth-child(n+7)`). */
+const OT_EN_CELULAR = 6;

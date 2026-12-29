@@ -97,8 +97,9 @@ async function AccionInterna({ permiso, href, label }: { permiso: Permiso; href:
   const usuario = await getUsuarioActual();
   if (!tienePermiso(usuario, permiso)) return <span />;
   return (
-    <Link href={href} className="btn btn-primary">
-      <Plus size={18} aria-hidden="true" /> {label}
+    // En el celular solo el "+": con el texto, la cabecera no entra en una linea.
+    <Link href={href} className="btn btn-primary max-sm:h-11 max-sm:w-11 max-sm:p-0" title={label} aria-label={label}>
+      <Plus size={18} aria-hidden="true" /> <span className="max-sm:sr-only">{label}</span>
     </Link>
   );
 }
@@ -196,17 +197,18 @@ export function AppShell({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 md:px-6 md:py-4">
-          <div className="flex min-w-0 items-center gap-1">
+        {/* En el celular no se parte en dos renglones: el titulo se achica y, si hace falta, baja de linea. */}
+        <header className="flex items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:flex-wrap sm:gap-x-4 md:px-6 md:py-4">
+          <div className="flex min-w-0 flex-1 items-center gap-1 sm:flex-initial">
             <MenuMovil>
               <Suspense fallback={<div className="flex-1" />}>
                 <PanelMovil active={active} />
               </Suspense>
             </MenuMovil>
             <BotonAchicarMenu />
-            <h1 className="min-w-0 break-words text-xl">{title}</h1>
+            <h1 className="min-w-0 break-words text-lg leading-tight sm:text-xl">{title}</h1>
           </div>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+          <div className="ml-auto flex shrink-0 items-center justify-end gap-2 sm:flex-wrap sm:gap-3">
             <Suspense fallback={null}>
               <Avisos />
             </Suspense>
