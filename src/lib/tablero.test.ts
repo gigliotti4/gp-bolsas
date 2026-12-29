@@ -13,10 +13,12 @@ import {
   parteDeTramo,
   porHora,
   rangoDe,
+  rangoMedido,
   resumirTablero,
   type ParadaTablero,
   type TramoTablero,
 } from "./tablero";
+import { PLAN_VACIO, type Cierre, type Plan } from "./calendario";
 
 /** Hora argentina (UTC-3) -> instante. */
 const ar = (fechaHora: string) => new Date(`${fechaHora}:00-03:00`);
@@ -94,8 +96,8 @@ describe("meta de extrusion", () => {
 });
 
 describe("horasDisponibles", () => {
-  const extrusora = { horasPorDia: 24, diasPorSemana: 5 };
-  const impresora = { horasPorDia: 9, diasPorSemana: 5 };
+  const extrusora = { id: 3, horasPorDia: 24, diasPorSemana: 5 };
+  const impresora = { id: 5, horasPorDia: 9, diasPorSemana: 5 };
 
   it("cuenta los dias habiles ya pasados y lo transcurrido de hoy", () => {
     const semana = rangoDe("semana", "2026-12-18");
@@ -225,5 +227,62 @@ describe("resumirTablero", () => {
     // Viernes de 22 a 24 y lunes de 0 a 6.
     expect(minutosDeParada(p, inicioDelDia("2026-12-07"), inicioDelDia("2026-12-21"), ahora)).toBe(480);
     expect(minutosDeParada({ ...p, diasPorSemana: 7 }, inicioDelDia("2026-12-07"), inicioDelDia("2026-12-21"), ahora)).toBe(56 * 60);
+  });
+});
+
+describe("calendario e inicio de la medicion", () => {
+  const feriado: Cierre = { desde: "2026-12-08", hasta: "2026-12-08", maquinaId: null, motivo: "feriado", detalle: null };
+  const navidad: Cierre = { ...feriado, desde: "2026-12-25", hasta: "2026-12-25" };
+  const service: Cierre = { desde: "2026-12-14", hasta: "2026-12-15", maquinaId: 3, motivo: "mantenimiento", detalle: null };
+  const plan: Plan = { ...PLAN_VACIO, cierres: [feriado, navidad, service], metas: [{ mes: "2026-12", kg: 10_500 }] };
+
+  it("los feriados no llevan meta y la reparten entre los demas dias; el service de una maquina no la cambia", () => {
+    expect(metaDelDia("2026-12-08", plan)).toBe(0);
+    expect(metaDelDia("2026-12-14", plan)).toBeCloseTo(10_500 / 21);
+    expect(metaEntre("2026-12-01", "2027-01-01", plan)).toBeCloseTo(10_500);
+    // Del 18 al 31 quedan 10 dias de semana menos Navidad.
+    expect(avanceMeta(rangoDe("mes", "2026-12-18"), 0, ar("2026-12-18T10:00"), plan).diasRestantes).toBe(9);
+  });
+
+  it("un mes entero cerrado no tiene meta", () => {
+    const vacaciones: Cierre = { ...feriado, desde: "2027-01-01", hasta: "2027-01-31" };
+    expect(metaEntre("2027-01-01", "2027-02-01", { ...plan, cierres: [vacaciones] })).toBe(0);
+  });
+
+  it("descuenta de las horas disponibles los cierres de la planta y los de esa maquina", () => {
+    const ahora = ar("2026-12-28T10:00");
+    const m = (id: number) => ({ id, horasPorDia: 24, diasPorSemana: 5 });
+    expect(horasDisponibles(m(3), rangoDe("semana", "2026-12-14"), ahora, plan.cierres)).toBe(72);
+    expect(horasDisponibles(m(1), rangoDe("semana", "2026-12-14"), ahora, plan.cierres)).toBe(120);
+    expect(horasDisponibles(m(1), rangoDe("semana", "2026-12-08"), ahora, plan.cierres)).toBe(96);
+  });
+
+  it("un feriado no suma horas de parada", () => {
+    const p: ParadaTablero = { sector: "extrusion", maquinaId: 1, motivo: "falla", horasPorDia: 24, diasPorSemana: 5, desde: ar("2026-12-07T22:00"), hasta: ar("2026-12-09T03:00") };
+    expect(minutosDeParada(p, inicioDelDia("2026-12-07"), inicioDelDia("2026-12-14"), ar("2026-12-18T10:00"), plan.cierres)).toBe(5 * 60);
+  });
+
+  it("lo anterior al inicio de la medicion no entra", () => {
+    const mes = rangoDe("mes", "2026-12-18");
+    expect(rangoMedido(mes, null)).toBe(mes);
+    expect(rangoMedido(mes, "2026-11-01")).toBe(mes);
+    const r = rangoMedido(mes, "2026-12-14");
+    expect([r.desde, r.hasta, r.partes.length]).toEqual(["2026-12-14", "2027-01-01", 31]);
+    expect(r.partes[0]).toMatchObject({ desde: "2026-12-02", hasta: "2026-12-02" });
+    expect(r.partes[13]).toEqual(mes.partes[13]);
+    const futuro = rangoMedido(mes, "2027-01-04");
+    expect(futuro.desde).toBe(futuro.hasta);
+    expect(metaEntre(futuro.desde, futuro.hasta)).toBe(0);
+    expect(rangoMedido(rangoDe("anio", "2026-12-18"), "2026-12-14").partes[11]).toMatchObject({ desde: "2026-12-14", hasta: "2027-01-01" });
+  });
+
+  it("distingue no tener cargas de haber hecho 0", () => {
+    const abierto: TramoTablero = { sector: "extrusion", maquinaId: 1, operarioId: null, inicio: ar("2026-12-18T08:00"), fin: null, producido: null, unidad: null, scrap: null };
+    const dia = rangoDe("dia", "2026-12-18");
+    const ahora = ar("2026-12-18T10:00");
+    const sin = resumirTablero([abierto], [], dia, ahora);
+    expect([sin.porSector.extrusion.cargas, sin.extrusionCargas, sin.porSector.extrusion.minutos]).toEqual([0, 0, 120]);
+    const cero = resumirTablero([{ ...abierto, fin: ar("2026-12-18T09:00"), producido: 0, unidad: "kg" }], [], dia, ahora);
+    expect([cero.porSector.extrusion.cargas, cero.extrusionCargas, cero.extrusionPlanta]).toEqual([1, 1, 0]);
   });
 });

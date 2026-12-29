@@ -3,9 +3,12 @@ import { AppShell } from "@/components/AppShell";
 import Link from "next/link";
 import { requerirPermiso } from "@/lib/auth";
 import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
-import { ZONA_HORARIA } from "@/lib/ot/formato";
+import { metaVigente } from "@/lib/calendario";
+import { planDeControl } from "@/lib/calendario-datos";
+import { fechaIso, ZONA_HORARIA } from "@/lib/ot/formato";
 import { listarPantallas } from "@/lib/pantallas-datos";
 import { ETIQUETA_SECTOR, SECTORES } from "@/lib/ot/opciones";
+import { ListaCierres, MedicionForm, MetaForm, NuevoCierreForm } from "./Calendario";
 import { FilaMaquina, NuevaMaquinaForm } from "./MaquinaForms";
 import { FilaPantalla, NuevaPantallaForm, type PantallaFila } from "./Pantallas";
 
@@ -34,9 +37,12 @@ const CONECTADA_MS = 10 * 60_000;
 
 async function Contenido() {
   const u = await requerirPermiso("produccion.control");
-  const [maquinas, personal, teles] = await Promise.all([listarMaquinas(), listarOperarios(), listarPantallas()]);
+  const [maquinas, personal, teles, plan] = await Promise.all([listarMaquinas(), listarOperarios(), listarPantallas(), planDeControl()]);
   const activos = personal.filter((o) => o.activo).length;
   const ahora = new Date();
+  const hoy = fechaIso(ahora);
+  const proximos = plan.cierres.filter((c) => c.hasta >= hoy);
+  const pasados = plan.cierres.filter((c) => c.hasta < hoy).reverse();
   const filasPantallas: PantallaFila[] = teles.map((p) => {
     const conectada = p.ultimoAccesoEn !== null && ahora.getTime() - p.ultimoAccesoEn.getTime() < CONECTADA_MS;
     return {
@@ -93,6 +99,31 @@ async function Contenido() {
       <section className="flex flex-col gap-3">
         <h2 className="text-lg">Agregar máquina</h2>
         <NuevaMaquinaForm />
+      </section>
+
+      <section id="calendario" className="flex scroll-mt-20 flex-col gap-3">
+        <h2 className="text-lg">Calendario de la planta</h2>
+        <p className="max-w-3xl text-sm">
+          Los feriados, los días que no se trabaja y el mantenimiento de cada máquina. El tablero de{" "}
+          <Link href="/control" className="font-semibold text-brand hover:underline">
+            Control de producción
+          </Link>{" "}
+          no los cuenta como horas disponibles ni como parada, y reparte la meta entre los demás días.
+        </p>
+        <ListaCierres cierres={proximos} vacio="No hay feriados ni cierres cargados de hoy en adelante." />
+        {pasados.length > 0 && (
+          <details className="text-sm">
+            <summary className="cursor-pointer py-1 font-semibold text-brand">Anteriores ({pasados.length})</summary>
+            <div className="mt-2">
+              <ListaCierres cierres={pasados} vacio="" />
+            </div>
+          </details>
+        )}
+        <NuevoCierreForm maquinas={maquinas.filter((m) => m.activa).map((m) => ({ id: m.id, nombre: m.nombre }))} />
+        <div className="grid max-w-4xl grid-cols-1 gap-4 md:grid-cols-2">
+          <MetaForm mes={hoy.slice(0, 7)} kg={new Intl.NumberFormat("es-AR").format(metaVigente(plan.metas, hoy))} />
+          <MedicionForm desde={plan.medicionDesde} />
+        </div>
       </section>
 
       <section className="flex flex-col gap-3">

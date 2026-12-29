@@ -6,7 +6,9 @@ import { BotonIcono } from "@/components/BotonIcono";
 import { ListaTramos } from "@/components/produccion/ListaTramos";
 import { requerirPermiso } from "@/lib/auth";
 import { listarMaquinas } from "@/lib/maquinas-datos";
-import { fechaIso } from "@/lib/ot/formato";
+import { cierreDelDia, textoCierre } from "@/lib/calendario";
+import { planDeControl } from "@/lib/calendario-datos";
+import { fechaCorta, fechaIso } from "@/lib/ot/formato";
 import { SECTORES } from "@/lib/ot/opciones";
 import {
   avanceMeta,
@@ -16,6 +18,7 @@ import {
   inicioDelDia,
   PERIODOS,
   rangoDe,
+  rangoMedido,
   resumirTablero,
   type Periodo,
 } from "@/lib/tablero";
@@ -46,9 +49,18 @@ async function Tablero({ searchParams }: { searchParams: PageProps<"/control">["
   const desde = inicioDelDia(rango.desde);
   const hasta = inicioDelDia(rango.hasta);
 
-  const [maquinas, tramos, paradas] = await Promise.all([listarMaquinas(), tramosEntre(desde, hasta), paradasEntre(desde, hasta, ahora)]);
-  const resumen = resumirTablero(tramos, paradas, rango, ahora);
-  const avance = avanceMeta(rango, resumen.extrusionPlanta, ahora);
+  const [maquinas, tramos, paradas, plan] = await Promise.all([
+    listarMaquinas(),
+    tramosEntre(desde, hasta),
+    paradasEntre(desde, hasta, ahora),
+    planDeControl(),
+  ]);
+  // Se suma y se compara solo desde el inicio de la medicion; los titulos y los renglones siguen siendo los del periodo.
+  const medido = rangoMedido(rango, plan.medicionDesde);
+  const sinMedir = medido.desde === medido.hasta;
+  const resumen = resumirTablero(tramos, paradas, medido, ahora, plan.cierres);
+  const avance = avanceMeta(medido, resumen.extrusionPlanta, ahora, plan);
+  const cierreHoy = periodo === "dia" ? cierreDelDia(plan.cierres, fecha) : null;
   const nombres = new Map(tramos.flatMap((t) => (t.operarioId !== null && t.operario ? [[t.operarioId, t.operario] as const] : [])));
   const enCurso = rango.desde <= hoy && hoy < rango.hasta;
   const terceros = resumen.porMaquina.get(claveDe("extrusion", null))?.producido.kg ?? 0;
@@ -93,20 +105,40 @@ async function Tablero({ searchParams }: { searchParams: PageProps<"/control">["
       <p className="max-w-3xl text-sm">
         Sale de lo que cargan los operarios en la tablet: cada arranque, parada, cambio de turno y fin de etapa. Lo producido
         en un tramo que cruza la medianoche se reparte entre los dos días según las horas. Las horas disponibles son las de
-        cada máquina en los días hábiles ya pasados (hoy, las transcurridas); los feriados no se descuentan.
+        cada máquina en los días hábiles ya pasados (hoy, las transcurridas); los feriados y el
+        mantenimiento cargados en{" "}
+        <Link href="/maquinas#calendario" className="font-semibold text-brand hover:underline">
+          el calendario de la planta
+        </Link>{" "}
+        se descuentan.
       </p>
 
+      {plan.medicionDesde && medido !== rango && (
+        <p role="status" className="max-w-3xl rounded-btn bg-tint px-3 py-2 text-sm text-strong">
+          {sinMedir
+            ? `Este período es anterior al inicio de la medición (${fechaCorta(plan.medicionDesde)}).`
+            : `Se mide desde el ${fechaCorta(plan.medicionDesde)}: lo anterior no se cuenta.`}
+        </p>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-2">
-        <MetaExtrusion avance={avance} futuro={rango.desde > hoy} terceros={terceros} conRitmo={periodo !== "anio"} />
+        <MetaExtrusion
+          avance={avance}
+          conDatos={resumen.extrusionCargas > 0}
+          sinMeta={cierreHoy ? `${textoCierre(cierreHoy)}: no se trabaja, así que el día no tiene meta.` : null}
+          futuro={medido.desde > hoy}
+          terceros={terceros}
+          conRitmo={periodo !== "anio"}
+        />
         <Indicadores resumen={resumen} />
       </div>
 
-      {periodo !== "dia" && <ColumnasExtrusion rango={rango} resumen={resumen} />}
+      {periodo !== "dia" && <ColumnasExtrusion rango={rango} medido={medido} resumen={resumen} plan={plan} />}
 
       <section className="flex flex-col gap-4">
         <h2 className="text-lg">Por máquina</h2>
         {SECTORES.map((s) => (
-          <TablaMaquinas key={s} sector={s} maquinas={maquinas} resumen={resumen} rango={rango} ahora={ahora} />
+          <TablaMaquinas key={s} sector={s} maquinas={maquinas} resumen={resumen} rango={medido} ahora={ahora} cierres={plan.cierres} />
         ))}
       </section>
 
@@ -120,7 +152,7 @@ async function Tablero({ searchParams }: { searchParams: PageProps<"/control">["
           )
         ) : (
           <>
-            <TablaDetalle rango={rango} maquinas={maquinas} resumen={resumen} hoy={hoy} />
+            <TablaDetalle rango={rango} maquinas={maquinas} resumen={resumen} hoy={hoy} cierres={plan.cierres} />
             <p className="text-xs">
               Cada sector en su unidad: kg, metros impresos y unidades confeccionadas. Lo que se cargó en kg en impresión o
               confección figura en la tabla por máquina.

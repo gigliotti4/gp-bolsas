@@ -1,3 +1,4 @@
+import { cierreDelDia, metaVigente, PLAN_VACIO, type Cierre, type Plan } from "./calendario";
 import { DIAS_SEMANA_DEFECTO } from "./maquinas";
 import { fechaCorta, fechaIso, ZONA_HORARIA } from "./ot/formato";
 import { SECTORES, UNIDADES_PRODUCIDO, type Sector, type UnidadProducido } from "./ot/opciones";
@@ -9,9 +10,6 @@ import type { MotivoParada } from "./ot/tramos";
  * Sale de los tramos que carga la tablet. Reemplaza la planilla "Detalle
  * Mensual". Modulo puro: lo usa la pagina /control y tiene tests.
  */
-
-/** Meta de extrusion del mes en kg (definida por el dueño el 2026-12-18). */
-export const META_EXTRUSION_KG_MES = 12_000;
 
 export const PERIODOS = ["dia", "semana", "mes", "anio"] as const;
 export type Periodo = (typeof PERIODOS)[number];
@@ -63,6 +61,21 @@ export function diasEntre(desde: string, hasta: string): string[] {
 /** Con 5 dias por semana trabaja de lunes a viernes; con 6, hasta el sabado. */
 export function esDiaHabil(iso: string, diasPorSemana: number): boolean {
   return diaSemana(iso) <= diasPorSemana;
+}
+
+/** Dia habil que no esta cerrado por feriado, dia no laborable o mantenimiento de esa maquina. */
+export function esLaborable(iso: string, diasPorSemana: number, cierres: readonly Cierre[], maquinaId: number | null = null): boolean {
+  return esDiaHabil(iso, diasPorSemana) && cierreDelDia(cierres, iso, maquinaId) === null;
+}
+
+/**
+ * El mismo periodo sin lo anterior al inicio de la medicion (sus partes quedan
+ * en el mismo orden, vacias las que ya pasaron): es lo que se suma y se compara.
+ */
+export function rangoMedido(rango: Rango, medicionDesde: string | null): Rango {
+  if (!medicionDesde || medicionDesde <= rango.desde) return rango;
+  const recortar = <T extends { desde: string; hasta: string }>(p: T): T => ({ ...p, desde: medicionDesde <= p.desde ? p.desde : medicionDesde < p.hasta ? medicionDesde : p.hasta });
+  return { ...recortar(rango), partes: rango.partes.map(recortar) };
 }
 
 /** Minutos que la hora de la fabrica le lleva a UTC en ese instante (Argentina: -180). */
@@ -175,16 +188,18 @@ export function rangoDe(periodo: Periodo, fecha: string): Rango {
 
 // --- Meta de extrusion y horas disponibles ------------------------------------
 
-/** Meta de extrusion de un dia: la del mes repartida entre sus dias habiles (lunes a viernes). */
-export function metaDelDia(iso: string, metaMes = META_EXTRUSION_KG_MES): number {
-  if (!esDiaHabil(iso, DIAS_SEMANA_DEFECTO)) return 0;
-  const habiles = diasEntre(primeroDelMes(iso), primeroDelMes(iso, 1)).filter((d) => esDiaHabil(d, DIAS_SEMANA_DEFECTO)).length;
-  return metaMes / habiles;
+const habilParaMeta = (iso: string, plan: Plan) => esLaborable(iso, DIAS_SEMANA_DEFECTO, plan.cierres);
+
+/** Meta de extrusion de un dia: la del mes repartida entre sus dias habiles (lunes a viernes, sin los cierres de la planta). */
+export function metaDelDia(iso: string, plan: Plan = PLAN_VACIO): number {
+  if (!habilParaMeta(iso, plan)) return 0;
+  const habiles = diasEntre(primeroDelMes(iso), primeroDelMes(iso, 1)).filter((d) => habilParaMeta(d, plan)).length;
+  return metaVigente(plan.metas, iso) / habiles;
 }
 
 /** Meta de extrusion entre dos fechas (un mes da la meta del mes; un año, doce). */
-export function metaEntre(desde: string, hasta: string, metaMes = META_EXTRUSION_KG_MES): number {
-  return diasEntre(desde, hasta).reduce((s, d) => s + metaDelDia(d, metaMes), 0);
+export function metaEntre(desde: string, hasta: string, plan: Plan = PLAN_VACIO): number {
+  return diasEntre(desde, hasta).reduce((s, d) => s + metaDelDia(d, plan), 0);
 }
 
 export type AvanceMeta = {
@@ -200,18 +215,18 @@ export type AvanceMeta = {
   porDiaNecesario: number | null;
 };
 
-export function avanceMeta(rango: Pick<Rango, "desde" | "hasta">, hecho: number, ahora: Date, metaMes = META_EXTRUSION_KG_MES): AvanceMeta {
+export function avanceMeta(rango: Pick<Rango, "desde" | "hasta">, hecho: number, ahora: Date, plan: Plan = PLAN_VACIO): AvanceMeta {
   const hoy = fechaIso(ahora);
-  const meta = metaEntre(rango.desde, rango.hasta, metaMes);
+  const meta = metaEntre(rango.desde, rango.hasta, plan);
   const enCurso = rango.desde <= hoy && hoy < rango.hasta;
   if (!enCurso) return { meta, hecho, enCurso, metaALaFecha: null, diasRestantes: 0, porDiaNecesario: null };
-  const diasRestantes = diasEntre(hoy, rango.hasta).filter((d) => esDiaHabil(d, DIAS_SEMANA_DEFECTO)).length;
+  const diasRestantes = diasEntre(hoy, rango.hasta).filter((d) => habilParaMeta(d, plan)).length;
   const falta = meta - hecho;
   return {
     meta,
     hecho,
     enCurso,
-    metaALaFecha: metaEntre(rango.desde, hoy, metaMes),
+    metaALaFecha: metaEntre(rango.desde, hoy, plan),
     diasRestantes,
     porDiaNecesario: falta > 0 && diasRestantes > 0 ? falta / diasRestantes : null,
   };
@@ -220,18 +235,19 @@ export function avanceMeta(rango: Pick<Rango, "desde" | "hasta">, hecho: number,
 /**
  * Horas que la maquina tenia para trabajar en el periodo, hasta ahora: sus
  * horas por dia en cada dia habil ya pasado y, hoy, las transcurridas (como
- * mucho las del dia). Los feriados no se descuentan.
+ * mucho las del dia). No cuentan los dias cerrados de la planta ni los de la maquina.
  */
 export function horasDisponibles(
-  m: { horasPorDia: number; diasPorSemana: number },
+  m: { id: number; horasPorDia: number; diasPorSemana: number },
   rango: Pick<Rango, "desde" | "hasta">,
   ahora: Date,
+  cierres: readonly Cierre[] = [],
 ): number {
   const hoy = fechaIso(ahora);
   let horas = 0;
   for (const d of diasEntre(rango.desde, rango.hasta)) {
     if (d > hoy) break;
-    if (!esDiaHabil(d, m.diasPorSemana)) continue;
+    if (!esLaborable(d, m.diasPorSemana, cierres, m.id)) continue;
     if (d === hoy) horas += Math.min(m.horasPorDia, Math.max(0, (ahora.getTime() - inicioDelDia(d).getTime()) / 3_600_000));
     else horas += m.horasPorDia;
   }
@@ -268,17 +284,17 @@ export type ParadaTablero = {
 
 /**
  * Minutos de una parada que caen en [a, b) y en dias habiles de la maquina
- * (el fin de semana de una maquina de 5 dias no es tiempo perdido). En las
+ * (ni el fin de semana de una maquina de 5 dias ni un feriado son tiempo perdido). En las
  * maquinas de un turno, el fin de turno no suma horas: es el final del dia.
  */
-export function minutosDeParada(p: ParadaTablero, a: Date, b: Date, ahora: Date): number {
+export function minutosDeParada(p: ParadaTablero, a: Date, b: Date, ahora: Date, cierres: readonly Cierre[] = []): number {
   if (p.motivo === "fin_turno" && p.horasPorDia !== null && p.horasPorDia < 24) return 0;
   const desde = Math.max(p.desde.getTime(), a.getTime());
   const hasta = Math.min(p.hasta.getTime(), ahora.getTime(), b.getTime());
   if (hasta <= desde) return 0;
   let ms = 0;
   for (let d = fechaIso(new Date(desde)); inicioDelDia(d).getTime() < hasta; d = sumarDias(d, 1)) {
-    if (!esDiaHabil(d, p.diasPorSemana ?? 7)) continue;
+    if (!esLaborable(d, p.diasPorSemana ?? 7, cierres, p.maquinaId)) continue;
     ms += Math.max(0, Math.min(hasta, inicioDelDia(sumarDias(d, 1)).getTime()) - Math.max(desde, inicioDelDia(d).getTime()));
   }
   return ms / 60_000;
@@ -316,10 +332,16 @@ export function parteDeTramo(t: { inicio: Date; fin: Date | null }, a: Date, b: 
   return { minutos: solape / 60_000, fraccion: solape / (fin - ini) };
 }
 
-export type Cantidades = { minutos: number; producido: Record<UnidadProducido, number>; scrap: number };
+export type Cantidades = {
+  minutos: number;
+  producido: Record<UnidadProducido, number>;
+  scrap: number;
+  /** Tramos con lo producido cargado. Sin ninguno no hay dato: no es lo mismo que haber hecho 0. */
+  cargas: number;
+};
 export type ParadasSector = Record<Sector, { cantidad: number; minutos: number }>;
 
-const cantidadesVacias = (): Cantidades => ({ minutos: 0, producido: { kg: 0, m: 0, unidades: 0 }, scrap: 0 });
+const cantidadesVacias = (): Cantidades => ({ minutos: 0, producido: { kg: 0, m: 0, unidades: 0 }, scrap: 0, cargas: 0 });
 
 /** Clave de una maquina o una persona dentro de su sector (null: sin maquina o sin dato). */
 export const claveDe = (sector: Sector, id: number | null) => `${sector}:${id ?? "-"}`;
@@ -332,6 +354,8 @@ export type ResumenTablero = {
   porParte: Map<string, Map<string, Cantidades>>;
   /** Kg extruidos en maquinas propias (lo que cuenta para la meta), en total y por parte. */
   extrusionPlanta: number;
+  /** Cuantas cargas suman esos kg (0: sin datos). */
+  extrusionCargas: number;
   extrusionPorParte: Map<string, number>;
   paradasPorMotivo: Map<MotivoParada, ParadasSector>;
   paradasPorMaquina: Map<string, number>;
@@ -339,7 +363,10 @@ export type ResumenTablero = {
 
 function sumar(c: Cantidades, t: TramoTablero, p: { minutos: number; fraccion: number }) {
   c.minutos += p.minutos;
-  if (t.producido !== null && t.unidad) c.producido[t.unidad] += t.producido * p.fraccion;
+  if (t.producido !== null && t.unidad) {
+    c.producido[t.unidad] += t.producido * p.fraccion;
+    c.cargas += 1;
+  }
   c.scrap += (t.scrap ?? 0) * p.fraccion;
 }
 
@@ -360,6 +387,7 @@ export function resumirTablero(
   paradas: readonly ParadaTablero[],
   rango: Pick<Rango, "desde" | "hasta" | "partes">,
   ahora: Date,
+  cierres: readonly Cierre[] = [],
 ): ResumenTablero {
   const a = inicioDelDia(rango.desde);
   const b = inicioDelDia(rango.hasta);
@@ -370,6 +398,7 @@ export function resumirTablero(
     porPersona: new Map(),
     porParte: new Map(),
     extrusionPlanta: 0,
+    extrusionCargas: 0,
     extrusionPorParte: new Map(),
     paradasPorMotivo: new Map(),
     paradasPorMaquina: new Map(),
@@ -382,7 +411,10 @@ export function resumirTablero(
     sumar(r.porSector[t.sector], t, total);
     sumar(obtener(r.porMaquina, maquina, cantidadesVacias), t, total);
     sumar(obtener(r.porPersona, claveDe(t.sector, t.operarioId), cantidadesVacias), t, total);
-    if (cuentaParaMeta(t)) r.extrusionPlanta += t.producido! * total.fraccion;
+    if (cuentaParaMeta(t)) {
+      r.extrusionPlanta += t.producido! * total.fraccion;
+      r.extrusionCargas += 1;
+    }
     for (const v of ventanas) {
       const p = parteDeTramo(t, v.a, v.b, ahora);
       if (p.minutos === 0 && p.fraccion === 0) continue;
@@ -393,7 +425,7 @@ export function resumirTablero(
 
   for (const p of paradas) {
     const empieza = p.desde >= a && p.desde < b;
-    const minutos = minutosDeParada(p, a, b, ahora);
+    const minutos = minutosDeParada(p, a, b, ahora, cierres);
     if (!empieza && minutos === 0) continue;
     const porSector = obtener(
       r.paradasPorMotivo,

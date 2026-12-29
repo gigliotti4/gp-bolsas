@@ -18,6 +18,7 @@ import type { ParametrosUsd } from "@/lib/pricing/tarifas";
 import type { OtCalculo, OtDatos } from "@/lib/ot/input";
 import { ESTADOS_ETAPA, ESTADOS_OT, SECTORES, UNIDADES_PRODUCIDO, type Sector } from "../lib/ot/opciones";
 import { CIERRES_TRAMO, MOTIVOS_PARADA } from "../lib/ot/tramos";
+import { MOTIVOS_CIERRE } from "../lib/calendario";
 import { ESTADOS_PRESUPUESTO, TIPOS_EVENTO_PRESUPUESTO } from "../lib/presupuesto-estados";
 import { ALICUOTAS_IVA, CONDICIONES_IVA, ORIGENES_COMPROBANTE, TIPOS_COMPROBANTE } from "../lib/facturacion";
 import { CANALES_VENTA } from "../lib/canales";
@@ -381,6 +382,39 @@ export const maquinas = pgTable(
   },
   (t) => [uniqueIndex("maquinas_nombre_uq").on(t.nombre)],
 );
+
+/** Dias en que no se trabaja, de `desde` a `hasta` inclusive: toda la planta (maquina null) o una maquina. */
+export const calendarioPlanta = pgTable("calendario_planta", {
+  id: serial("id").primaryKey(),
+  desde: date("desde", { mode: "string" }).notNull(),
+  hasta: date("hasta", { mode: "string" }).notNull(),
+  maquinaId: integer("maquina_id").references(() => maquinas.id),
+  motivo: text("motivo", { enum: MOTIVOS_CIERRE }).notNull(),
+  detalle: text("detalle"),
+  creadoPor: integer("creado_por")
+    .notNull()
+    .references(() => usuarios.id),
+  creadoEn: timestamp("creado_en").notNull().defaultNow(),
+});
+
+/** Meta de extrusion en kg por mes: vale desde `mes` ("AAAA-MM") hasta la siguiente. Sin filas, META_EXTRUSION_KG_MES. */
+export const metasExtrusion = pgTable("metas_extrusion", {
+  mes: text("mes").primaryKey(),
+  kg: doublePrecision("kg").notNull(),
+  actualizadoPor: integer("actualizado_por")
+    .notNull()
+    .references(() => usuarios.id),
+  actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
+});
+
+/** Ajustes del tablero de control: una sola fila (id 1). */
+export const controlAjustes = pgTable("control_ajustes", {
+  id: integer("id").primaryKey(),
+  /** Primer dia que se mide (el piloto con las tablets). Null: todo. */
+  medicionDesde: date("medicion_desde", { mode: "string" }),
+  actualizadoPor: integer("actualizado_por").references(() => usuarios.id),
+  actualizadoEn: timestamp("actualizado_en").notNull().defaultNow(),
+});
 
 /**
  * Etapas de produccion de una OT: una por sector, en orden fijo
