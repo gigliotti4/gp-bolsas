@@ -295,5 +295,9 @@ mark {
     min-height: 2.25rem;
     align-items: center;
   }
+  /* Los botones grandes de la tablet, a lo ancho: uno por renglon y faciles de tocar. */
+  .btn-xl {
+    width: 100%;
+  }
 }
 

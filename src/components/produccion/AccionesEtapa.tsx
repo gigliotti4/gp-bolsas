@@ -137,7 +137,7 @@ export function AccionesEtapa({
                 {icono(a)} {ETIQUETA_ACCION[a]}
               </button>
             ) : (
-              <form key={a} onSubmit={enviar} className="flex flex-wrap items-end gap-3">
+              <form key={a} onSubmit={enviar} className="flex flex-wrap items-end gap-3 max-sm:w-full max-sm:[&>label]:w-full">
                 <input type="hidden" name="etapaId" value={etapaId} />
                 <input type="hidden" name="accion" value={a} />
                 {(a === "iniciar" || a === "reanudar") && maquinas.length > 0 && (

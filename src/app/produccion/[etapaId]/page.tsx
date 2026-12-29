@@ -96,7 +96,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
             {o.codigoInterno && ` · Cód. ${o.codigoInterno}`}
           </p>
         </div>
-        <div className="flex flex-col items-end gap-1 text-right">
+        <div className="flex flex-col items-start gap-1 sm:items-end sm:text-right">
           <span className={`rounded-btn px-3 py-2 text-lg font-semibold ${enCurso ? "bg-brand text-white" : "bg-tint text-brand"}`}>
             {ETIQUETA_ESTADO_ETAPA[etapa.estado]}
           </span>

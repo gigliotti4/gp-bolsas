@@ -108,7 +108,7 @@ export function PanelBobinas({
     <section className="flex flex-col gap-3 rounded-btn border border-line p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-base font-semibold uppercase tracking-wide text-foreground/70">Bobinas</p>
-        <p className={`${texto} text-right`}>
+        <p className={`${texto} sm:text-right`}>
           <span className="font-semibold text-strong">Extruidas {textoAvanceBobinas(bobinas.length, previstas)}</span>
           {bobinas.length > 0 && ` · ${n.format(kg)} kg · ${n.format(metros)} m`}
           {bobinas.length > 0 && kgPorMetro ? ` (teórico ${n.format(kgPorMetro * metros)} kg)` : ""}
