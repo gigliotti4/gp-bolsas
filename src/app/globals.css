@@ -172,3 +172,88 @@ mark {
 .modal::backdrop {
   background: rgb(0 0 0 / 0.55);
 }
+
+/*
+ * Tablas como tarjetas en el celular: cada fila es una tarjeta y cada celda una linea con
+ * el nombre de su columna (`data-label`, lo pone `TablasEnCards`) a la izquierda. Fuera de
+ * las capas de Tailwind a proposito, para ganarle a las clases de cada celda. Una tabla con
+ * `sin-cards` queda como tabla.
+ */
+@media (width < 48rem) {
+  table:not(.sin-cards) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  table:not(.sin-cards) > thead {
+    display: none;
+  }
+  table:not(.sin-cards) > tbody,
+  table:not(.sin-cards) > tfoot {
+    display: grid;
+    gap: 0.75rem;
+  }
+  table:not(.sin-cards) > tfoot {
+    margin-top: 0.75rem;
+  }
+  table:not(.sin-cards) > tbody > tr,
+  table:not(.sin-cards) > tfoot > tr {
+    display: block;
+    border: 1px solid var(--brand-border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    padding: 0.5rem 0.875rem;
+  }
+  table:not(.sin-cards) > tfoot > tr {
+    background: var(--brand-tint);
+  }
+  /* La etiqueta flota a la izquierda y el contenido (uno o varios elementos) va a la derecha. */
+  table:not(.sin-cards) > tbody > tr > :is(td, th):not(.hidden),
+  table:not(.sin-cards) > tfoot > tr > :is(td, th):not(.hidden) {
+    display: flow-root;
+    padding: 0.3rem 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    max-width: none;
+    width: auto;
+  }
+  table:not(.sin-cards) :is(td, th)[data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    float: left;
+    margin-right: 0.75rem;
+    max-width: 45%;
+    text-align: left;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--foreground) 75%, transparent);
+  }
+  /* Sin nombre de columna (acciones, una fila entera): a lo ancho, botones a la derecha. */
+  table:not(.sin-cards) :is(td, th)[data-label=""] > :is(div, form, span):only-child {
+    justify-content: flex-end;
+  }
+  table:not(.sin-cards) > tbody > tr > :is(td, th):only-child {
+    text-align: center;
+  }
+  /* Separa la primera linea (casi siempre el numero o el nombre) del resto. */
+  table:not(.sin-cards) > tbody > tr > :is(td, th):first-child:not(:only-child) {
+    font-size: 1rem;
+    font-weight: 600;
+    border-bottom: 1px solid var(--brand-border);
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.25rem;
+  }
+  table:not(.sin-cards) :is(td, th) > :is(input, select, textarea) {
+    min-width: 0;
+    max-width: 55%;
+  }
+  /* El marco y el scroll de la tabla sobran: cada tarjeta tiene el suyo. */
+  *:has(> table:not(.sin-cards)) {
+    overflow: visible;
+    border-width: 0;
+    background: transparent;
+  }
+}
+

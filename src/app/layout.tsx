@@ -1,3 +1,4 @@
+import { TablasEnCards } from "@/components/TablasEnCards";
 import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
 import "./globals.css";
@@ -27,7 +28,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* Fija el tema y el menu achicado antes de pintar para que no parpadee (SelectorTema, BotonAchicarMenu). */}
         <script dangerouslySetInnerHTML={{ __html: SCRIPT_TEMA }} />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        {children}
+        <TablasEnCards />
+      </body>
     </html>
   );
 }
