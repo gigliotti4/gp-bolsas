@@ -249,11 +249,51 @@ mark {
     min-width: 0;
     max-width: 55%;
   }
+  /* Una celda con varios campos (un formulario entero): la etiqueta arriba y los campos a lo ancho. */
+  table:not(.sin-cards) :is(td, th):has(> :is(div, form) :is(input, select, textarea)) {
+    text-align: left;
+  }
+  table:not(.sin-cards) :is(td, th):has(> :is(div, form) :is(input, select, textarea)) .input {
+    max-width: none;
+  }
+  table:not(.sin-cards) :is(td, th)[data-label]:not([data-label=""]):has(> :is(div, form) :is(input, select, textarea))::before {
+    float: none;
+    display: block;
+    max-width: none;
+    margin: 0 0 0.375rem;
+  }
   /* El marco y el scroll de la tabla sobran: cada tarjeta tiene el suyo. */
   *:has(> table:not(.sin-cards)) {
     overflow: visible;
     border-width: 0;
     background: transparent;
+  }
+}
+
+/*
+ * Formularios en el celular. Fuera de las capas de Tailwind, como las tarjetas, para ganarle
+ * a `text-sm` y `py-1` de cada campo.
+ */
+@media (width < 48rem) {
+  /* Con menos de 16 px el iPhone agranda la pantalla cada vez que se toca un campo. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]),
+  select,
+  textarea {
+    font-size: 1rem;
+  }
+  /* Campos y botones del tamaño de un dedo. */
+  :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"]), select).input,
+  .btn:not(.btn-xl) {
+    min-height: 2.75rem;
+  }
+  input:is([type="checkbox"], [type="radio"]) {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+  }
+  label:has(> input:is([type="checkbox"], [type="radio"])) {
+    min-height: 2.25rem;
+    align-items: center;
   }
 }
 
