@@ -218,6 +218,13 @@
       "when": 1798510139431,
       "tag": "0030_chat_archivos",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798511973934,
+      "tag": "0031_chat_reacciones",
+      "breakpoints": true
     }
   ]
 }

@@ -2,8 +2,8 @@
 
 import { getUsuarioActual } from "@/lib/auth";
 import { ARCHIVO_OT_MAX_BYTES, mimeDeContenido, validarArchivoOt } from "@/lib/archivo-ot";
-import { EXTENSION_VOZ, MAX_TEXTO_CHAT, leerIdChat, limpiarTextoChat, mimeDeVoz } from "@/lib/chat";
-import { guardarMensaje, marcarEscribiendo, marcarLeidoHasta } from "@/lib/chat-datos";
+import { EXTENSION_VOZ, MAX_TEXTO_CHAT, esReaccionValida, leerIdChat, limpiarTextoChat, mimeDeVoz, type ReaccionChat } from "@/lib/chat";
+import { guardarMensaje, marcarEscribiendo, marcarLeidoHasta, reaccionarMensaje } from "@/lib/chat-datos";
 
 /** El chat es de todos los usuarios activos: no pide un permiso aparte. */
 export async function enviarMensaje(con: number, texto: string): Promise<{ error?: string }> {
@@ -54,4 +54,13 @@ export async function avisarEscribiendo(con: number): Promise<void> {
   const destino = leerIdChat(con);
   if (destino === null || destino === usuario.id) return;
   marcarEscribiendo(usuario.id, usuario.nombre, destino);
+}
+
+/** Reaccion con emoji (una de `REACCIONES_CHAT`) o null para sacarla. */
+export async function reaccionar(mensajeId: number, emoji: string | null): Promise<{ error?: string; reacciones?: ReaccionChat[] }> {
+  const usuario = await getUsuarioActual();
+  const id = leerIdChat(mensajeId);
+  if (id === null || (emoji !== null && !esReaccionValida(emoji))) return { error: "Reacción inválida." };
+  const reacciones = await reaccionarMensaje(usuario.id, id, emoji);
+  return reacciones ? { reacciones } : { error: "No se encontró el mensaje." };
 }

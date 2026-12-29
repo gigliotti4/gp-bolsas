@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_TEXTO_CHAT,
   actualizarMensajes,
+  agruparReacciones,
+  conReacciones,
   cuantosEnLinea,
+  esReaccionValida,
   duracionLegible,
   estaEnLinea,
   formatoGrabacion,
@@ -23,7 +26,7 @@ import {
   type MensajeChat,
 } from "./chat";
 
-const msj = (id: number, autorId = 2): MensajeChat => ({ id, autorId, autor: "Ana", texto: `m${id}`, creadoEn: "2026-12-28T12:00:00.000Z", archivo: null });
+const msj = (id: number, autorId = 2): MensajeChat => ({ id, autorId, autor: "Ana", texto: `m${id}`, creadoEn: "2026-12-28T12:00:00.000Z", archivo: null, reacciones: [] });
 const conv = (con: number, nombre: string, sinLeer = 0, ultimo: MensajeChat | null = null): ConversacionChat => ({
   con,
   nombre,
@@ -131,5 +134,24 @@ describe("chat", () => {
     expect(duracionLegible(7)).toBe("0:07");
     expect(duracionLegible(75.9)).toBe("1:15");
     expect(textoDeMensaje({ texto: "", archivo: { id: 1, nombre: "nota-de-voz.m4a", mime: "audio/mp4", tamano: 9 } })).toBe("🎤 Nota de voz");
+  });
+
+  it("reacciones: se agrupan por emoji, marcan la mia y la conversacion toma los cambios", () => {
+    const r = [
+      { emoji: "😂", usuarioId: 3, nombre: "Gelpi, Delfina" },
+      { emoji: "👍", usuarioId: 1, nombre: "Gigliotti, Lucas" },
+      { emoji: "👍", usuarioId: 2, nombre: "Meert, Natacha" },
+    ];
+    expect(agruparReacciones(r, 1)).toEqual([
+      { emoji: "👍", cantidad: 2, mia: true, nombres: ["Vos", "Natacha"] },
+      { emoji: "😂", cantidad: 1, mia: false, nombres: ["Delfina"] },
+    ]);
+    expect(esReaccionValida("👍")).toBe(true);
+    expect(esReaccionValida("💩")).toBe(false);
+    const lista = [msj(1), msj(2)];
+    expect(unirMensajes(lista, [msj(1), msj(2)])).toBe(lista);
+    const conUna = unirMensajes(lista, [{ ...msj(2), reacciones: [r[0]] }]);
+    expect(conUna[1].reacciones).toEqual([r[0]]);
+    expect(conReacciones(lista, 1, [r[1]])[0].reacciones).toEqual([r[1]]);
   });
 });

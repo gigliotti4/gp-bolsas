@@ -15,8 +15,51 @@ export const INTERVALO_RESUMEN_CHAT_MS = 5_000;
 /** Adjunto de un mensaje (sin el contenido: se baja de `/api/chat/archivo/ID`). */
 export type ArchivoChat = { id: number; nombre: string; mime: string; tamano: number };
 
+/** Reaccion de un usuario a un mensaje. */
+export type ReaccionChat = { emoji: string; usuarioId: number; nombre: string };
+
 /** `texto` puede venir vacio si el mensaje es solo un archivo. */
-export type MensajeChat = { id: number; autorId: number; autor: string; texto: string; creadoEn: string; archivo: ArchivoChat | null };
+export type MensajeChat = {
+  id: number;
+  autorId: number;
+  autor: string;
+  texto: string;
+  creadoEn: string;
+  archivo: ArchivoChat | null;
+  reacciones: ReaccionChat[];
+};
+
+/** Las reacciones que se ofrecen (una por usuario y mensaje, como en WhatsApp). */
+export const REACCIONES_CHAT = ["👍", "❤️", "😂", "😮", "😢", "🙏", "✅"] as const;
+
+export function esReaccionValida(emoji: unknown): emoji is (typeof REACCIONES_CHAT)[number] {
+  return typeof emoji === "string" && (REACCIONES_CHAT as readonly string[]).includes(emoji);
+}
+
+export type GrupoReaccion = { emoji: string; cantidad: number; mia: boolean; nombres: string[] };
+
+/** Reacciones juntadas por emoji, en el orden de la lista (las de otros emojis, al final). */
+export function agruparReacciones(reacciones: ReaccionChat[], yo: number): GrupoReaccion[] {
+  const grupos = new Map<string, GrupoReaccion>();
+  for (const r of reacciones) {
+    const g = grupos.get(r.emoji) ?? { emoji: r.emoji, cantidad: 0, mia: false, nombres: [] };
+    g.cantidad++;
+    g.mia ||= r.usuarioId === yo;
+    g.nombres.push(r.usuarioId === yo ? "Vos" : primerNombre(r.nombre));
+    grupos.set(r.emoji, g);
+  }
+  const orden = (e: string) => {
+    const i = (REACCIONES_CHAT as readonly string[]).indexOf(e);
+    return i < 0 ? REACCIONES_CHAT.length : i;
+  };
+  return [...grupos.values()].sort((a, b) => orden(a.emoji) - orden(b.emoji));
+}
+
+const firmaReacciones = (m: MensajeChat) =>
+  m.reacciones
+    .map((r) => `${r.usuarioId}:${r.emoji}`)
+    .sort()
+    .join(",");
 
 /** Cuanto dura el "escribiendo…" sin otro aviso del que escribe. */
 export const ESCRIBIENDO_MS = 6_000;
@@ -63,11 +106,24 @@ export function limpiarTextoChat(valor: unknown): string | null {
 }
 
 /** Junta los mensajes que ya estaban con los recien pedidos, sin repetir y en orden. */
+/** Agrega los mensajes nuevos y toma los que cambiaron de reacciones; si no cambio nada, devuelve la misma lista. */
 export function unirMensajes(actuales: MensajeChat[], nuevos: MensajeChat[]): MensajeChat[] {
   const porId = new Map(actuales.map((m) => [m.id, m]));
-  const faltan = nuevos.filter((m) => !porId.has(m.id));
-  if (faltan.length === 0) return actuales;
-  return [...actuales, ...faltan].sort((a, b) => a.id - b.id);
+  let cambio = false;
+  for (const m of nuevos) {
+    const antes = porId.get(m.id);
+    if (!antes || firmaReacciones(antes) !== firmaReacciones(m)) {
+      porId.set(m.id, m);
+      cambio = true;
+    }
+  }
+  if (!cambio) return actuales;
+  return [...porId.values()].sort((a, b) => a.id - b.id);
+}
+
+/** Cambia las reacciones de un mensaje en la lista (lo que contesta `reaccionar`). */
+export function conReacciones(mensajes: MensajeChat[], id: number, reacciones: ReaccionChat[]): MensajeChat[] {
+  return mensajes.map((m) => (m.id === id ? { ...m, reacciones } : m));
 }
 
 /**

@@ -1059,6 +1059,22 @@ export const chatLecturas = pgTable(
   (t) => [primaryKey({ columns: [t.usuarioId, t.con] })],
 );
 
+/** Reaccion con emoji a un mensaje del chat: una por usuario y mensaje (elegir otra la reemplaza). */
+export const chatReacciones = pgTable(
+  "chat_reacciones",
+  {
+    mensajeId: integer("mensaje_id")
+      .notNull()
+      .references(() => chatMensajes.id, { onDelete: "cascade" }),
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    emoji: text("emoji").notNull(),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.mensajeId, t.usuarioId] })],
+);
+
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 
 export type Usuario = typeof usuarios.$inferSelect;

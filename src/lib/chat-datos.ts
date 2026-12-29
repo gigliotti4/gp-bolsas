@@ -1,9 +1,9 @@
 import "server-only";
 import { and, desc, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { chatArchivos, chatLecturas, chatMensajes, usuarios } from "@/db/schema";
+import { chatArchivos, chatLecturas, chatMensajes, chatReacciones, usuarios } from "@/db/schema";
 import { ETIQUETA_ROL } from "./auth";
-import { ESCRIBIENDO_MS, MENSAJES_POR_PAGINA, SALA_GENERAL, ordenarConversaciones, type ConversacionChat, type MensajeChat, type PaginaChat, type ResumenChat } from "./chat";
+import { ESCRIBIENDO_MS, MENSAJES_POR_PAGINA, SALA_GENERAL, ordenarConversaciones, type ConversacionChat, type MensajeChat, type PaginaChat, type ReaccionChat, type ResumenChat } from "./chat";
 import { ETIQUETA_SECTOR } from "./ot/opciones";
 
 /** Mensajes de una conversacion. Los directos, solo los que van de `yo` al otro o del otro a `yo`: nadie lee los ajenos. */
@@ -26,7 +26,7 @@ const columnas = {
   archivoMime: chatArchivos.mime,
   archivoTamano: chatArchivos.tamano,
 };
-type FilaMensaje = Omit<MensajeChat, "creadoEn" | "archivo"> & {
+type FilaMensaje = Omit<MensajeChat, "creadoEn" | "archivo" | "reacciones"> & {
   creadoEn: Date;
   archivoId: number | null;
   archivoNombre: string | null;
@@ -40,7 +40,26 @@ const aMensaje = (m: FilaMensaje): MensajeChat => ({
   texto: m.texto,
   creadoEn: m.creadoEn.toISOString(),
   archivo: m.archivoId === null ? null : { id: m.archivoId, nombre: m.archivoNombre ?? "archivo", mime: m.archivoMime ?? "", tamano: m.archivoTamano ?? 0 },
+  reacciones: [],
 });
+
+/** Reacciones de varios mensajes, por mensaje, en el orden en que se pusieron. */
+async function reaccionesDe(ids: number[]): Promise<Map<number, ReaccionChat[]>> {
+  const porMensaje = new Map<number, ReaccionChat[]>();
+  if (ids.length === 0) return porMensaje;
+  const filas = await db
+    .select({ mensajeId: chatReacciones.mensajeId, emoji: chatReacciones.emoji, usuarioId: chatReacciones.usuarioId, nombre: usuarios.nombre })
+    .from(chatReacciones)
+    .innerJoin(usuarios, eq(usuarios.id, chatReacciones.usuarioId))
+    .where(inArray(chatReacciones.mensajeId, ids))
+    .orderBy(chatReacciones.creadoEn);
+  for (const f of filas) {
+    const lista = porMensaje.get(f.mensajeId) ?? [];
+    lista.push({ emoji: f.emoji, usuarioId: f.usuarioId, nombre: f.nombre });
+    porMensaje.set(f.mensajeId, lista);
+  }
+  return porMensaje;
+}
 
 /**
  * Ultima vez que cada usuario tuvo el sistema a la vista (ms). Vive en la memoria del
@@ -161,7 +180,11 @@ export async function mensajesDe(yo: number, con: number, antes: number | null):
     .where(and(deConversacion(yo, con), antes === null ? undefined : lt(chatMensajes.id, antes)))
     .orderBy(desc(chatMensajes.id))
     .limit(MENSAJES_POR_PAGINA + 1);
-  const mensajes = filas.slice(0, MENSAJES_POR_PAGINA).map(aMensaje).reverse();
+  const reacciones = await reaccionesDe(filas.map((f) => f.id));
+  const mensajes = filas
+    .slice(0, MENSAJES_POR_PAGINA)
+    .map((f) => ({ ...aMensaje(f), reacciones: reacciones.get(f.id) ?? [] }))
+    .reverse();
   return { mensajes, hayMas: filas.length > MENSAJES_POR_PAGINA, leidos: await leidosDe(yo, con, mensajes), escribiendo: escribiendoEn(yo, con) };
 }
 
@@ -243,4 +266,25 @@ export async function marcarLeidoHasta(yo: number, con: number, hasta: number): 
       target: [chatLecturas.usuarioId, chatLecturas.con],
       set: { ultimoId: sql`greatest(${chatLecturas.ultimoId}, excluded.ultimo_id)` },
     });
+}
+
+/**
+ * Pone, cambia o saca (`emoji` null) la reaccion de `yo` a un mensaje que puede ver.
+ * Devuelve las reacciones del mensaje como quedaron; null si no lo puede ver.
+ */
+export async function reaccionarMensaje(yo: number, mensajeId: number, emoji: string | null): Promise<ReaccionChat[] | null> {
+  const [m] = await db
+    .select({ id: chatMensajes.id })
+    .from(chatMensajes)
+    .where(and(eq(chatMensajes.id, mensajeId), or(isNull(chatMensajes.paraId), eq(chatMensajes.paraId, yo), eq(chatMensajes.autorId, yo))));
+  if (!m) return null;
+  if (emoji === null) {
+    await db.delete(chatReacciones).where(and(eq(chatReacciones.mensajeId, mensajeId), eq(chatReacciones.usuarioId, yo)));
+  } else {
+    await db
+      .insert(chatReacciones)
+      .values({ mensajeId, usuarioId: yo, emoji })
+      .onConflictDoUpdate({ target: [chatReacciones.mensajeId, chatReacciones.usuarioId], set: { emoji, creadoEn: new Date() } });
+  }
+  return (await reaccionesDe([mensajeId])).get(mensajeId) ?? [];
 }

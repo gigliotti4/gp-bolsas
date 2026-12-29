@@ -1,17 +1,20 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, FileText, Mic, Paperclip, Send, Smile, Volume2, VolumeX, X } from "lucide-react";
-import { avisarEscribiendo, enviarArchivo, enviarMensaje, marcarLeido } from "@/app/chat/actions";
+import { ArrowLeft, Check, CheckCheck, FileText, Mic, Paperclip, Send, Smile, SmilePlus, Volume2, VolumeX, X } from "lucide-react";
+import { avisarEscribiendo, enviarArchivo, enviarMensaje, marcarLeido, reaccionar } from "@/app/chat/actions";
 import { ARCHIVO_OT_ACCEPT } from "@/lib/archivo-ot";
 import {
   AVISO_ESCRIBIENDO_MS,
   EMOJIS_CHAT,
   INTERVALO_CHAT_MS,
   MAX_SEGUNDOS_VOZ,
+  REACCIONES_CHAT,
   MAX_TEXTO_CHAT,
   SALA_GENERAL,
   actualizarMensajes,
+  agruparReacciones,
+  conReacciones,
   cuantosEnLinea,
   duracionLegible,
   esNotaDeVoz,
@@ -151,6 +154,8 @@ function Conversacion({
   /** Segundos de la nota de voz que se esta grabando; null si no se graba. */
   const [grabando, setGrabando] = useState<number | null>(null);
   const grabadora = useRef<{ recorder: MediaRecorder; cancelada: boolean } | null>(null);
+  /** Mensaje al que se le esta eligiendo una reaccion. */
+  const [reaccionando, setReaccionando] = useState<number | null>(null);
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -267,6 +272,37 @@ function Conversacion({
       if (archivoInput.current) archivoInput.current.value = "";
     }
   };
+
+  /** Pone la reaccion; tocar la misma que ya tenia la saca. */
+  const reaccionarA = async (m: MensajeChat, emoji: string) => {
+    setReaccionando(null);
+    const actual = m.reacciones.find((r) => r.usuarioId === yo)?.emoji;
+    try {
+      const r = await reaccionar(m.id, actual === emoji ? null : emoji);
+      if (r.error) setError(r.error);
+      else if (r.reacciones) {
+        const nuevas = r.reacciones;
+        setMensajes((ms) => (ms ? conReacciones(ms, m.id, nuevas) : ms));
+      }
+    } catch {
+      setError("No se pudo guardar la reacción. Revisá la conexión.");
+    }
+  };
+
+  // El selector de reacciones se cierra al tocar afuera o con Escape.
+  useEffect(() => {
+    if (reaccionando === null) return;
+    const afuera = (ev: PointerEvent) => {
+      if (!(ev.target instanceof Element) || !ev.target.closest("[data-reacciones]")) setReaccionando(null);
+    };
+    const escape = (ev: KeyboardEvent) => ev.key === "Escape" && setReaccionando(null);
+    document.addEventListener("pointerdown", afuera);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", afuera);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [reaccionando]);
 
   /** Graba con el microfono; al terminar (`detenerGrabacion`) la manda, salvo que se cancele. */
   const grabar = async () => {
@@ -395,7 +431,9 @@ function Conversacion({
             return (
               <li key={m.id} className="grid gap-2">
                 {(!previo || fmtDia.format(new Date(previo.creadoEn)) !== dia) && <p className="text-center text-xs text-foreground/70 first-letter:uppercase">{dia}</p>}
-                <div className={`max-w-[85%] rounded-btn border border-line px-3 py-2 text-sm ${mio ? "justify-self-end bg-tint" : "justify-self-start bg-background"}`}>
+                <div className={`group relative flex max-w-[85%] items-center gap-1 ${mio ? "flex-row-reverse justify-self-end" : "justify-self-start"}`} data-reacciones>
+                <div className="min-w-0">
+                <div className={`rounded-btn border border-line px-3 py-2 text-sm ${mio ? "bg-tint" : "bg-background"}`}>
                   {!mio && con === SALA_GENERAL && <p className="text-xs font-semibold text-brand">{m.autor}</p>}
                   {m.archivo && <Adjunto archivo={m.archivo} />}
                   {m.texto && <p className="whitespace-pre-wrap text-strong [overflow-wrap:anywhere]">{m.texto}</p>}
@@ -408,6 +446,56 @@ function Conversacion({
                         <Check size={15} aria-label="Enviado" />
                       ))}
                   </p>
+                </div>
+                {m.reacciones.length > 0 && (
+                  <div className={`-mt-1.5 flex flex-wrap gap-1 px-2 ${mio ? "justify-end" : ""}`}>
+                    {agruparReacciones(m.reacciones, yo).map((g) => (
+                      <button
+                        key={g.emoji}
+                        type="button"
+                        onClick={() => void reaccionarA(m, g.emoji)}
+                        title={g.nombres.join(", ")}
+                        aria-label={`${g.emoji} ${g.cantidad}: ${g.nombres.join(", ")}${g.mia ? " (tocá para sacar la tuya)" : ""}`}
+                        aria-pressed={g.mia}
+                        className={`inline-flex items-center gap-1 rounded-full border px-1.5 text-sm leading-6 ${g.mia ? "border-brand bg-tint" : "border-line bg-surface"}`}
+                      >
+                        <span>{g.emoji}</span>
+                        {g.cantidad > 1 && <span className="text-xs font-semibold text-foreground/80">{g.cantidad}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReaccionando((r) => (r === m.id ? null : m.id))}
+                  title="Reaccionar"
+                  aria-label="Reaccionar a este mensaje"
+                  aria-expanded={reaccionando === m.id}
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-foreground/60 hover:bg-tint hover:text-strong focus:opacity-100 ${reaccionando === m.id ? "opacity-100" : "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"}`}
+                >
+                  <SmilePlus size={17} aria-hidden="true" />
+                </button>
+                {reaccionando === m.id && (
+                  <div
+                    role="menu"
+                    aria-label="Reacciones"
+                    className={`absolute z-10 flex gap-0.5 rounded-full border border-line bg-background p-1 shadow-lg ${i < 2 ? "top-full mt-1" : "bottom-full mb-1"} ${mio ? "right-0" : "left-0"}`}
+                  >
+                    {REACCIONES_CHAT.map((e) => (
+                      <button
+                        key={e}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void reaccionarA(m, e)}
+                        aria-label={`Reaccionar con ${e}`}
+                        className={`h-9 w-9 rounded-full text-xl hover:bg-tint ${m.reacciones.some((r) => r.usuarioId === yo && r.emoji === e) ? "bg-tint" : ""}`}
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 </div>
               </li>
             );
