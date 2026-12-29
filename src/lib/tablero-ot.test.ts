@@ -96,7 +96,12 @@ describe("tarjeta", () => {
     const d = ot({ impresion: { colores: 3, cilindro: 50 }, confeccion: { tipo: "Fondo" } });
     expect(descripcionTarjeta(d, calcularOt(d))).toBe("Bs Tubo Cristal B/D de 35x50/100mic - Imp 3c");
     const bob = ot({ extrusion: { medida: 54, micronaje: 70, bobinaTipo: "Lamina" }, impresion: { colores: 3, caras: 2 }, embalaje: { tipo: "Bob" } });
-    expect(descripcionTarjeta(bob, calcularOt(bob))).toBe("Bob Lamina Cristal B/D de 54/70mic - Imp 3c/3c");
+    expect(descripcionTarjeta(bob, calcularOt(bob))).toBe("Bob Lamina Cristal B/D film 54/70mic - Imp 3c/3c");
+    // 12-044: se extruye a 57 y queda en 54.
+    const lamina = ot({ extrusion: { medida: 57, micronaje: 70, bobinaTipo: "Lamina" }, impresion: { colores: 3 }, embalaje: { tipo: "Bob" } });
+    const trabajo = "Bob Lamina Cristal B/D de 54/70mic -- Imp 3C/1C - 1/2 - OC: 52270";
+    expect(descripcionTarjeta(lamina, calcularOt(lamina), trabajo)).toBe("Bob Lamina Cristal B/D film 57/70mic, final 54 cm - Imp 3c");
+    expect(descripcionTarjeta(lamina, calcularOt(lamina), "52338")).toBe("Bob Lamina Cristal B/D film 57/70mic - Imp 3c");
     const fuelle = ot({ extrusion: { bobinaTipo: "8", color: "Color", colorDetalle: "Rosa" } });
     expect(descripcionTarjeta(fuelle, calcularOt(fuelle))).toMatch(/^Bs F8 Rosa B\/D de /);
   });

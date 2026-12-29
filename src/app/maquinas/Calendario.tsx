@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { startTransition, useActionState } from "react";
 import { CalendarPlus, Save, Trash2 } from "lucide-react";
 import { BotonIcono } from "@/components/BotonIcono";
 import { ETIQUETA_CIERRE, MOTIVOS_CIERRE, type MotivoCierre } from "@/lib/calendario";
@@ -60,7 +60,16 @@ export function ListaCierres({ cierres, vacio }: { cierres: CierreFila[]; vacio:
 export function NuevoCierreForm({ maquinas }: { maquinas: { id: number; nombre: string }[] }) {
   const [state, action, pending] = useActionState<CalendarioState, FormData>(agregarCierre, undefined);
   return (
-    <form action={action} key={state?.ok} className="flex max-w-4xl flex-col gap-3">
+    // Con onSubmit React no vacia el formulario si el servidor lo rechaza; al agregarse, la key lo renueva.
+    <form
+      key={state?.alta}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const datos = new FormData(e.currentTarget);
+        startTransition(() => action(datos));
+      }}
+      className="flex max-w-4xl flex-col gap-3"
+    >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <label className="etiqueta">
           Desde

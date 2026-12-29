@@ -21,6 +21,7 @@ export const ACCIONES_HISTORIAL = [
   "archivo",
   "remito",
   "transporte",
+  "conciliacion",
 ] as const;
 export type AccionHistorial = (typeof ACCIONES_HISTORIAL)[number];
 
@@ -37,6 +38,7 @@ export const ETIQUETA_ACCION_HISTORIAL: Record<AccionHistorial, string> = {
   archivo: "Archivo",
   remito: "Remito",
   transporte: "Transporte",
+  conciliacion: "Conciliación",
 };
 
 export const ETIQUETA_ENTIDAD_HISTORIAL: Record<EntidadHistorial, string> = { presupuesto: "Presupuesto", ot: "OT" };

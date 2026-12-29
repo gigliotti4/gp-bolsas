@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
+import { cantidadVencidas } from "@/lib/conciliar-datos";
 import { fechaIso } from "@/lib/ot/formato";
 import { columnasDe, DIAS_FINALIZADAS, ETIQUETA_TABLERO, TABLEROS, type Tablero } from "@/lib/tablero-ot";
 import { cantidadesPorTablero, tarjetasDeTablero } from "@/lib/tablero-ot-datos";
@@ -25,7 +26,12 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/tablero">
   const sp = await searchParams;
   const tablero: Tablero = typeof sp.t === "string" && (TABLEROS as readonly string[]).includes(sp.t) ? (sp.t as Tablero) : "extrusion";
   const ahora = new Date();
-  const [tarjetas, cantidades] = await Promise.all([tarjetasDeTablero(tablero, ahora), cantidadesPorTablero(ahora)]);
+  const puedeEditar = tienePermiso(usuario, "ordenes.editar");
+  const [tarjetas, cantidades, vencidas] = await Promise.all([
+    tarjetasDeTablero(tablero, ahora),
+    cantidadesPorTablero(ahora),
+    puedeEditar ? cantidadVencidas(fechaIso(ahora)) : 0,
+  ]);
   const puedeMover =
     tablero === "administracion"
       ? tienePermiso(usuario, "ordenes.editar", "facturacion")
@@ -47,9 +53,16 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/tablero">
             {ETIQUETA_TABLERO[t]} <span className={t === tablero ? "text-white/80" : "text-foreground/60"}>{cantidades[t]}</span>
           </Link>
         ))}
-        <Link href="/ordenes/asana" className="ml-auto self-center text-sm text-foreground/70 hover:text-brand hover:underline">
-          Sincronización con Asana
-        </Link>
+        <span className="flex flex-wrap items-center gap-x-4 gap-y-1 self-center text-sm md:ml-auto">
+          {vencidas > 0 && (
+            <Link href="/ordenes/conciliar" className="font-semibold text-danger hover:underline">
+              Revisar vencidas ({vencidas})
+            </Link>
+          )}
+          <Link href="/ordenes/asana" className="text-foreground/70 hover:text-brand hover:underline">
+            Sincronización con Asana
+          </Link>
+        </span>
       </nav>
       <p className="text-sm text-foreground/70">
         {tablero === "administracion"

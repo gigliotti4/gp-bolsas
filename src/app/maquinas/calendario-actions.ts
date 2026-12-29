@@ -9,7 +9,8 @@ import { cierreSchema, medicionSchema, metaSchema } from "@/lib/calendario";
 import { numeroDeTexto } from "@/lib/facturacion";
 import { fechaCorta } from "@/lib/ot/formato";
 
-export type CalendarioState = { error?: string; ok?: string } | undefined;
+/** `alta`: id del ultimo cierre agregado; el formulario se vacia cuando cambia, no con un error. */
+export type CalendarioState = { error?: string; ok?: string; alta?: number } | undefined;
 
 const texto = (f: FormData, campo: string) => String(f.get(campo) ?? "");
 
@@ -18,7 +19,7 @@ function revalidar() {
   revalidatePath("/control");
 }
 
-export async function agregarCierre(_prev: CalendarioState, formData: FormData): Promise<CalendarioState> {
+export async function agregarCierre(prev: CalendarioState, formData: FormData): Promise<CalendarioState> {
   const u = await requerirPermiso("produccion.control");
   const maquina = texto(formData, "maquinaId");
   const r = cierreSchema.safeParse({
@@ -28,18 +29,17 @@ export async function agregarCierre(_prev: CalendarioState, formData: FormData):
     motivo: texto(formData, "motivo"),
     detalle: texto(formData, "detalle"),
   });
-  if (!r.success) return { error: r.error.issues[0].message };
+  if (!r.success) return { error: r.error.issues[0].message, alta: prev?.alta };
   if (r.data.maquinaId !== null) {
     const [m] = await db.select({ id: maquinas.id }).from(maquinas).where(eq(maquinas.id, r.data.maquinaId)).limit(1);
-    if (!m) return { error: "La máquina no existe." };
+    if (!m) return { error: "La máquina no existe.", alta: prev?.alta };
   }
   const [c] = await db
     .insert(calendarioPlanta)
     .values({ ...r.data, creadoPor: u.id })
     .returning({ id: calendarioPlanta.id });
   revalidar();
-  // El id distingue dos altas iguales: el formulario se vacia con cada una.
-  return { ok: `Agregado al calendario: ${fechaCorta(r.data.desde)}${r.data.hasta !== r.data.desde ? ` al ${fechaCorta(r.data.hasta)}` : ""} (n.º ${c.id}).` };
+  return { ok: `Agregado al calendario: ${fechaCorta(r.data.desde)}${r.data.hasta !== r.data.desde ? ` al ${fechaCorta(r.data.hasta)}` : ""}.`, alta: c.id };
 }
 
 export async function quitarCierre(formData: FormData): Promise<void> {

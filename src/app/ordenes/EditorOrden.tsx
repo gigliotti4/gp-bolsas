@@ -599,7 +599,7 @@ export function EditorOrden({
           <Campo etiqueta="Máquina">
             <Sel valor={e.maquina} onChange={(v) => setE("maquina", v)} opciones={MAQUINAS_EXTRUSION} vacio="Sin definir" />
           </Campo>
-          <Campo etiqueta="Medida (cm) *">
+          <Campo etiqueta="Ancho de film (cm) *">
             <Num valor={e.medida} onChange={(v) => setE("medida", v)} />
           </Campo>
           <Campo etiqueta="Micronaje *">

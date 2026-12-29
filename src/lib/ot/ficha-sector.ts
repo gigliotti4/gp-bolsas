@@ -50,7 +50,7 @@ function fichaBase(d: OtDatos, c: OtCalculo, sector: Sector): [string, string][]
     case "extrusion":
       return [
         ["Máquina", sd(d.extrusion.maquina)],
-        ["Medida × micronaje", `${n2.format(d.extrusion.medida)} cm × ${n0.format(d.extrusion.micronaje)} mic`],
+        ["Ancho de film × micronaje", `${n2.format(d.extrusion.medida)} cm × ${n0.format(d.extrusion.micronaje)} mic`],
         ["Metros", `${n0.format(d.extrusion.metros)} m${d.extrusion.mtsPorBobina ? ` · ${n0.format(d.extrusion.mtsPorBobina)} m/bob` : ""}`],
         ["Material", `${sd(d.extrusion.material)} · ${sd(colorFilmTexto(d.extrusion))} · ${sd(d.extrusion.bobinaTipo)}`],
         ["Tratado", sd(d.extrusion.tratado)],
@@ -89,7 +89,7 @@ function fichaBase(d: OtDatos, c: OtCalculo, sector: Sector): [string, string][]
     case "confeccion":
       return [
         ["Tipo", d.confeccion.tipo],
-        ["Bolsa", medidaTexto(d, c)],
+        ["Medida final", medidaTexto(d, c)],
         ["Bolsas aprox.", c.bolsasAprox > 0 ? n0.format(c.bolsasAprox) : "—"],
         ["Abierto / refilado", `${sd(d.confeccion.abierto)} / ${sd(d.confeccion.refilado)}`],
         ["Perforación / adhesivo", `${sd(d.confeccion.perforacion)} / ${sd(d.confeccion.adhesivo)}`],

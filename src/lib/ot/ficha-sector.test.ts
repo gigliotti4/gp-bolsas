@@ -25,7 +25,7 @@ describe("fichaSector", () => {
 
   it("impresion incluye el cilindro y confeccion la medida de la bolsa", () => {
     expect(fichaSector(d, c, "impresion").find(([k]) => k === "Cilindro")?.[1]).toBe("50 cm");
-    expect(fichaSector(d, c, "confeccion").find(([k]) => k === "Bolsa")?.[1]).toBe("40 x 50");
+    expect(fichaSector(d, c, "confeccion").find(([k]) => k === "Medida final")?.[1]).toBe("40 x 50");
   });
 
   it("el dato clave de extrusion son los kg", () => {

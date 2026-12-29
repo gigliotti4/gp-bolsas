@@ -271,7 +271,7 @@ export function OrdenTrabajoPdf({ d }: { d: OrdenTrabajoPdfData }) {
             <Par k="Kg pedido" v={e.kgPedido ? `${n1.format(e.kgPedido)} kg` : PUNTOS} />
             <Par k="Kg a extruir" v={`${n1.format(c.kgTotal)} kg`} />
             <Par k="Total bobinas" v={c.totalBobinas > 0 ? n1.format(c.totalBobinas) : PUNTOS} />
-            <Par k="Medida" v={`${n2.format(e.medida)} cm`} />
+            <Par k="Ancho film" v={`${n2.format(e.medida)} cm`} />
             <Par k="Micronaje" v={n0.format(e.micronaje)} />
             <Par k="Metros" v={n0.format(e.metros)} />
             <Par k="Material" v={conCodigo(o(e.material), e.codigoMaterial)} />

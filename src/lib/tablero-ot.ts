@@ -10,6 +10,7 @@
  * el estado de la OT ya terminada (`estado_admin`).
  */
 import type { OtCalculo } from "./ot/calculo";
+import { anchoFinalBobina } from "./ot/formato";
 import type { OtDatos } from "./ot/input";
 import type { EstadoEtapa, Sector } from "./ot/opciones";
 
@@ -178,16 +179,21 @@ export function sectorActual(etapas: readonly { sector: Sector; estado: EstadoEt
 
 /**
  * Descripcion corta con el formato que usaban en Asana:
- * "Bs Tubo Cristal B/D de 35x50/100mic - Imp 3c". Lo que falta se omite.
+ * "Bs Tubo Cristal B/D de 35x50/100mic - Imp 3c". Lo que falta se omite. En una
+ * bobina el ancho es el del film y, si el trabajo dice otro, va tambien el final:
+ * "Bob Lamina Cristal B/D film 57/70mic, final 54 cm - Imp 3c".
  */
-export function descripcionTarjeta(d: OtDatos, c: OtCalculo): string {
+export function descripcionTarjeta(d: OtDatos, c: OtCalculo, trabajo = ""): string {
   const e = d.extrusion;
   const esBobina = d.embalaje.tipo === "Bob";
   const tipo = e.bobinaTipo === null ? null : /^\d+$/.test(e.bobinaTipo) ? `F${e.bobinaTipo}` : e.bobinaTipo;
   const color = e.color === "Color" ? e.colorDetalle?.trim() || "Color" : e.color;
   const n = (v: number) => new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 }).format(v);
-  const medida = !esBobina && c.largo ? `${n(c.ancho)}x${n(c.largo)}` : n(e.medida);
-  const partes = [esBobina ? "Bob" : "Bs", tipo, color, e.material, `de ${medida}/${n(e.micronaje)}mic`].filter(Boolean);
+  const final = anchoFinalBobina(d, trabajo);
+  const medida = esBobina
+    ? `film ${n(e.medida)}/${n(e.micronaje)}mic${final !== null ? `, final ${n(final)} cm` : ""}`
+    : `de ${c.largo ? `${n(c.ancho)}x${n(c.largo)}` : n(e.medida)}/${n(e.micronaje)}mic`;
+  const partes = [esBobina ? "Bob" : "Bs", tipo, color, e.material, medida].filter(Boolean);
   const i = d.impresion;
   const imp = i.colores > 0 ? `Imp ${i.colores}c${i.caras === 2 ? `/${i.colores}c` : ""}` : "Sin imp";
   return `${partes.join(" ")} - ${imp}`;

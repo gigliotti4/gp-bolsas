@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/AppShell";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import { resumenAvance, sectoresRequeridos, transicionesOtAdmin } from "@/lib/ot/etapas";
-import { colorFilmTexto, fechaCorta, fechaIso, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
+import { anchoFinalBobina, colorFilmTexto, fechaCorta, fechaIso, formatearMinutos, medidaTexto, tintasTexto } from "@/lib/ot/formato";
 import { ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR } from "@/lib/ot/opciones";
 import { cargarOrden } from "@/lib/ordenes";
 import { pendienteEnIpn } from "@/lib/articulos";
@@ -94,6 +94,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const d = o.datos;
   const c = o.calculo;
   const editable = ESTADOS_OT_EDITABLES.includes(o.estado);
+  const anchoFinal = anchoFinalBobina(d, o.trabajo);
+  const medidaFinalTexto = anchoFinal !== null ? `${n2.format(anchoFinal)} cm (bobina, según el trabajo)` : medidaTexto(d, c);
   const kgTxt = (v: number) => `${n2.format(v)} kg`;
   const ahora = new Date();
 
@@ -207,7 +209,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
           titulo="Extrusión"
           filas={[
             ["Máquina", sd(d.extrusion.maquina)],
-            ["Medida × micronaje", `${n2.format(d.extrusion.medida)} cm × ${n0.format(d.extrusion.micronaje)} mic`],
+            ["Ancho de film × micronaje", `${n2.format(d.extrusion.medida)} cm × ${n0.format(d.extrusion.micronaje)} mic`],
             ["Metros", `${n0.format(d.extrusion.metros)} m${d.extrusion.mtsPorBobina ? ` · ${n0.format(d.extrusion.mtsPorBobina)} m/bob` : ""}`],
             ["Material", `${sd(d.extrusion.material)} · ${sd(colorFilmTexto(d.extrusion))} · ${sd(d.extrusion.bobinaTipo)}`],
             ["Kg totales", kgTxt(c.kgTotal)],
@@ -247,7 +249,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
           titulo="Confección"
           filas={[
             ["Tipo", d.confeccion.tipo],
-            ["Bolsa", medidaTexto(d, c)],
+            ["Medida final", medidaFinalTexto],
             ["Bolsas aprox.", c.bolsasAprox > 0 ? n0.format(c.bolsasAprox) : "—"],
             ["Abierto / refilado", `${sd(d.confeccion.abierto)} / ${sd(d.confeccion.refilado)}`],
             ["Perforación / adhesivo", `${sd(d.confeccion.perforacion)} / ${sd(d.confeccion.adhesivo)}`],

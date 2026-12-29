@@ -20,6 +20,18 @@ export function medidaTexto(d: OtDatos, c: OtCalculo): string {
   return `${num(c.ancho)} x ${num(c.largo)}`;
 }
 
+/**
+ * En una bobina, el ancho con que queda despues de refilar si el trabajo dice
+ * otro que el del film: "Bob Lamina ... de 54/70mic" extruida a 57 -> 54. Null
+ * si no lo dice o es el mismo.
+ */
+export function anchoFinalBobina(d: OtDatos, trabajo: string): number | null {
+  if (d.embalaje.tipo !== "Bob") return null;
+  const m = /(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:cm)?\s*\/\s*\d+(?:[.,]\d+)?\s*mic/i.exec(trabajo);
+  const final = m ? Number(m[1].replace(",", ".")) : null;
+  return final !== null && final > 0 && final !== d.extrusion.medida ? final : null;
+}
+
 /** Color del film: el de la lista o, si es "Color", su nombre ("Amarillo"). Null si no se definio. */
 export function colorFilmTexto(e: Pick<OtDatos["extrusion"], "color" | "colorDetalle">): string | null {
   if (e.color === "Color") return e.colorDetalle?.trim() || "Color";
