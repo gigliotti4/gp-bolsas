@@ -23,7 +23,7 @@ export function PanelNotas({ ordenId, notas, grande = false }: { ordenId: number
   }, undefined);
 
   return (
-    <section className="flex flex-col gap-3 rounded-btn border border-line p-4">
+    <section id="notas" className="flex scroll-mt-4 flex-col gap-3 rounded-btn border border-line p-4">
       <p className={`font-semibold uppercase tracking-wide text-foreground/70 ${grande ? "text-base" : "text-xs"}`}>Notas ({notas.length})</p>
       <form action={accion} className="flex flex-col items-start gap-2">
         <textarea

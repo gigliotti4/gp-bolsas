@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Notificaciones } from "@/components/Notificaciones";
 import { PantallaChat } from "@/components/chat/PantallaChat";
 import { requerirPermiso } from "@/lib/auth";
 import { leerIdChat } from "@/lib/chat";
@@ -13,7 +14,14 @@ export default function ChatTabletPage({ searchParams }: PageProps<"/produccion/
 }
 
 async function Contenido({ searchParams }: { searchParams: PageProps<"/produccion/chat">["searchParams"] }) {
-  await requerirPermiso("produccion.tablet");
+  const usuario = await requerirPermiso("produccion.tablet");
   const con = leerIdChat((await searchParams).con);
-  return <PantallaChat key={con ?? "lista"} inicial={con} ruta="/produccion/chat" />;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="max-w-xs">
+        <Notificaciones usuarioId={usuario.id} />
+      </div>
+      <PantallaChat key={con ?? "lista"} inicial={con} ruta="/produccion/chat" />
+    </div>
+  );
 }

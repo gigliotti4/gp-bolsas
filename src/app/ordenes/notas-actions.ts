@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { ordenesTrabajo, otEtapas, otNotas, usuarios } from "@/db/schema";
 import { requerirPermiso } from "@/lib/auth";
 import { registrarHistorial } from "@/lib/historial-datos";
+import { avisarNotaOt } from "@/lib/push-avisos";
 import { accedeANotas, limpiarNota, MAX_TEXTO_NOTA, puedeBorrarNota } from "@/lib/ot/notas";
 
 export type NotaState = { error?: string } | undefined;
@@ -29,10 +30,12 @@ export async function agregarNotaOt(ordenId: number, texto: string): Promise<Not
   const [o] = await db.select({ id: ordenesTrabajo.id }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, ordenId)).limit(1);
   if (!o || !accedeANotas(usuario, await sectoresDe(ordenId))) return { error: "La orden no existe o no es de tu sector." };
 
-  await db.transaction(async (tx) => {
-    await tx.insert(otNotas).values({ ordenId, autorId: usuario.id, texto: limpio });
+  const notaId = await db.transaction(async (tx) => {
+    const [nota] = await tx.insert(otNotas).values({ ordenId, autorId: usuario.id, texto: limpio }).returning({ id: otNotas.id });
     await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "nota", usuarioId: usuario.id, resumen: `Agregó una nota: ${limpio}` });
+    return nota.id;
   });
+  avisarNotaOt(notaId);
   revalidar(ordenId);
 }
 

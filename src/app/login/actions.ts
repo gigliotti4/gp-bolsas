@@ -2,11 +2,13 @@
 
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db";
 import { usuarios } from "@/db/schema";
 import { borrarSesion, crearSesion } from "@/lib/auth";
+import { COOKIE_PUSH, quitarDispositivo, soltarSiEsDeOtro } from "@/lib/push-datos";
 import { inicioSegunPermisos, permisosEfectivos } from "@/lib/permisos";
 
 export type LoginState = { error?: string; email?: string } | undefined;
@@ -63,10 +65,19 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
 
   intentos.delete(email);
   await crearSesion(u.id);
+  // Entro otra persona en este dispositivo: el anterior deja de recibir notificaciones aca.
+  const dispositivo = (await cookies()).get(COOKIE_PUSH)?.value;
+  if (dispositivo) await soltarSiEsDeOtro(dispositivo, u.id);
   redirect(inicioSegunPermisos(permisosEfectivos(u.rol, u.permisos)));
 }
 
 export async function logout() {
+  const galletas = await cookies();
+  const dispositivo = galletas.get(COOKIE_PUSH)?.value;
+  if (dispositivo) {
+    await quitarDispositivo(dispositivo);
+    galletas.delete(COOKIE_PUSH);
+  }
   await borrarSesion();
   redirect("/login");
 }

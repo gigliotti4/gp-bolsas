@@ -27,6 +27,7 @@ import {
   Users,
 } from "lucide-react";
 import { MenuMovil } from "./MenuMovil";
+import { Notificaciones } from "./Notificaciones";
 import { SelectorTema } from "./SelectorTema";
 import { AvisosPedidos } from "./AvisosPedidos";
 import { AvisosChat } from "./chat/AvisosChat";
@@ -113,6 +114,9 @@ async function SidebarNav({ active }: { active: string }) {
         <p className="mb-2 text-xs text-foreground/70">
           {ETIQUETA_ROL[usuario.rol]}
         </p>
+        <div className="mb-2">
+          <Notificaciones usuarioId={usuario.id} />
+        </div>
         <div className="mb-2">
           <SelectorTema />
         </div>
@@ -218,6 +222,8 @@ async function PanelMovil({ active }: { active: string }) {
             <p className="min-w-0 break-words text-xl font-bold text-strong">{nombreVisible(usuario.nombre)}</p>
           </div>
         </div>
+
+        <Notificaciones usuarioId={usuario.id} />
 
         {tarjetas.length > 0 && (
           <section aria-label="Secciones principales">

@@ -7,6 +7,7 @@ import { cuitBuscable, type ClienteDelCuit } from "./cliente-de-pedido";
 import { resumenPedido, type CotizacionWeb, type PedidoWeb } from "./cotizador-web";
 import type { ContextoCotizacion } from "./parametros";
 import type { EstadoPedidoWeb } from "./pedidos-web-estados";
+import { avisarPedidoWeb } from "./push-avisos";
 
 /**
  * Guarda un pedido del cotizador web con su contacto y el precio que vio el visitante,
@@ -20,7 +21,7 @@ export async function guardarPedidoWeb(
   archivos: ArchivoPedido[] = [],
 ): Promise<number> {
   const { contacto, ...resto } = pedido;
-  return db.transaction(async (tx) => {
+  const guardado = await db.transaction(async (tx) => {
     const [fila] = await tx
       .insert(pedidosWeb)
       .values({
@@ -62,7 +63,7 @@ export async function guardarPedidoWeb(
           })),
         );
       }
-      return fila.id;
+      return { id: fila.id, nuevo: true };
     }
     const [existente] = await tx
       .select({ id: pedidosWeb.id })
@@ -70,8 +71,10 @@ export async function guardarPedidoWeb(
       .where(eq(pedidosWeb.eventoAsistente, asistente?.evento ?? ""))
       .limit(1);
     if (!existente) throw new Error("No se pudo guardar el pedido web.");
-    return existente.id;
+    return { id: existente.id, nuevo: false };
   });
+  if (guardado.nuevo) avisarPedidoWeb(guardado.id);
+  return guardado.id;
 }
 
 export type PedidoWebListado = PedidoWebFila & { presupuestoNumero: string | null; atendidoPorNombre: string | null };

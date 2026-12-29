@@ -13,6 +13,7 @@ import {
   type AvisoPedido,
   type RespuestaAvisos,
 } from "@/lib/avisos";
+import { pushActivo } from "@/lib/push-navegador";
 import { desbloquearAudioAlTocar, NOTAS_PEDIDO, sonar } from "@/lib/sonido";
 
 /*
@@ -113,7 +114,7 @@ export function AvisosPedidos() {
           if (nuevos.length > 0) {
             localStorage.setItem(CLAVE_ANUNCIADO, String(Math.max(...nuevos.map((p) => p.id))));
             if (estado.sonido) sonar(NOTAS_PEDIDO);
-            if (document.hidden && estado.permiso === "granted") nuevos.forEach(notificar);
+            if (document.hidden && !pushActivo() && estado.permiso === "granted") nuevos.forEach(notificar);
           }
           if (pathname === "/presupuestos" || pathname === "/presupuestos/web") router.refresh();
         }

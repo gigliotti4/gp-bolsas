@@ -206,3 +206,13 @@ docker compose exec -T -e ASISTENTE_WEB_ACTIVO=1 -e ASISTENTE_AGENTE_ID=agent_..
   -e ANTHROPIC_AUTH_TOKEN="$(ant auth print-credentials --access-token)" \
   app npx tsx --conditions=react-server --env-file-if-exists=.env.local scripts/probar-asistente.ts "Hola" "Bolsas camiseta 40x50 con logo, 5000"
 ```
+
+## Notificaciones al celular
+
+Las manda la app con dos claves propias (VAPID) que se generan una sola vez y viven solo en `/srv/gp-bolsas/.env`. Sin ellas, el boton "Activar notificaciones" no aparece. El `compose.yaml` del servidor tiene que ser el que las pasa a la app (`servidor/compose.yaml`). En el servidor:
+
+```bash
+bash activar-notificaciones.sh   # servidor/activar-notificaciones.sh: genera las claves si faltan y reinicia la app
+```
+
+No cambiar las claves despues: cada celular tendria que activar las notificaciones de nuevo.

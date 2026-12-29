@@ -1075,6 +1075,24 @@ export const chatReacciones = pgTable(
   (t) => [primaryKey({ columns: [t.mensajeId, t.usuarioId] })],
 );
 
+/** Dispositivos que reciben notificaciones push. `endpoint` lo da el navegador; un dispositivo es de un solo usuario. */
+export const pushSuscripciones = pgTable(
+  "push_suscripciones",
+  {
+    id: serial("id").primaryKey(),
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    /** Avisa tambien los mensajes de la sala general. */
+    general: boolean("general").notNull().default(true),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("push_suscripciones_usuario_idx").on(t.usuarioId)],
+);
+
 export { CONDICIONES_IVA, ESTADOS_OT, ESTADOS_PRESUPUESTO };
 
 export type Usuario = typeof usuarios.$inferSelect;

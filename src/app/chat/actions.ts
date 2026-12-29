@@ -4,6 +4,7 @@ import { getUsuarioActual } from "@/lib/auth";
 import { ARCHIVO_OT_MAX_BYTES, mimeDeContenido, validarArchivoOt } from "@/lib/archivo-ot";
 import { EXTENSION_VOZ, MAX_TEXTO_CHAT, esReaccionValida, leerIdChat, limpiarTextoChat, mimeDeVoz, type ReaccionChat } from "@/lib/chat";
 import { guardarMensaje, marcarEscribiendo, marcarLeidoHasta, reaccionarMensaje } from "@/lib/chat-datos";
+import { avisarMensaje } from "@/lib/push-avisos";
 
 /** El chat es de todos los usuarios activos: no pide un permiso aparte. */
 export async function enviarMensaje(con: number, texto: string): Promise<{ error?: string }> {
@@ -12,7 +13,9 @@ export async function enviarMensaje(con: number, texto: string): Promise<{ error
   const limpio = limpiarTextoChat(texto);
   if (destino === null) return { error: "Conversación inválida." };
   if (limpio === null) return { error: `Escribí un mensaje de hasta ${MAX_TEXTO_CHAT} caracteres.` };
-  if (!(await guardarMensaje(usuario.id, destino, limpio))) return { error: "Ese usuario no puede recibir mensajes." };
+  const id = await guardarMensaje(usuario.id, destino, limpio);
+  if (id === null) return { error: "Ese usuario no puede recibir mensajes." };
+  avisarMensaje(id);
   return {};
 }
 
@@ -44,8 +47,10 @@ export async function enviarArchivo(formData: FormData): Promise<{ error?: strin
   const mime = voz ?? mimeDeContenido(bytes);
   if (!mime) return { error: "Solo se pueden mandar PDF, JPG o PNG." };
   const nombre = voz ? `nota-de-voz.${EXTENSION_VOZ[voz]}` : (archivo.name || "archivo").replace(/[\u0000-\u001f]/g, "").slice(0, 120);
-  const ok = await guardarMensaje(usuario.id, destino, texto, { nombre, mime, tamano: bytes.length, datos: Buffer.from(bytes).toString("base64") });
-  return ok ? {} : { error: "Ese usuario no puede recibir mensajes." };
+  const id = await guardarMensaje(usuario.id, destino, texto, { nombre, mime, tamano: bytes.length, datos: Buffer.from(bytes).toString("base64") });
+  if (id === null) return { error: "Ese usuario no puede recibir mensajes." };
+  avisarMensaje(id);
+  return {};
 }
 
 /** Avisa que se esta escribiendo (el navegador lo manda cada pocos segundos mientras se tipea). */

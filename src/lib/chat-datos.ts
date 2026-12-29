@@ -73,6 +73,11 @@ export function marcarPresencia(yo: number) {
   presencias.set(yo, Date.now());
 }
 
+/** Hace cuanto tuvo el sistema a la vista (ms); Infinity si no se sabe. */
+export function vistoHaceMs(id: number): number {
+  return Date.now() - (presencias.get(id) ?? -Infinity);
+}
+
 /** Quien esta escribiendo y donde: clave "autor:conversacion" (0 = General). Tambien en memoria. */
 const escribiendo = ((globalThis as { __chatEscribiendo?: Map<string, { ms: number; nombre: string }> }).__chatEscribiendo ??= new Map());
 
@@ -222,22 +227,23 @@ async function leidosDe(yo: number, con: number, mensajes: MensajeChat[]): Promi
 
 export type ArchivoNuevoChat = { nombre: string; mime: string; tamano: number; datos: string };
 
-/** Guarda el mensaje (y su archivo); false si el destinatario no existe, esta dado de baja o es uno mismo. */
-export async function guardarMensaje(yo: number, con: number, texto: string, archivo?: ArchivoNuevoChat): Promise<boolean> {
-  if (con === yo) return false;
+/** Guarda el mensaje (y su archivo) y devuelve su id; null si el destinatario no existe, esta dado de baja o es uno mismo. */
+export async function guardarMensaje(yo: number, con: number, texto: string, archivo?: ArchivoNuevoChat): Promise<number | null> {
+  if (con === yo) return null;
   if (con !== SALA_GENERAL) {
     const [otro] = await db.select({ activo: usuarios.activo }).from(usuarios).where(eq(usuarios.id, con));
-    if (!otro?.activo) return false;
+    if (!otro?.activo) return null;
   }
-  await db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
     const [m] = await tx
       .insert(chatMensajes)
       .values({ autorId: yo, paraId: con === SALA_GENERAL ? null : con, texto })
       .returning({ id: chatMensajes.id });
     if (archivo) await tx.insert(chatArchivos).values({ mensajeId: m.id, ...archivo });
+    return m.id;
   });
   escribiendo.delete(`${yo}:${con}`);
-  return true;
+  return id;
 }
 
 /** El archivo, solo si `yo` puede ver su mensaje: el de General, cualquiera; un directo, los dos que hablan. */

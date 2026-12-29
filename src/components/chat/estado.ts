@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { INTERVALO_RESUMEN_CHAT_MS, porAvisar, ultimoIdDe, type ConversacionChat, type ResumenChat, textoDeMensaje } from "@/lib/chat";
+import { pushActivo } from "@/lib/push-navegador";
 import { NOTAS_CHAT, sonar } from "@/lib/sonido";
 
 /*
@@ -116,7 +117,7 @@ export async function consultarResumen(ruta: string) {
     if (sinAnunciar.length > 0) {
       localStorage.setItem(CLAVE_ANUNCIADO, String(ultimo));
       if (estado.sonido) sonar(NOTAS_CHAT);
-      if (document.hidden && "Notification" in window && Notification.permission === "granted") sinAnunciar.forEach((c) => notificar(c, ruta));
+      if (document.hidden && !pushActivo() && "Notification" in window && Notification.permission === "granted") sinAnunciar.forEach((c) => notificar(c, ruta));
     }
     ultimoVisto = Math.max(ultimoVisto ?? 0, ultimo);
   } catch {

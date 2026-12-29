@@ -29,6 +29,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Todo menos assets de Next, la carpeta publica, los iconos y el manifest de la app
-  // (el navegador lo pide sin la cookie de sesion: sin esto, lo mandaria a /login).
-  matcher: ["/((?!_next/static|_next/image|brand/|pwa/|icon.png|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|webp|svg|ico)$).*)"],
+  // y su service worker (el navegador lo pide sin la cookie de sesion: sin esto, lo mandaria a /login).
+  matcher: ["/((?!_next/static|_next/image|brand/|pwa/|icon.png|sw.js|manifest.webmanifest|.*\\.(?:png|jpg|jpeg|webp|svg|ico)$).*)"],
 };
