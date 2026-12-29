@@ -141,7 +141,7 @@ export function PanelBobinas({
         </form>
       )}
       {sector === "extrusion" && !trabajando && (
-        <p className={texto}>Para cargar bobinas, iniciá o reanudá la tarea.</p>
+        <p className={texto}>Para cargar bobinas la tarea tiene que estar trabajando: iniciala o reanudala desde acá.</p>
       )}
       {(sector === "impresion" || sector === "confeccion") && !trabajando && (
         <p className={texto}>Para marcar bobinas, iniciá o reanudá la tarea.</p>

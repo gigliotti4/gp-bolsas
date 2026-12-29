@@ -1,6 +1,6 @@
 import "server-only";
 import { bobinasDeOrdenes, resumenesBobinas } from "./bobinas-datos";
-import { bobinasDelSector, bobinasPrevistas, producidoPorBobinas, textoAvanceBobinas, usaBobinas } from "./ot/bobinas";
+import { bobinasDelSector, bobinasPrevistas, cargaPorBobinas, textoAvanceBobinas, usaBobinas } from "./ot/bobinas";
 import { tiempoEstimadoMin } from "./ot/etapas";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
@@ -131,14 +131,13 @@ export async function datosPantalla(sector: Sector): Promise<DatosPantalla> {
   for (const t of tareas) {
     const abierto = abiertos.find((a) => a.etapaId === t.etapa.id);
     const enTramo =
-      abierto && usaBobinas(t.orden.datos)
-        ? (producidoPorBobinas(
-            filasBobinas.filter((b) => b.ordenId === t.orden.id),
-            abierto.id,
-            sector,
-            t.etapa.unidadProducido,
-          )?.producido ?? null)
-        : null;
+      cargaPorBobinas({
+        datos: t.orden.datos,
+        bobinas: filasBobinas.filter((b) => b.ordenId === t.orden.id),
+        sector,
+        tramoAbiertoId: abierto?.id ?? null,
+        unidadEtapa: t.etapa.unidadProducido,
+      })?.producido ?? null;
     const medida = medidaParaRitmo(t.etapa, enTramo, ahora);
     const avance = avanceEtapa(medida.producido, t.etapa.unidadProducido, objetivoSector(t.orden.datos, t.orden.calculo, sector));
     avances.set(t.etapa.id, avance);

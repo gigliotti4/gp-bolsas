@@ -1,7 +1,9 @@
 import { CircleCheck } from "lucide-react";
-import type { OtEtapa } from "@/db/schema";
+import type { OtBobina, OtEtapa } from "@/db/schema";
 import type { EstadoOt } from "@/lib/ot/opciones";
 import type { OtCalculo } from "@/lib/ot/calculo";
+import type { OtDatos } from "@/lib/ot/input";
+import { cargaPorBobinas } from "@/lib/ot/bobinas";
 import {
   accionesDisponibles,
   accionesSegunOt,
@@ -40,6 +42,8 @@ const CLASE_ESTADO: Record<OtEtapa["estado"], string> = {
 /** Avance de la OT por etapa: estado, tiempos, producido, problema y, si puede supervisar, las acciones. */
 export function PanelEtapas({
   etapas,
+  datos,
+  bobinas,
   calculo,
   estadoOt,
   ahora,
@@ -52,6 +56,9 @@ export function PanelEtapas({
   tramos = [],
 }: {
   etapas: OtEtapa[];
+  datos: OtDatos;
+  /** Todas las de la OT: en extrusion e impresion lo producido sale de ellas (`cargaPorBobinas`). */
+  bobinas: OtBobina[];
   calculo: OtCalculo;
   /** Estado de la OT: en una cancelada o pendiente no hay acciones; en una terminada, solo reabrir. */
   estadoOt: EstadoOt;
@@ -203,6 +210,15 @@ export function PanelEtapas({
                 maquinaSugerida={e.maquinaId ?? maquinaSugerida(maquinas, e.sector, maquinaOt)}
                 operarios={operariosDelSector(operarios, e.sector).map((x) => ({ id: x.id, nombre: x.nombre }))}
                 operarioSugerido={ultimo?.operarioId ?? null}
+                porBobinas={
+                  cargaPorBobinas({
+                    datos,
+                    bobinas,
+                    sector: e.sector,
+                    tramoAbiertoId: ultimo && ultimo.fin === null ? ultimo.id : null,
+                    unidadEtapa: e.unidadProducido,
+                  }) ?? undefined
+                }
               />
             )}
           </article>

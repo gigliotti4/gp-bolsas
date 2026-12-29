@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  ajusteTramoCerrado,
   bobinasDelSector,
   bobinasParaMarcar,
   bobinasPrevistas,
+  cargaPorBobinas,
   leerBobina,
   producidoPorBobinas,
   resumenBobinas,
   siguienteNumeroBobina,
   textoAvanceBobinas,
+  tramosConBobinas,
   usaBobinas,
   type BobinaMinima,
   diferenciaBobina,
@@ -100,5 +103,38 @@ describe("peso teorico de la bobina", () => {
     expect(diferenciaBobina(31.7, 32.2)).toEqual({ kg: -0.5, fraccion: -0.5 / 32.2 });
     expect(diferenciaBobina(41.06, 39.56)?.kg).toBeCloseTo(1.5, 3);
     expect(diferenciaBobina(30, null)).toBeNull();
+  });
+});
+
+describe("lo producido sale de las bobinas o se escribe a mano", () => {
+  const datos = { extrusion: { mtsPorBobina: 500 } };
+  const base = { datos, bobinas: [b(1), b(2, { impresionTramoId: 9 })], sector: "extrusion" as const, tramoAbiertoId: 1, unidadEtapa: null };
+  it("extrusion con el tramo abierto: la suma de sus bobinas, aunque todavia no haya", () => {
+    expect(cargaPorBobinas(base)).toEqual({ producido: 170, unidad: "kg", cantidad: 2 });
+    expect(cargaPorBobinas({ ...base, bobinas: [] })).toEqual({ producido: 0, unidad: "kg", cantidad: 0 });
+  });
+  it("impresion: por bobinas si la OT tiene; a mano si la extrusion termino sin ninguna", () => {
+    const imp = { ...base, sector: "impresion" as const, tramoAbiertoId: 9 };
+    expect(cargaPorBobinas(imp)).toEqual({ producido: 500, unidad: "m", cantidad: 1 });
+    expect(cargaPorBobinas({ ...imp, bobinas: [] })).toBeNull();
+  });
+  it("a mano sin tramo abierto (tercero de Asana), sin metros por bobina y en confeccion", () => {
+    expect(cargaPorBobinas({ ...base, tramoAbiertoId: null })).toBeNull();
+    expect(cargaPorBobinas({ ...base, datos: { extrusion: { mtsPorBobina: null } } })).toBeNull();
+    expect(cargaPorBobinas({ ...base, sector: "confeccion" })).toBeNull();
+  });
+  it("tramos cuyo producido sale de bobinas: extrusion e impresion, no confeccion", () => {
+    expect([...tramosConBobinas([b(1), b(2, { impresionTramoId: 9, confeccionTramoId: 12 })])]).toEqual([1, 9]);
+  });
+});
+
+describe("corregir una bobina de un tramo cerrado", () => {
+  it("ajusta el tramo y la etapa por lo mismo", () => {
+    expect(ajusteTramoCerrado(100, 180, -100)).toEqual({ tramo: 0, etapa: 80 });
+    expect(ajusteTramoCerrado(100, 180, 5.5)).toEqual({ tramo: 105.5, etapa: 185.5 });
+  });
+  it("si la carga del tramo ya se habia borrado, no descuenta dos veces", () => {
+    expect(ajusteTramoCerrado(null, 80, -100)).toBeNull();
+    expect(ajusteTramoCerrado(30, 110, -100)).toEqual({ tramo: 0, etapa: 80 });
   });
 });

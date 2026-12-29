@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { ordenesTrabajo, otBobinas, otEtapas, otTramos } from "@/db/schema";
-import { producidoPorBobinas, usaBobinas } from "@/lib/ot/bobinas";
+import { cargaPorBobinas, tramosConBobinas, usaBobinas } from "@/lib/ot/bobinas";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
 import {
   ACCIONES_ETAPA,
@@ -90,19 +90,24 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
   }
 
   // Pausar, cambio de turno y terminar cierran el tramo: piden lo producido desde la carga anterior.
-  // En extrusion e impresion de una OT por bobinas, lo producido es la suma de las bobinas del tramo.
+  // En extrusion e impresion de una OT por bobinas, lo producido es la suma de las bobinas del tramo
+  // (`cargaPorBobinas` dice cuando; si no, se escribe a mano).
   let carga: Carga | undefined;
-  let porBobinas: { tramoId: number | null; producido: number } | undefined;
+  let porBobinas: { tramoId: number | null; producido: number | null } | undefined;
   if (accion === "pausar" || accion === "turno" || accion === "terminar") {
     let producidoForm = numeroDeTexto(String(formData.get("producido") ?? ""));
     let unidadForm = String(formData.get("unidad") ?? "");
     if (etapa.sector !== "confeccion" && usaBobinas(ot.datos)) {
       const abiertoAntes = await tramoAbierto(db, etapaId);
       const bobinas = await db.select().from(otBobinas).where(eq(otBobinas.ordenId, etapa.ordenId));
-      const p = abiertoAntes ? producidoPorBobinas(bobinas, abiertoAntes.id, etapa.sector, etapa.unidadProducido) : null;
-      producidoForm = p?.producido ?? 0;
-      unidadForm = p?.unidad ?? etapa.unidadProducido ?? (etapa.sector === "extrusion" ? "kg" : "m");
-      porBobinas = { tramoId: abiertoAntes?.id ?? null, producido: producidoForm };
+      const p = cargaPorBobinas({ datos: ot.datos, bobinas, sector: etapa.sector, tramoAbiertoId: abiertoAntes?.id ?? null, unidadEtapa: etapa.unidadProducido });
+      if (p) {
+        // La pantalla quedo vieja y pidio lo producido a mano: no se descarta sin avisar.
+        if (formData.get("producido") !== null) return { error: "Lo producido de esta tarea sale de las bobinas cargadas. Recargá la pantalla." };
+        producidoForm = p.producido;
+        unidadForm = p.unidad;
+      }
+      porBobinas = { tramoId: abiertoAntes?.id ?? null, producido: p?.producido ?? null };
     }
     const r = leerCarga(
       {
@@ -181,11 +186,9 @@ export async function accionEtapa(_prev: EtapaState, formData: FormData): Promis
       if (porBobinas) {
         // Si entro una bobina mientras tanto, lo producido ya no es el que se leyo: que recargue.
         if ((abierto?.id ?? null) !== porBobinas.tramoId) throw new TramoCambio();
-        if (abierto) {
-          const bobinas = await tx.select().from(otBobinas).where(eq(otBobinas.ordenId, etapa.ordenId));
-          const p = producidoPorBobinas(bobinas, abierto.id, etapa.sector, etapa.unidadProducido);
-          if ((p?.producido ?? 0) !== porBobinas.producido) throw new TramoCambio();
-        }
+        const bobinas = await tx.select().from(otBobinas).where(eq(otBobinas.ordenId, etapa.ordenId));
+        const p = cargaPorBobinas({ datos: ot.datos, bobinas, sector: etapa.sector, tramoAbiertoId: abierto?.id ?? null, unidadEtapa: etapa.unidadProducido });
+        if ((p?.producido ?? null) !== porBobinas.producido) throw new TramoCambio();
       }
       const plan = planTramos({
         accion,
@@ -360,17 +363,23 @@ export async function borrarCarga(_prev: BorrarCargaState, formData: FormData): 
   return cambiarCarga(Number(formData.get("tramoId")), null);
 }
 
-/** Corrige lo producido y el scrap de un tramo cerrado; el total de la etapa se ajusta por la diferencia. */
+/**
+ * Corrige lo producido y el scrap de un tramo cerrado; el total de la etapa se
+ * ajusta por la diferencia. En un tramo con bobinas el formulario trae solo el
+ * scrap: lo producido se corrige en la bobina.
+ */
 export async function editarCarga(_prev: BorrarCargaState, formData: FormData): Promise<BorrarCargaState> {
+  const soloScrap = formData.get("producido") === null;
   const r = leerEdicionCarga({
-    producido: numeroDeTexto(String(formData.get("producido") ?? "")),
+    producido: soloScrap ? 0 : numeroDeTexto(String(formData.get("producido"))),
     scrap: numeroDeTexto(String(formData.get("scrap") ?? "")),
   });
   if (!r.ok) return { error: r.error };
-  return cambiarCarga(Number(formData.get("tramoId")), { producido: r.producido, scrap: r.scrap });
+  return cambiarCarga(Number(formData.get("tramoId")), { producido: soloScrap ? null : r.producido, scrap: r.scrap });
 }
 
-async function cambiarCarga(tramoId: number, nueva: { producido: number; scrap: number } | null): Promise<BorrarCargaState> {
+/** `nueva` null: borrar la carga. `producido` null: queda el que estaba (tramos con bobinas). */
+async function cambiarCarga(tramoId: number, nueva: { producido: number | null; scrap: number } | null): Promise<BorrarCargaState> {
   const u = await requerirPermiso("ordenes.editar", "produccion.control");
   if (!Number.isInteger(tramoId)) return { error: "Carga inválida." };
   const fmt = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
@@ -402,10 +411,23 @@ async function cambiarCarga(tramoId: number, nueva: { producido: number; scrap: 
       .where(eq(otEtapas.id, t.etapaId))
       .for("update");
     if (!e) return { error: "La etapa ya no existe." };
+    const bobinas = await tx
+      .select({ extrusionTramoId: otBobinas.extrusionTramoId, impresionTramoId: otBobinas.impresionTramoId })
+      .from(otBobinas)
+      .where(eq(otBobinas.ordenId, t.ordenId));
+    if (tramosConBobinas(bobinas).has(tramoId)) {
+      if (nueva === null || nueva.producido !== null) return { error: "Lo producido de este tramo sale de sus bobinas: corregí o borrá la bobina. Acá se cambia solo el scrap." };
+    } else if (nueva && nueva.producido === null) {
+      return { error: "Falta lo producido. Recargá la página." };
+    }
 
     const unidad = t.unidad ?? e.unidadProducido ?? UNIDADES_POR_SECTOR[t.sector][0];
     const antes = { producido: t.producido, unidad: t.unidad, scrap: t.scrap };
-    const despues = nueva ? { producido: nueva.producido, unidad, scrap: nueva.scrap } : { producido: null, unidad: null, scrap: null };
+    const despues = nueva
+      ? nueva.producido === null
+        ? { producido: t.producido, unidad: t.unidad, scrap: nueva.scrap }
+        : { producido: nueva.producido, unidad, scrap: nueva.scrap }
+      : { producido: null, unidad: null, scrap: null };
     const texto = (c: typeof antes) =>
       c.producido === null && c.scrap === null ? "sin carga" : textoCarga({ producido: c.producido ?? 0, unidad: c.unidad ?? unidad, scrap: c.scrap ?? 0 }, (n) => fmt.format(n));
     const nota = nueva

@@ -8,7 +8,15 @@ import { PROYECTOS_ASANA, type TareaAsana } from "./tarea";
 const API = "https://app.asana.com/api/1.0";
 const CAMPOS_TAREA = "name,notes,completed,created_at,modified_at,due_on,memberships.project.name,memberships.section.name";
 
-export class ErrorAsana extends Error {}
+export class ErrorAsana extends Error {
+  constructor(
+    mensaje: string,
+    /** Codigo HTTP, si Asana contesto con error (404: la tarea se borro). */
+    readonly estado?: number,
+  ) {
+    super(mensaje);
+  }
+}
 
 function token(): string {
   const t = process.env.ASANA_TOKEN;
@@ -24,7 +32,7 @@ async function pedir(url: string, intento = 0): Promise<Response> {
     return pedir(url, intento + 1);
   }
   if (r.status === 401) throw new ErrorAsana("Asana rechazó el token (vencido o revocado).");
-  if (!r.ok) throw new ErrorAsana(`Asana respondió ${r.status} en ${new URL(url).pathname}.`);
+  if (!r.ok) throw new ErrorAsana(`Asana respondió ${r.status} en ${new URL(url).pathname}.`, r.status);
   return r;
 }
 

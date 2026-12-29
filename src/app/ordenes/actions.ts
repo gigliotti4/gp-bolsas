@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { articulos, clientes, maquinas, ordenesTrabajo, otEtapas, otArchivos, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
+import { articulos, clientes, maquinas, ordenesTrabajo, otBobinas, otEtapas, otArchivos, otImagenes, presupuestoEventos, presupuestoItems, presupuestos, remitos } from "@/db/schema";
 import { presupuestoAlAlcance } from "@/lib/permisos";
 import { ETIQUETA_ESTADO_PRESUPUESTO, generaOt, type EstadoPresupuesto } from "@/lib/presupuesto-estados";
 import { numeroClienteIpn, numeroClienteTexto, numeroParaClienteNuevo, parsearCodigoArticulo } from "@/lib/articulos-ipn";
@@ -25,7 +25,7 @@ import { prefijoMes, ultimoNumero, siguienteNumero } from "@/lib/ot/numero";
 import { ESTADOS_OT, ESTADOS_OT_EDITABLES, ETIQUETA_ESTADO_OT, ETIQUETA_SECTOR, type EstadoOt } from "@/lib/ot/opciones";
 import { cambiosOt, diferencias, resumenEdicion } from "@/lib/historial";
 import { registrarHistorial } from "@/lib/historial-datos";
-import { usaBobinas } from "@/lib/ot/bobinas";
+import { cargaPorBobinas, usaBobinas } from "@/lib/ot/bobinas";
 import { elegirMaquinaAsignada, maquinaAlPasarAProduccion, type MaquinaMinima } from "@/lib/maquinas";
 
 export type GuardarOrdenState = { error?: string } | undefined;
@@ -418,7 +418,7 @@ export async function cambiarEstadoOrden(formData: FormData) {
   const estado = String(formData.get("estado"));
   if (!Number.isInteger(id)) return;
   if (!(ESTADOS_OT as readonly string[]).includes(estado)) return;
-  const [actual] = await db.select({ estado: ordenesTrabajo.estado }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
+  const [actual] = await db.select({ estado: ordenesTrabajo.estado, datos: ordenesTrabajo.datos }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, id)).limit(1);
   if (!actual) return;
   const etapas = await db.select().from(otEtapas).where(eq(otEtapas.ordenId, id));
   if (!transicionesOtAdmin(actual.estado, etapas).includes(estado as EstadoOt)) return;
@@ -442,10 +442,25 @@ export async function cambiarEstadoOrden(formData: FormData) {
             .where(and(eq(otEtapas.id, e.id), eq(otEtapas.estado, "en_curso")))
             .returning({ id: otEtapas.id });
           if (!ok) continue;
-          // El tramo abierto se cierra como parada, sin carga: lo producido lo carga el sector al retomar.
-          const plan = planTramos({ accion: "pausar", ahora, abierto: await tramoAbierto(tx, e.id), etapa: e });
-          if (plan.cerrar) await guardarPlanTramos(tx, e.id, { cerrar: { ...plan.cerrar, nota: "Se canceló la OT" } });
-          pausadas.push(ETIQUETA_SECTOR[e.sector]);
+          // El tramo abierto se cierra como parada con lo de sus bobinas (se leen con la etapa ya bloqueada);
+          // si se carga a mano queda sin carga: lo producido lo carga el sector al retomar.
+          const abierto = await tramoAbierto(tx, e.id);
+          const bobinas = await tx.select().from(otBobinas).where(eq(otBobinas.ordenId, id));
+          const p = cargaPorBobinas({ datos: actual.datos, bobinas, sector: e.sector, tramoAbiertoId: abierto?.id ?? null, unidadEtapa: e.unidadProducido });
+          const hecho = p && p.cantidad > 0 ? p : null;
+          const plan = planTramos({ accion: "pausar", ahora, abierto, etapa: e });
+          if (plan.cerrar) {
+            await guardarPlanTramos(tx, e.id, {
+              cerrar: { ...plan.cerrar, producido: hecho?.producido ?? null, unidad: hecho?.unidad ?? null, nota: "Se canceló la OT" },
+            });
+          }
+          if (hecho) {
+            await tx
+              .update(otEtapas)
+              .set({ producido: sql`coalesce(${otEtapas.producido}, 0) + ${hecho.producido}`, unidadProducido: hecho.unidad })
+              .where(eq(otEtapas.id, e.id));
+          }
+          pausadas.push(`${ETIQUETA_SECTOR[e.sector]}${hecho ? `, ${hecho.cantidad} ${hecho.cantidad === 1 ? "bobina" : "bobinas"} en el tramo` : ""}`);
         }
       }
       await registrarHistorial(tx, {
@@ -455,7 +470,7 @@ export async function cambiarEstadoOrden(formData: FormData) {
         usuarioId: usuario.id,
         resumen:
           `Cambió el estado de ${ETIQUETA_ESTADO_OT[actual.estado]} a ${ETIQUETA_ESTADO_OT[estado as EstadoOt]}` +
-          (pausadas.length > 0 ? ` (pausó ${pausadas.join(", ")})` : ""),
+          (pausadas.length > 0 ? ` (pausó ${pausadas.join("; ")})` : ""),
         creadoEn: ahora,
       });
     }

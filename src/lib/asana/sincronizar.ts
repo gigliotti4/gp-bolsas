@@ -1,5 +1,7 @@
 import "server-only";
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   asanaSincronizacion,
@@ -26,7 +28,7 @@ import { calcularOt } from "@/lib/ot/calculo";
 import { diferenciaEtapas, etapasNuevas, ordenDeSector } from "@/lib/ot/etapas";
 import { otDatosSchema, type OtDatos } from "@/lib/ot/input";
 import { prefijoMes, siguienteNumero, ultimoNumero } from "@/lib/ot/numero";
-import { ETIQUETA_SECTOR, type Sector } from "@/lib/ot/opciones";
+import { ETIQUETA_SECTOR, type EstadoOt, type Sector } from "@/lib/ot/opciones";
 import { ETIQUETA_ESTADO_ADMIN, columnaConfeccion, columnaExtrusion, columnaImpresion, sectorActual, type EstadoAdmin } from "@/lib/tablero-ot";
 import { adjuntos as listarAdjuntos, bajarAdjunto, proyectosProduccion, tarea as leerTareaApi, tareasModificadas, ErrorAsana } from "./api";
 import { textoDePdf } from "./pdf-texto";
@@ -82,10 +84,23 @@ const textoUbicacion = (t: TareaAsana) =>
     .map((u) => `${u.proyecto} / ${u.seccion}`)
     .join(" · ") || "sin proyecto";
 
+/** Usuario a cuyo nombre queda en el historial lo que hace la sincronizacion. */
+export const EMAIL_USUARIO_ASANA = "asana@gpbolsas.local";
+
+/**
+ * El usuario "Asana": inactivo, sin permisos y con una contrasena al azar que
+ * nadie conoce, asi que no puede entrar. Se crea solo la primera vez.
+ */
 async function usuarioSistema(): Promise<number> {
-  const [u] = await db.select({ id: usuarios.id }).from(usuarios).where(and(eq(usuarios.rol, "admin"), eq(usuarios.activo, true))).orderBy(usuarios.id).limit(1);
-  if (!u) throw new ErrorAsana("No hay un usuario administrador activo para registrar los cambios.");
-  return u.id;
+  const [u] = await db.select({ id: usuarios.id }).from(usuarios).where(eq(usuarios.email, EMAIL_USUARIO_ASANA));
+  if (u) return u.id;
+  const hash = await bcrypt.hash(randomBytes(32).toString("base64url"), 12);
+  await db
+    .insert(usuarios)
+    .values({ nombre: "Asana", email: EMAIL_USUARIO_ASANA, passwordHash: hash, rol: "operario", permisos: [], activo: false })
+    .onConflictDoNothing();
+  const [creado] = await db.select({ id: usuarios.id }).from(usuarios).where(eq(usuarios.email, EMAIL_USUARIO_ASANA));
+  return creado.id;
 }
 
 export async function sincronizarAsana(): Promise<ResultadoSincronizacion> {
@@ -103,8 +118,20 @@ export async function sincronizarAsana(): Promise<ResultadoSincronizacion> {
       for (const t of await tareasModificadas(p.gid, desde)) tareas.set(t.gid, t);
     }
     // Las que fallaron la vez anterior se vuelven a intentar aunque no hayan cambiado.
-    const conError = await db.select({ gid: asanaTareas.gid }).from(asanaTareas).where(eq(asanaTareas.estado, "error"));
-    for (const { gid } of conError) if (!tareas.has(gid)) tareas.set(gid, await leerTareaApi(gid));
+    const conError = await db.select({ gid: asanaTareas.gid, nombre: asanaTareas.nombre }).from(asanaTareas).where(eq(asanaTareas.estado, "error"));
+    for (const { gid, nombre } of conError) {
+      if (tareas.has(gid)) continue;
+      try {
+        tareas.set(gid, await leerTareaApi(gid));
+      } catch (e) {
+        // Una que no se puede leer no frena a las demas. Si la borraron en Asana, no se vuelve a pedir.
+        if (e instanceof ErrorAsana && e.estado === 404) {
+          await db.update(asanaTareas).set({ estado: "ignorada", mensaje: "se borró en Asana", sincronizadaEn: new Date() }).where(eq(asanaTareas.gid, gid));
+        } else {
+          r.errores.push(`${nombre.slice(0, 60)}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    }
 
     for (const t of tareas.values()) {
       r.revisadas++;
@@ -152,6 +179,10 @@ async function guardarEstado(desde: Date | null, ok: boolean, resumen: string) {
 
 // --- Una tarea -------------------------------------------------------------
 
+/** Marca del mensaje de una tarea con OT a la que le faltan adjuntos (se reintentan en cada vuelta). */
+const SIN_COPIAR = "adjuntos sin copiar, se reintenta: ";
+const textoSinCopiar = (aviso: string | null, cuales: string) => `${aviso ? `${aviso}; ` : ""}${SIN_COPIAR}${cuales}`.slice(0, 500);
+
 async function procesarTarea(t: TareaAsana, usuarioId: number, r: ResultadoSincronizacion) {
   const [fila] = await db.select().from(asanaTareas).where(eq(asanaTareas.gid, t.gid));
   if (fila && fila.estado !== "error" && new Date(t.modificada).getTime() <= fila.modificadaEn.getTime()) return;
@@ -190,7 +221,7 @@ async function procesarTarea(t: TareaAsana, usuarioId: number, r: ResultadoSincr
   let ordenId = fila?.ordenId ?? null;
   let mensaje: string | null = null;
   if (!ordenId) {
-    const creada = await crearOt(t, leida, lectura, usuarioId);
+    const creada = await crearOt(t, leida, lectura, base, usuarioId);
     ordenId = creada.id;
     r.creadas.push(creada.numero);
     mensaje = creada.aviso;
@@ -205,9 +236,23 @@ async function procesarTarea(t: TareaAsana, usuarioId: number, r: ResultadoSincr
   }
 
   const conocidos = new Set(fila?.adjuntos ?? []);
-  await copiarAdjuntos(ordenId, lista.filter((a) => !conocidos.has(a.gid)), usuarioId);
-
-  const set = { ...base, ordenId, lectura, adjuntos: lista.map((a) => a.gid), estado: "ok", mensaje, sincronizadaEn: new Date() };
+  const fallidos = await copiarAdjuntos(t.gid, ordenId, lista.filter((a) => !conocidos.has(a.gid)), usuarioId);
+  // Los que fallaron quedan con la tarea en "error": en la proxima vuelta se reintentan solo esos.
+  if (fallidos.length) r.avisos.push(`${t.nombre.slice(0, 60)}: ${SIN_COPIAR}${fallidos.map((a) => a.nombre).join(", ")}`);
+  // Al reintentar solo adjuntos no se pierde el aviso de la vez anterior (p. ej. "quedó pendiente").
+  if (!mensaje && fila?.ordenId && fila.estado === "error" && fila.mensaje?.includes(SIN_COPIAR)) {
+    mensaje = fila.mensaje.split(SIN_COPIAR)[0].replace(/; $/, "") || null;
+  }
+  const malos = new Set(fallidos.map((a) => a.gid));
+  const set = {
+    ...base,
+    ordenId,
+    lectura,
+    adjuntos: lista.map((a) => a.gid).filter((gid) => !malos.has(gid)),
+    estado: fallidos.length ? "error" : "ok",
+    mensaje: fallidos.length ? textoSinCopiar(mensaje, fallidos.map((a) => a.nombre).join(", ")) : mensaje,
+    sincronizadaEn: new Date(),
+  };
   await db.insert(asanaTareas).values(set).onConflictDoUpdate({ target: asanaTareas.gid, set });
 }
 
@@ -287,7 +332,18 @@ async function extrusoraDe(d: OtDatos, tx: Tx): Promise<number | null> {
   return maquinaAlPasarAProduccion(lista, d.extrusion.maquina);
 }
 
-async function crearOt(t: TareaAsana, leida: TareaLeida, lectura: LecturaAsana, usuarioId: number): Promise<{ id: number; numero: string; aviso: string | null }> {
+/**
+ * Crea la OT y, en la misma transaccion, el vinculo con la tarea: si despues
+ * falla un adjunto o se reinicia el servidor, la proxima vuelta sigue con esta
+ * OT y no crea otra. El vinculo nace en "error" hasta que se copian los adjuntos.
+ */
+async function crearOt(
+  t: TareaAsana,
+  leida: TareaLeida,
+  lectura: LecturaAsana,
+  base: { gid: string; nombre: string; ubicacion: string; modificadaEn: Date },
+  usuarioId: number,
+): Promise<{ id: number; numero: string; aviso: string | null }> {
   const ahora = new Date();
   let ubicacion = leida.ubicacion;
   let aviso: string | null = null;
@@ -348,7 +404,15 @@ async function crearOt(t: TareaAsana, leida: TareaLeida, lectura: LecturaAsana, 
           usuarioId,
           resumen: `Creada desde Asana: ${t.nombre.slice(0, 140)} (${lectura.ubicacion})${extras.length ? ` · ${extras.join(" · ")}` : ""}`.slice(0, 500),
         });
-        return { id: o.id, numero, aviso: [aviso, renumerada ? `se numeró ${numero} porque ${delTitulo} ya existía` : ""].filter(Boolean).join("; ") || null };
+        const avisoFinal = [aviso, renumerada ? `se numeró ${numero} porque ${delTitulo} ya existía` : ""].filter(Boolean).join("; ") || null;
+        const vinculo = { ...base, ordenId: o.id, lectura, adjuntos: [], estado: "error", mensaje: textoSinCopiar(avisoFinal, "todos"), sincronizadaEn: ahora };
+        const filas = await tx
+          .insert(asanaTareas)
+          .values(vinculo)
+          .onConflictDoUpdate({ target: asanaTareas.gid, set: vinculo, setWhere: isNull(asanaTareas.ordenId) })
+          .returning({ gid: asanaTareas.gid });
+        if (!filas.length) throw new Error("la tarea ya tiene una OT");
+        return { id: o.id, numero, aviso: avisoFinal };
       });
     } catch (e) {
       if (!esViolacionUnica(e) || intento === 2) throw e;
@@ -428,6 +492,16 @@ async function actualizarOt(
   return { numero: o.numero, cambio, aviso: avisos.join("; ") || null };
 }
 
+/** Cambia la OT solo si sigue en el estado que se leyo; si no (p. ej. la cancelaron recien), deshace todo y se reintenta. */
+async function actualizarSiSigue(tx: Tx, ordenId: number, previo: EstadoOt, set: Partial<typeof ordenesTrabajo.$inferInsert>) {
+  const filas = await tx
+    .update(ordenesTrabajo)
+    .set(set)
+    .where(and(eq(ordenesTrabajo.id, ordenId), eq(ordenesTrabajo.estado, previo)))
+    .returning({ id: ordenesTrabajo.id });
+  if (!filas.length) throw new Error("la OT cambió mientras se sincronizaba; se reintenta en la próxima vuelta");
+}
+
 async function moverSegunAsana(
   ordenId: number,
   ubicacion: Ubicacion,
@@ -440,6 +514,8 @@ async function moverSegunAsana(
   const [o] = await db.select({ estado: ordenesTrabajo.estado, estadoAdmin: ordenesTrabajo.estadoAdmin, columnas: ordenesTrabajo.columnasTablero }).from(ordenesTrabajo).where(eq(ordenesTrabajo.id, ordenId));
   const etapas = await db.select().from(otEtapas).where(eq(otEtapas.ordenId, ordenId));
   const ahora = new Date();
+  // La cancelaron en el sistema: Asana no la revive.
+  if (o.estado === "cancelada") return { cambio: false, aviso: `en Asana está en ${texto}${completada ? " (completada)" : ""} pero en el sistema está cancelada: no se tocó` };
   const destinoAdmin: EstadoAdmin | null = ubicacion.tipo === "admin" ? ubicacion.estadoAdmin : completada ? "finalizado" : null;
 
   // Administracion
@@ -447,7 +523,7 @@ async function moverSegunAsana(
     if (o.estado === "terminada") {
       if ((o.estadoAdmin ?? "terminado") === destinoAdmin) return { cambio: false, aviso: null };
       await db.transaction(async (tx) => {
-        await tx.update(ordenesTrabajo).set({ estadoAdmin: destinoAdmin === "terminado" ? null : destinoAdmin, actualizadoEn: ahora }).where(eq(ordenesTrabajo.id, ordenId));
+        await actualizarSiSigue(tx, ordenId, o.estado, { estadoAdmin: destinoAdmin === "terminado" ? null : destinoAdmin, actualizadoEn: ahora });
         await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "estado", usuarioId, resumen: `Movida desde Asana a «${ETIQUETA_ESTADO_ADMIN[destinoAdmin]}»` });
       });
       return { cambio: true, aviso: null };
@@ -460,7 +536,7 @@ async function moverSegunAsana(
       } else {
         await tx.update(otEtapas).set({ estado: "terminada", iniciadaEn: sql`coalesce(${otEtapas.iniciadaEn}, now())`, ultimoInicioEn: null, terminadaEn: ahora }).where(eq(otEtapas.ordenId, ordenId));
       }
-      await tx.update(ordenesTrabajo).set({ estado: "terminada", estadoAdmin: destinoAdmin === "terminado" ? null : destinoAdmin, actualizadoEn: ahora }).where(eq(ordenesTrabajo.id, ordenId));
+      await actualizarSiSigue(tx, ordenId, o.estado, { estado: "terminada", estadoAdmin: destinoAdmin === "terminado" ? null : destinoAdmin, actualizadoEn: ahora });
       await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "estado", usuarioId, resumen: `Terminada desde Asana: «${ETIQUETA_ESTADO_ADMIN[destinoAdmin]}»` });
     });
     return { cambio: true, aviso: null };
@@ -472,7 +548,7 @@ async function moverSegunAsana(
     if (o.estado !== "en_produccion" || arranco || etapas.some((e) => e.estado !== "pendiente")) return { cambio: false, aviso: `en Asana volvió a «Pendiente revisión»; en el sistema sigue ${o.estado === "terminada" ? "terminada" : "en producción"}` };
     await db.transaction(async (tx) => {
       await tx.delete(otEtapas).where(eq(otEtapas.ordenId, ordenId));
-      await tx.update(ordenesTrabajo).set({ estado: "pendiente", actualizadoEn: ahora }).where(eq(ordenesTrabajo.id, ordenId));
+      await actualizarSiSigue(tx, ordenId, o.estado, { estado: "pendiente", actualizadoEn: ahora });
       await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "produccion", usuarioId, resumen: "Volvió a pendiente desde Asana" });
     });
     return { cambio: true, aviso: null };
@@ -483,7 +559,7 @@ async function moverSegunAsana(
   const actual = o.estado === "en_produccion" ? sectorActual(etapas) : null;
   let cambio = false;
   if (actual !== ubicacion.sector) {
-    if (o.estado === "terminada" || o.estado === "cancelada") return { cambio: false, aviso: `en Asana está en ${ETIQUETA_SECTOR[ubicacion.sector]} pero en el sistema está ${o.estado}` };
+    if (o.estado === "terminada") return { cambio: false, aviso: `en Asana está en ${ETIQUETA_SECTOR[ubicacion.sector]} pero en el sistema está ${o.estado}` };
     if (arranco) return { cambio: false, aviso: `en Asana pasó a ${ETIQUETA_SECTOR[ubicacion.sector]}; en la tablet sigue en ${actual ? ETIQUETA_SECTOR[actual] : "otro sector"}` };
     if (!usaBobinas(datos)) return { cambio: false, aviso: `en Asana está en ${ETIQUETA_SECTOR[ubicacion.sector]} pero faltan los metros por bobina para pasarla a producción` };
     const filas = filasEtapas(datos, ubicacion, ahora);
@@ -492,7 +568,7 @@ async function moverSegunAsana(
       const extrusora = filas.some((e) => e.sector === "extrusion" && e.estado === "pendiente") ? await extrusoraDe(datos, tx) : null;
       await tx.delete(otEtapas).where(eq(otEtapas.ordenId, ordenId));
       await tx.insert(otEtapas).values(filas.map((e) => ({ ...e, ordenId, maquinaId: e.sector === "extrusion" && e.estado === "pendiente" ? extrusora : null })));
-      await tx.update(ordenesTrabajo).set({ estado: "en_produccion", actualizadoEn: ahora }).where(eq(ordenesTrabajo.id, ordenId));
+      await actualizarSiSigue(tx, ordenId, o.estado, { estado: "en_produccion", actualizadoEn: ahora });
       await registrarHistorial(tx, {
         entidad: "ot",
         entidadId: ordenId,
@@ -522,27 +598,42 @@ async function moverSegunAsana(
 
 // --- Adjuntos -------------------------------------------------------------------
 
-/** Copia los adjuntos nuevos: PDF, JPG y PNG van a Archivos; la primera imagen, a la muestra si no tiene. */
-async function copiarAdjuntos(ordenId: number, nuevos: { gid: string; nombre: string; url: string | null }[], usuarioId: number) {
-  if (nuevos.length === 0) return;
+type Adjunto = { gid: string; nombre: string; url: string | null };
+
+/**
+ * Copia los adjuntos nuevos: PDF, JPG y PNG van a Archivos; la primera imagen, a
+ * la muestra si no tiene. Cada uno se anota como copiado en su misma transaccion
+ * (no se duplica al reintentar). Uno que falla no frena a los demas: se devuelve.
+ */
+async function copiarAdjuntos(gidTarea: string, ordenId: number, nuevos: Adjunto[], usuarioId: number): Promise<Adjunto[]> {
+  const fallidos: Adjunto[] = [];
+  if (nuevos.length === 0) return fallidos;
   const [muestra] = await db.select({ id: otImagenes.id }).from(otImagenes).where(eq(otImagenes.ordenId, ordenId)).limit(1);
   let tieneMuestra = Boolean(muestra);
   for (const a of nuevos) {
     if (!a.url || !/\.(pdf|png|jpe?g)$/i.test(a.nombre)) continue;
-    const bytes = await bajarAdjunto(a.url, ARCHIVO_OT_MAX_BYTES);
-    const mime = bytes ? mimeDeContenido(bytes) : null;
-    if (!bytes || !mime) continue;
-    const datos = Buffer.from(bytes).toString("base64");
-    const nombre = a.nombre.slice(0, 120);
-    await db.transaction(async (tx) => {
-      if (mime !== "application/pdf" && !tieneMuestra) {
-        await tx.insert(otImagenes).values({ ordenId, nombre, mime, tamano: bytes.length, datos, creadoPor: usuarioId }).onConflictDoNothing();
-        await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "imagen", usuarioId, resumen: `Muestra desde Asana: ${nombre}` });
-        tieneMuestra = true;
-        return;
-      }
-      await tx.insert(otArchivos).values({ ordenId, nombre, mime, tamano: bytes.length, datos, origen: "asana", creadoPor: usuarioId });
-      await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "archivo", usuarioId, resumen: `Archivo desde Asana: ${nombre}` });
-    });
+    try {
+      const bytes = await bajarAdjunto(a.url, ARCHIVO_OT_MAX_BYTES);
+      const mime = bytes ? mimeDeContenido(bytes) : null;
+      if (!bytes || !mime) continue;
+      const datos = Buffer.from(bytes).toString("base64");
+      const nombre = a.nombre.slice(0, 120);
+      const esMuestra = mime !== "application/pdf" && !tieneMuestra;
+      await db.transaction(async (tx) => {
+        if (esMuestra) {
+          await tx.insert(otImagenes).values({ ordenId, nombre, mime, tamano: bytes.length, datos, creadoPor: usuarioId }).onConflictDoNothing();
+          await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "imagen", usuarioId, resumen: `Muestra desde Asana: ${nombre}` });
+        } else {
+          await tx.insert(otArchivos).values({ ordenId, nombre, mime, tamano: bytes.length, datos, origen: "asana", creadoPor: usuarioId });
+          await registrarHistorial(tx, { entidad: "ot", entidadId: ordenId, accion: "archivo", usuarioId, resumen: `Archivo desde Asana: ${nombre}` });
+        }
+        await tx.update(asanaTareas).set({ adjuntos: sql`${asanaTareas.adjuntos} || ${JSON.stringify([a.gid])}::jsonb` }).where(eq(asanaTareas.gid, gidTarea));
+      });
+      if (esMuestra) tieneMuestra = true;
+    } catch (e) {
+      console.error(`Asana: no se copió el adjunto ${a.gid}`, e);
+      fallidos.push(a);
+    }
   }
+  return fallidos;
 }

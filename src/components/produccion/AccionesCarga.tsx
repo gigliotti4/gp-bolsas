@@ -14,6 +14,7 @@ export function AccionesCarga({
   scrap,
   unidad,
   texto,
+  porBobinas = false,
 }: {
   tramoId: number;
   producido: number | null;
@@ -22,6 +23,8 @@ export function AccionesCarga({
   unidad: string;
   /** Lo cargado, para la confirmacion de borrar. */
   texto: string;
+  /** Lo producido sale de sus bobinas: se corrige ahi; aca solo el scrap. */
+  porBobinas?: boolean;
 }) {
   const [editando, setEditando] = useState(false);
   // Al guardar bien se cierra el formulario.
@@ -37,10 +40,14 @@ export function AccionesCarga({
     return (
       <form action={editar} className="flex flex-wrap items-end justify-end gap-2">
         <input type="hidden" name="tramoId" value={tramoId} />
-        <label className="flex flex-col text-left text-xs">
-          Producido ({unidad})
-          <input name="producido" inputMode="decimal" defaultValue={producido === null ? "" : n.format(producido).replace(".", ",")} required className="input w-24 py-1" autoFocus />
-        </label>
+        {porBobinas ? (
+          <span className="w-full text-left text-xs">Lo producido sale de sus bobinas: corregí la bobina.</span>
+        ) : (
+          <label className="flex flex-col text-left text-xs">
+            Producido ({unidad})
+            <input name="producido" inputMode="decimal" defaultValue={producido === null ? "" : n.format(producido).replace(".", ",")} required className="input w-24 py-1" autoFocus />
+          </label>
+        )}
         <label className="flex flex-col text-left text-xs">
           Scrap (kg)
           <input name="scrap" inputMode="decimal" defaultValue={scrap === null ? "0" : n.format(scrap).replace(".", ",")} required className="input w-20 py-1" />
@@ -55,8 +62,8 @@ export function AccionesCarga({
   return (
     <div className="flex flex-col items-end">
       <div className="flex justify-end">
-        <BotonIcono icono={Pencil} titulo={hayCarga ? "Editar esta carga" : "Cargar lo producido en este tramo"} type="button" onClick={() => setEditando(true)} />
-        {hayCarga && (
+        <BotonIcono icono={Pencil} titulo={porBobinas ? "Corregir el scrap" : hayCarga ? "Editar esta carga" : "Cargar lo producido en este tramo"} type="button" onClick={() => setEditando(true)} />
+        {hayCarga && !porBobinas && (
           <form
             action={borrar}
             onSubmit={(ev) => {

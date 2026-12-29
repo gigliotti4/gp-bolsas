@@ -15,7 +15,7 @@ import { maquinasDelSector, maquinaSugerida, operariosDelSector } from "@/lib/ma
 import { listarMaquinas, listarOperarios } from "@/lib/maquinas-datos";
 import { tramosDeEtapa } from "@/lib/tramos-datos";
 import { bobinasDeOrden, bobinasParaPanel } from "@/lib/bobinas-datos";
-import { bobinasPrevistas, producidoPorBobinas, usaBobinas } from "@/lib/ot/bobinas";
+import { bobinasPrevistas, cargaPorBobinas, tramosConBobinas, usaBobinas } from "@/lib/ot/bobinas";
 import { PanelBobinas } from "@/components/produccion/PanelBobinas";
 import { avanceEtapa, medidaParaRitmo, objetivoSector, tiempoRestante } from "@/lib/pantalla";
 import { ListaTramos } from "@/components/produccion/ListaTramos";
@@ -64,8 +64,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   const ahora = new Date();
   const conBobinas = usaBobinas(o.datos);
   const tramoAbiertoId = ultimo && ultimo.fin === null ? ultimo.id : null;
-  const delTramo =
-    conBobinas && tramoAbiertoId !== null ? producidoPorBobinas(bobinas, tramoAbiertoId, etapa.sector, etapa.unidadProducido) : null;
+  const delTramo = cargaPorBobinas({ datos: o.datos, bobinas, sector: etapa.sector, tramoAbiertoId, unidadEtapa: etapa.unidadProducido });
   const supervisa = esAdmin || tienePermiso(u, "produccion.control");
   // Lo que falta, como en la guia de extrusion: pendiente / ritmo (el real desde la media hora; si no, el de la OT).
   const medida = medidaParaRitmo(etapa, delTramo?.producido ?? null, ahora);
@@ -155,7 +154,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           operarios={operariosDelSector(operarios, etapa.sector).map((x) => ({ id: x.id, nombre: x.nombre }))}
           // Quien inicio sesion en la tablet del sector es quien esta en la maquina; si no, el del ultimo tramo.
           operarioSugerido={u.sector === etapa.sector ? u.id : (ultimo?.operarioId ?? null)}
-          porBobinas={delTramo ?? (conBobinas && etapa.sector !== "confeccion" ? { cantidad: 0, producido: 0, unidad: etapa.sector === "extrusion" ? "kg" : (etapa.unidadProducido ?? "m") } : undefined)}
+          porBobinas={delTramo ?? undefined}
         />
       )}
 
@@ -178,7 +177,7 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
       {tramos.length > 0 && (
         <section className="rounded-btn border border-line p-4">
           <p className="mb-3 text-base font-semibold uppercase tracking-wide text-foreground/70">Cargas de esta tarea</p>
-          <ListaTramos tramos={tramos} ahora={ahora} grande borrable={supervisa} />
+          <ListaTramos tramos={tramos} ahora={ahora} grande borrable={supervisa} conBobinas={tramosConBobinas(bobinas)} />
         </section>
       )}
 

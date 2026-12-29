@@ -19,7 +19,7 @@ import { cambiarEstadoOrden } from "../actions";
 import { BotonPasarAProduccion } from "./BotonPasarAProduccion";
 import { BotonUrgente } from "./BotonUrgente";
 import { bobinasDeOrden, bobinasParaPanel } from "@/lib/bobinas-datos";
-import { bobinasPrevistas, usaBobinas } from "@/lib/ot/bobinas";
+import { bobinasPrevistas, tramosConBobinas, usaBobinas } from "@/lib/ot/bobinas";
 import { PanelBobinas } from "@/components/produccion/PanelBobinas";
 import { PanelEtapas } from "./PanelEtapas";
 import { PanelImagen } from "./PanelImagen";
@@ -138,6 +138,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground/70">Avance en producción</p>
           <PanelEtapas
             etapas={etapas}
+            datos={d}
+            bobinas={bobinas}
             calculo={c}
             estadoOt={o.estado}
             ahora={ahora}
@@ -163,7 +165,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
             <details className="rounded-btn border border-line p-3">
               <summary className="cursor-pointer text-sm font-semibold text-strong">Tramos de trabajo ({tramos.length})</summary>
               <div className="mt-2">
-                <ListaTramos tramos={tramos} ahora={ahora} conSector borrable={puedeEditar || tienePermiso(usuario, "produccion.control")} />
+                <ListaTramos tramos={tramos} ahora={ahora} conSector borrable={puedeEditar || tienePermiso(usuario, "produccion.control")} conBobinas={tramosConBobinas(bobinas)} />
               </div>
             </details>
           )}

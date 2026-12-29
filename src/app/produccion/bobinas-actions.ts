@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { ordenesTrabajo, otBobinas, otEtapas, otTramos } from "@/db/schema";
 import { requerirPermiso, tienePermiso } from "@/lib/auth";
-import { bobinasPrevistas, leerBobina, siguienteNumeroBobina, usaBobinas } from "@/lib/ot/bobinas";
+import { ajusteTramoCerrado, bobinasPrevistas, leerBobina, siguienteNumeroBobina, usaBobinas } from "@/lib/ot/bobinas";
 import { ETIQUETA_SECTOR, UNIDADES_POR_SECTOR, type Sector, type UnidadProducido } from "@/lib/ot/opciones";
 import { numeroDeTexto } from "@/lib/facturacion";
 import { registrarHistorial } from "@/lib/historial-datos";
@@ -45,7 +45,7 @@ async function etapaTrabajando(tx: Tx, etapaId: number, sector: Sector) {
 
 /**
  * Si el tramo ya se cerro, lo producido ya se sumo: se corrige el tramo y la
- * etapa por la diferencia (en la unidad del tramo). Si sigue abierto no hace
+ * etapa por la diferencia (en la unidad del tramo; `ajusteTramoCerrado`). Si sigue abierto no hace
  * falta: se suma al cerrarlo.
  */
 async function ajustarTramoCerrado(tx: Tx, tramoId: number | null, delta: Partial<Record<UnidadProducido, number>>) {
@@ -58,14 +58,13 @@ async function ajustarTramoCerrado(tx: Tx, tramoId: number | null, delta: Partia
     .for("update");
   if (!t || t.fin === null) return;
   const unidad = t.unidad ?? t.unidadEtapa ?? UNIDADES_POR_SECTOR[t.sector][0];
-  const d = delta[unidad] ?? 0;
-  if (d === 0) return;
-  const r = (n: number) => Math.max(0, Math.round(n * 1000) / 1000);
-  await tx.update(otTramos).set({ producido: r((t.producido ?? 0) + d), unidad }).where(eq(otTramos.id, tramoId));
+  const nuevo = ajusteTramoCerrado(t.producido, t.producidoEtapa, delta[unidad] ?? 0);
+  if (!nuevo) return;
+  await tx.update(otTramos).set({ producido: nuevo.tramo, unidad }).where(eq(otTramos.id, tramoId));
   if (t.unidadEtapa === null || t.unidadEtapa === unidad) {
     await tx
       .update(otEtapas)
-      .set({ producido: r((t.producidoEtapa ?? 0) + d), unidadProducido: unidad, actualizadoEn: new Date() })
+      .set({ producido: nuevo.etapa, unidadProducido: unidad, actualizadoEn: new Date() })
       .where(eq(otEtapas.id, t.etapaId));
   }
 }

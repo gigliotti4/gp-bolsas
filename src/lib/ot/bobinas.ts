@@ -96,6 +96,51 @@ export function producidoPorBobinas(
   return null;
 }
 
+/**
+ * Si al cerrar el tramo lo producido sale de las bobinas o se escribe a mano
+ * (null). La misma regla para el servidor, la tablet, el detalle de la OT y la
+ * tele. A mano: confeccion, las OT sin metros por bobina, las etapas sin tramo
+ * abierto (p. ej. la extrusion de un tercero que entro desde Asana: no hay donde
+ * cargar bobinas) y la impresion de una OT que no tiene ninguna bobina cargada
+ * (la extrusion se termino sin ellas).
+ */
+export function cargaPorBobinas(p: {
+  datos: { extrusion: { mtsPorBobina: number | null } };
+  /** Todas las de la OT. */
+  bobinas: readonly BobinaMinima[];
+  sector: Sector;
+  tramoAbiertoId: number | null;
+  unidadEtapa: UnidadProducido | null;
+}): { producido: number; unidad: UnidadProducido; cantidad: number } | null {
+  if (p.tramoAbiertoId === null || !usaBobinas(p.datos)) return null;
+  if (p.sector === "impresion" && p.bobinas.length === 0) return null;
+  return producidoPorBobinas(p.bobinas, p.tramoAbiertoId, p.sector, p.unidadEtapa);
+}
+
+/**
+ * Tramos cuyo producido es la suma de sus bobinas (los de confeccion no: ahi se
+ * cargan las bolsas). Lo producido se corrige en la bobina, no en el tramo.
+ */
+export function tramosConBobinas(bobinas: readonly Pick<BobinaMinima, "extrusionTramoId" | "impresionTramoId">[]): Set<number> {
+  return new Set(bobinas.flatMap((b) => [b.extrusionTramoId, b.impresionTramoId]).filter((id): id is number => id !== null));
+}
+
+/**
+ * Lo producido del tramo cerrado y de su etapa despues de corregir o borrar una
+ * bobina. A la etapa va solo lo que el tramo cambio de verdad: si su carga ya se
+ * habia borrado o bajado a mano, no se descuenta dos veces. Null: no cambia nada.
+ */
+export function ajusteTramoCerrado(
+  tramo: number | null,
+  etapa: number | null,
+  delta: number,
+): { tramo: number; etapa: number } | null {
+  const nuevo = Math.max(0, redondo((tramo ?? 0) + delta));
+  const real = redondo(nuevo - (tramo ?? 0));
+  if (real === 0) return null;
+  return { tramo: nuevo, etapa: Math.max(0, redondo((etapa ?? 0) + real)) };
+}
+
 /** Bobinas que el sector puede marcar: impresion las extruidas sin imprimir; confeccion las listas (impresas si hay impresion) sin consumir. */
 export function bobinasParaMarcar<B extends BobinaMinima>(bobinas: readonly B[], sector: "impresion" | "confeccion", conImpresion: boolean): B[] {
   return bobinas

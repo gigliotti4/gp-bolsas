@@ -34,6 +34,7 @@ export function ListaTramos({
   conOt = false,
   grande = false,
   borrable = false,
+  conBobinas,
 }: {
   tramos: TramoConNombres[];
   ahora: Date;
@@ -42,6 +43,8 @@ export function ListaTramos({
   grande?: boolean;
   /** Muestra editar y borrar la carga de cada tramo cerrado (supervisores). */
   borrable?: boolean;
+  /** Tramos cuyo producido sale de sus bobinas (`tramosConBobinas`): se corrige la bobina, aca solo el scrap. */
+  conBobinas?: Set<number>;
 }) {
   if (tramos.length === 0) return null;
   return (
@@ -93,6 +96,7 @@ export function ListaTramos({
                       tramoId={t.id}
                       producido={t.producido}
                       scrap={t.scrap}
+                      porBobinas={conBobinas?.has(t.id) ?? false}
                       unidad={ETIQUETA_UNIDAD[t.unidad ?? UNIDADES_POR_SECTOR[t.sector][0]]}
                       texto={`${t.producido !== null && t.unidad ? `${n1.format(t.producido)} ${ETIQUETA_UNIDAD[t.unidad]}` : "sin producido"}, scrap ${n1.format(t.scrap ?? 0)} kg`}
                     />
