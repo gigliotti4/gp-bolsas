@@ -19,6 +19,10 @@ import { bobinasPrevistas, cargaPorBobinas, tramosConBobinas, usaBobinas } from 
 import { PanelBobinas } from "@/components/produccion/PanelBobinas";
 import { avanceEtapa, medidaParaRitmo, objetivoSector, tiempoRestante } from "@/lib/pantalla";
 import { ListaTramos } from "@/components/produccion/ListaTramos";
+import { PanelNotas } from "@/components/produccion/PanelNotas";
+import { formatoFechaHora } from "@/components/Historial";
+import { notasDeOrden } from "@/lib/notas-ot";
+import { puedeBorrarNota } from "@/lib/ot/notas";
 import { Cronometro } from "../Cronometro";
 
 export default function TareaPage({ params }: PageProps<"/produccion/[etapaId]">) {
@@ -39,12 +43,13 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
   if (!Number.isInteger(n)) notFound();
   const t = await cargarTarea(n);
   if (!t) notFound();
-  const [imagen, maquinas, operarios, tramos, bobinas] = await Promise.all([
+  const [imagen, maquinas, operarios, tramos, bobinas, notas] = await Promise.all([
     imagenDeOrden(t.orden.o.id),
     listarMaquinas(),
     listarOperarios(),
     tramosDeEtapa(n),
     bobinasDeOrden(t.orden.o.id),
+    notasDeOrden(t.orden.o.id),
   ]);
   // La tablet de un sector solo ve las tareas de ese sector.
   if (!esAdmin && t.etapa.sector !== u.sector) notFound();
@@ -173,6 +178,8 @@ async function Tarea({ params }: { params: PageProps<"/produccion/[etapaId]">["p
           grande
         />
       )}
+
+      <PanelNotas ordenId={o.id} grande notas={notas.map((x) => ({ id: x.id, autor: x.autor, fecha: formatoFechaHora(x.creadoEn), texto: x.texto, borrable: puedeBorrarNota(u, x.autorId) }))} />
 
       {tramos.length > 0 && (
         <section className="rounded-btn border border-line p-4">

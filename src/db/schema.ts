@@ -713,6 +713,23 @@ export const otArchivos = pgTable(
   (t) => [index("ot_archivos_orden_idx").on(t.ordenId)],
 );
 
+/** Notas que cualquier usuario con acceso a la OT le agrega (oficina o tablet). No se editan: se borran. */
+export const otNotas = pgTable(
+  "ot_notas",
+  {
+    id: serial("id").primaryKey(),
+    ordenId: integer("orden_id")
+      .notNull()
+      .references(() => ordenesTrabajo.id, { onDelete: "cascade" }),
+    autorId: integer("autor_id")
+      .notNull()
+      .references(() => usuarios.id),
+    texto: text("texto").notNull(),
+    creadoEn: timestamp("creado_en").notNull().defaultNow(),
+  },
+  (t) => [index("ot_notas_orden_idx").on(t.ordenId, t.id)],
+);
+
 export const otImagenes = pgTable(
   "ot_imagenes",
   {

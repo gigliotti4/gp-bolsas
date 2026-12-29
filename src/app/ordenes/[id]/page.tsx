@@ -26,7 +26,10 @@ import { PanelImagen } from "./PanelImagen";
 import { PanelArchivos } from "./PanelArchivos";
 import { archivosDeOrden } from "@/lib/archivos-ot";
 import { historialDe } from "@/lib/historial-datos";
-import { Historial } from "@/components/Historial";
+import { formatoFechaHora, Historial } from "@/components/Historial";
+import { PanelNotas } from "@/components/produccion/PanelNotas";
+import { notasDeOrden } from "@/lib/notas-ot";
+import { puedeBorrarNota } from "@/lib/ot/notas";
 import { PanelRemitos } from "./PanelRemitos";
 import { Pencil, Printer, Tag, Truck } from "lucide-react";
 
@@ -71,7 +74,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
   const n = Number(id);
   if (!Number.isInteger(n)) notFound();
 
-  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos, bobinas, archivos] = await Promise.all([
+  const [orden, etapas, remitos, imagen, historial, maquinas, operarios, tramos, bobinas, archivos, notas] = await Promise.all([
     cargarOrden(n),
     etapasDeOrden(n),
     remitosDeOrden(n),
@@ -82,6 +85,7 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
     tramosDeOrden(n),
     bobinasDeOrden(n),
     archivosDeOrden(n),
+    notasDeOrden(n),
   ]);
   if (!orden) notFound();
   const { o, cliente, creadoPor, presupuesto } = orden;
@@ -287,6 +291,8 @@ async function Contenido({ params }: { params: PageProps<"/ordenes/[id]">["param
           )}
         </section>
       )}
+
+      <PanelNotas ordenId={o.id} notas={notas.map((x) => ({ id: x.id, autor: x.autor, fecha: formatoFechaHora(x.creadoEn), texto: x.texto, borrable: puedeBorrarNota(usuario, x.autorId) }))} />
 
       <PanelImagen ordenId={o.id} imagen={imagen} url={imagen ? urlImagenOrden(o.id, imagen) : null} soloLectura={!puedeEditar} />
 
