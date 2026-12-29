@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { chatLecturas, chatMensajes, usuarios } from "@/db/schema";
 import { ETIQUETA_ROL } from "./auth";
@@ -29,6 +29,23 @@ const aMensaje = (m: Omit<MensajeChat, "creadoEn"> & { creadoEn: Date }): Mensaj
   texto: m.texto,
   creadoEn: m.creadoEn.toISOString(),
 });
+
+/**
+ * Ultima vez que cada usuario tuvo el sistema a la vista (ms). Vive en la memoria del
+ * servidor (hay un solo proceso): si se reinicia, nadie figura en linea hasta su
+ * proxima consulta, unos segundos despues.
+ */
+const presencias = ((globalThis as { __chatPresencia?: Map<number, number> }).__chatPresencia ??= new Map<number, number>());
+
+/** Lo llama `GET /api/chat` cuando la pestaña esta a la vista. */
+export function marcarPresencia(yo: number) {
+  presencias.set(yo, Date.now());
+}
+
+const vistoEnDe = (id: number): string | null => {
+  const ms = presencias.get(id);
+  return ms === undefined ? null : new Date(ms).toISOString();
+};
 
 /** Todas las conversaciones del usuario, con el ultimo mensaje y cuantos tiene sin leer. */
 export async function resumenChat(yo: number): Promise<ResumenChat> {
@@ -79,9 +96,11 @@ export async function resumenChat(yo: number): Promise<ResumenChat> {
       activo: u.activo,
       sinLeer: sinLeer.get(u.id) ?? 0,
       ultimo: ultimo.get(u.id) ?? null,
+      vistoEn: u.activo ? vistoEnDe(u.id) : null,
     }));
   return {
     yo,
+    ahora: new Date().toISOString(),
     conversaciones: ordenarConversaciones([
       {
         con: SALA_GENERAL,
@@ -90,6 +109,7 @@ export async function resumenChat(yo: number): Promise<ResumenChat> {
         activo: true,
         sinLeer: sinLeer.get(SALA_GENERAL) ?? 0,
         ultimo: ultimo.get(SALA_GENERAL) ?? null,
+        vistoEn: null,
       },
       ...directas,
     ]),
@@ -105,7 +125,40 @@ export async function mensajesDe(yo: number, con: number, antes: number | null):
     .where(and(deConversacion(yo, con), antes === null ? undefined : lt(chatMensajes.id, antes)))
     .orderBy(desc(chatMensajes.id))
     .limit(MENSAJES_POR_PAGINA + 1);
-  return { mensajes: filas.slice(0, MENSAJES_POR_PAGINA).map(aMensaje).reverse(), hayMas: filas.length > MENSAJES_POR_PAGINA };
+  const mensajes = filas.slice(0, MENSAJES_POR_PAGINA).map(aMensaje).reverse();
+  return { mensajes, hayMas: filas.length > MENSAJES_POR_PAGINA, leidos: await leidosDe(yo, con, mensajes) };
+}
+
+/**
+ * Mis mensajes de la lista que ya se leyeron (el visto azul). En un directo, los que no
+ * pasan de hasta donde leyo el otro. En General, los que leyeron todos los demas usuarios
+ * activos que ya existian cuando se mando el mensaje.
+ */
+async function leidosDe(yo: number, con: number, mensajes: MensajeChat[]): Promise<number[]> {
+  const mios = mensajes.filter((m) => m.autorId === yo).map((m) => m.id);
+  if (mios.length === 0) return [];
+  if (con !== SALA_GENERAL) {
+    const [l] = await db
+      .select({ ultimoId: chatLecturas.ultimoId })
+      .from(chatLecturas)
+      .where(and(eq(chatLecturas.usuarioId, con), eq(chatLecturas.con, yo)));
+    return l ? mios.filter((id) => id <= l.ultimoId) : [];
+  }
+  const filas = await db
+    .select({ id: chatMensajes.id })
+    .from(chatMensajes)
+    .where(
+      and(
+        inArray(chatMensajes.id, mios),
+        sql`not exists (
+          select 1 from ${usuarios} u
+          left join ${chatLecturas} l on l.usuario_id = u.id and l.con = ${SALA_GENERAL}
+          where u.activo and u.id <> ${chatMensajes.autorId} and u.creado_en <= ${chatMensajes.creadoEn}
+            and coalesce(l.ultimo_id, 0) < ${chatMensajes.id}
+        )`,
+      ),
+    );
+  return filas.map((f) => f.id);
 }
 
 /** Guarda el mensaje; false si el destinatario no existe, esta dado de baja o es uno mismo. */

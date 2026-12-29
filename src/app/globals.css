@@ -27,6 +27,8 @@
   --error-fg: #991b1b;
   --warn-bg: #fffbeb;
   --warn-fg: #78350f;
+  /* Visto azul del chat interno. */
+  --visto: #0b84d6;
   color-scheme: light;
 }
 
@@ -46,6 +48,7 @@
   --error-fg: #fca5a5;
   --warn-bg: #3a2e12;
   --warn-fg: #fcd34d;
+  --visto: #53bdeb;
   color-scheme: dark;
 }
 
@@ -63,6 +66,7 @@
   --color-tint: var(--brand-tint);
   --color-line: var(--brand-border);
   --color-danger: var(--danger);
+  --color-visto: var(--visto);
   /* El logo esta disenado sobre blanco: su placa no cambia con el tema. */
   --color-logo-plate: #ffffff;
   --font-sans: var(--font-montserrat), system-ui, -apple-system, "Segoe UI", sans-serif;

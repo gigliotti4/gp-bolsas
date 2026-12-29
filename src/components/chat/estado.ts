@@ -99,7 +99,7 @@ export async function consultarResumen(ruta: string) {
   if (enCurso) return;
   enCurso = true;
   try {
-    const r = await pedirChat<ResumenChat>("/api/chat");
+    const r = await pedirChat<ResumenChat>(document.hidden ? "/api/chat" : "/api/chat?visible=1");
     if (!r) return;
     // Entro otro usuario en la misma pestaña: no se le muestra nada del anterior.
     if (estado.resumen && estado.resumen.yo !== r.yo) {

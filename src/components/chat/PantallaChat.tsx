@@ -1,9 +1,21 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Send, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, Send, Volume2, VolumeX } from "lucide-react";
 import { enviarMensaje, marcarLeido } from "@/app/chat/actions";
-import { INTERVALO_CHAT_MS, MAX_TEXTO_CHAT, SALA_GENERAL, actualizarMensajes, unirMensajes, type ConversacionChat, type MensajeChat, type PaginaChat } from "@/lib/chat";
+import {
+  INTERVALO_CHAT_MS,
+  MAX_TEXTO_CHAT,
+  SALA_GENERAL,
+  actualizarMensajes,
+  cuantosEnLinea,
+  estaEnLinea,
+  textoPresencia,
+  unirMensajes,
+  type ConversacionChat,
+  type MensajeChat,
+  type PaginaChat,
+} from "@/lib/chat";
 import { ZONA_HORARIA } from "@/lib/ot/formato";
 import { abrirConversacion, alternarSonidoChat, consultarResumen, pedirChat, useChat } from "./estado";
 
@@ -48,7 +60,16 @@ export function PantallaChat({ inicial, ruta }: { inicial: number | null; ruta: 
                 className={`flex w-full items-center gap-2 border-b border-line px-3 py-2.5 text-left text-sm ${c.con === elegida ? "bg-tint" : "hover:bg-surface"}`}
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold text-strong">{c.nombre}</span>
+                  <span className="flex items-center gap-1.5">
+                    {c.con !== SALA_GENERAL && c.activo && (
+                      <span
+                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${estaEnLinea(c.vistoEn, resumen.ahora) ? "bg-accent" : "border border-line"}`}
+                        title={textoPresencia(c.vistoEn, resumen.ahora) || "Sin conexión"}
+                        aria-label={estaEnLinea(c.vistoEn, resumen.ahora) ? "En línea" : "Sin conexión"}
+                      />
+                    )}
+                    <span className="block truncate font-semibold text-strong">{c.nombre}</span>
+                  </span>
                   <span className="block truncate text-xs text-foreground/70">{c.ultimo ? vistaPrevia(c, resumen.yo) : c.detalle}</span>
                 </span>
                 {c.sinLeer > 0 && (
@@ -62,7 +83,21 @@ export function PantallaChat({ inicial, ruta }: { inicial: number | null; ruta: 
         </ul>
       </div>
       {actual ? (
-        <Conversacion key={actual.con} conversacion={actual} yo={resumen.yo} ruta={ruta} volver={() => elegir(null)} />
+        <Conversacion
+          key={actual.con}
+          conversacion={actual}
+          yo={resumen.yo}
+          ruta={ruta}
+          presencia={
+            actual.con === SALA_GENERAL
+              ? `${cuantosEnLinea(resumen) + 1} en línea`
+              : actual.activo
+                ? textoPresencia(actual.vistoEn, resumen.ahora)
+                : ""
+          }
+          enLinea={actual.con !== SALA_GENERAL && estaEnLinea(actual.vistoEn, resumen.ahora)}
+          volver={() => elegir(null)}
+        />
       ) : (
         <p className="hidden items-center justify-center p-6 text-sm text-foreground/70 md:flex">Elegí una conversación para empezar.</p>
       )}
@@ -77,10 +112,26 @@ function vistaPrevia(c: ConversacionChat, yo: number): string {
   return c.con === SALA_GENERAL ? `${m.autor}: ${m.texto}` : m.texto;
 }
 
-function Conversacion({ conversacion, yo, ruta, volver }: { conversacion: ConversacionChat; yo: number; ruta: string; volver: () => void }) {
+function Conversacion({
+  conversacion,
+  yo,
+  ruta,
+  presencia,
+  enLinea,
+  volver,
+}: {
+  conversacion: ConversacionChat;
+  yo: number;
+  ruta: string;
+  /** "En línea", "Visto hace 5 min" o, en General, cuantos estan en linea (contando a uno mismo). */
+  presencia: string;
+  enLinea: boolean;
+  volver: () => void;
+}) {
   const { con, nombre, detalle, activo } = conversacion;
   const [mensajes, setMensajes] = useState<MensajeChat[] | null>(null);
   const [hayMas, setHayMas] = useState(false);
+  const [leidos, setLeidos] = useState<ReadonlySet<number>>(new Set());
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -104,6 +155,7 @@ function Conversacion({ conversacion, yo, ruta, volver }: { conversacion: Conver
         const r = actualizarMensajes(lista, p);
         lista = r.mensajes;
         setMensajes((m) => (r.reinicio ? r.mensajes : unirMensajes(m ?? [], p.mensajes)));
+        sumarLeidos(setLeidos, p.leidos);
         if (r.reinicio) setHayMas(p.hayMas);
         const ultimo = p.mensajes.at(-1)?.id ?? 0;
         if (ultimo > leido && !document.hidden) {
@@ -145,6 +197,7 @@ function Conversacion({ conversacion, yo, ruta, volver }: { conversacion: Conver
       if (!p) return;
       altoPrevio.current = p.mensajes.length > 0 ? (caja.current?.scrollHeight ?? null) : null;
       setMensajes((m) => unirMensajes(m ?? [], p.mensajes));
+      sumarLeidos(setLeidos, p.leidos);
       setHayMas(p.hayMas);
     } catch {
       setError("No se pudieron cargar los mensajes anteriores.");
@@ -178,7 +231,11 @@ function Conversacion({ conversacion, yo, ruta, volver }: { conversacion: Conver
         </button>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-strong">{nombre}</p>
-          <p className="truncate text-xs text-foreground/70">{detalle}</p>
+          <p className="truncate text-xs text-foreground/70">
+            {presencia && <span className={enLinea ? "font-semibold text-brand" : undefined}>{presencia}</span>}
+            {presencia && " · "}
+            {detalle}
+          </p>
         </div>
       </div>
 
@@ -211,7 +268,15 @@ function Conversacion({ conversacion, yo, ruta, volver }: { conversacion: Conver
                 <div className={`max-w-[85%] rounded-btn border border-line px-3 py-2 text-sm ${mio ? "justify-self-end bg-tint" : "justify-self-start bg-background"}`}>
                   {!mio && con === SALA_GENERAL && <p className="text-xs font-semibold text-brand">{m.autor}</p>}
                   <p className="whitespace-pre-wrap text-strong [overflow-wrap:anywhere]">{m.texto}</p>
-                  <p className="text-right text-[0.7rem] text-foreground/70">{fmtHora.format(fecha)}</p>
+                  <p className="flex items-center justify-end gap-1 text-[0.7rem] text-foreground/70">
+                    {fmtHora.format(fecha)}
+                    {mio &&
+                      (leidos.has(m.id) ? (
+                        <CheckCheck size={15} className="text-visto" aria-label={con === SALA_GENERAL ? "Leído por todos" : "Leído"} />
+                      ) : (
+                        <Check size={15} aria-label="Enviado" />
+                      ))}
+                  </p>
                 </div>
               </li>
             );
@@ -252,4 +317,9 @@ function Conversacion({ conversacion, yo, ruta, volver }: { conversacion: Conver
       )}
     </section>
   );
+}
+
+/** Agrega los vistos nuevos sin rehacer el conjunto si no cambio (un leido no vuelve atras). */
+function sumarLeidos(set: (f: (prev: ReadonlySet<number>) => ReadonlySet<number>) => void, nuevos: number[]) {
+  set((prev) => (nuevos.every((id) => prev.has(id)) ? prev : new Set([...prev, ...nuevos])));
 }

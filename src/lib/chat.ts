@@ -14,6 +14,12 @@ export const INTERVALO_RESUMEN_CHAT_MS = 5_000;
 
 export type MensajeChat = { id: number; autorId: number; autor: string; texto: string; creadoEn: string };
 
+/**
+ * En linea = la pagina pidio el resumen con la pestaña a la vista hace menos de esto
+ * (cada pantalla lo pide cada `INTERVALO_RESUMEN_CHAT_MS`).
+ */
+export const EN_LINEA_MS = 30_000;
+
 export type ConversacionChat = {
   con: number;
   nombre: string;
@@ -23,10 +29,14 @@ export type ConversacionChat = {
   activo: boolean;
   sinLeer: number;
   ultimo: MensajeChat | null;
+  /** Ultima vez que se lo vio con el sistema a la vista (ISO); null si no se lo vio desde que arranco el servidor. */
+  vistoEn: string | null;
 };
 
-export type ResumenChat = { yo: number; conversaciones: ConversacionChat[] };
-export type PaginaChat = { mensajes: MensajeChat[]; hayMas: boolean };
+/** `ahora`: la hora del servidor, para medir "en linea" sin depender del reloj de cada equipo. */
+export type ResumenChat = { yo: number; ahora: string; conversaciones: ConversacionChat[] };
+/** `leidos`: mis mensajes de la pagina que ya leyo el otro (en General, todos los demas): el visto azul. */
+export type PaginaChat = { mensajes: MensajeChat[]; hayMas: boolean; leidos: number[] };
 
 /** Id de conversacion (0 = general) o de mensaje que llega en la URL o en una action; null si no sirve. */
 export function leerIdChat(valor: unknown): number | null {
@@ -81,4 +91,30 @@ export function porAvisar(r: ResumenChat, ultimoVisto: number, abierta: number |
 
 export function ultimoIdDe(r: ResumenChat): number {
   return Math.max(0, ...r.conversaciones.map((c) => c.ultimo?.id ?? 0));
+}
+
+export function estaEnLinea(vistoEn: string | null, ahora: string): boolean {
+  return vistoEn !== null && Date.parse(ahora) - Date.parse(vistoEn) < EN_LINEA_MS;
+}
+
+const fmtHoraPresencia = new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Argentina/Buenos_Aires" });
+const fmtDiaPresencia = new Intl.DateTimeFormat("es-AR", { day: "numeric", month: "numeric", timeZone: "America/Argentina/Buenos_Aires" });
+const diaDe = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Buenos_Aires" }).format(d);
+
+/** "En línea", "Visto hace 5 min", "Visto hoy a las 14:30", "Visto ayer a las 9:05", "Visto el 27/12"; "" si no hay dato. */
+export function textoPresencia(vistoEn: string | null, ahora: string): string {
+  if (vistoEn === null) return "";
+  if (estaEnLinea(vistoEn, ahora)) return "En línea";
+  const visto = new Date(vistoEn);
+  const hoy = new Date(ahora);
+  const minutos = Math.floor((hoy.getTime() - visto.getTime()) / 60_000);
+  if (minutos < 60) return `Visto hace ${Math.max(1, minutos)} min`;
+  if (diaDe(visto) === diaDe(hoy)) return `Visto hoy a las ${fmtHoraPresencia.format(visto)}`;
+  if (diaDe(visto) === diaDe(new Date(hoy.getTime() - 86_400_000))) return `Visto ayer a las ${fmtHoraPresencia.format(visto)}`;
+  return `Visto el ${fmtDiaPresencia.format(visto)}`;
+}
+
+/** Cuantos de los otros usuarios estan en linea. */
+export function cuantosEnLinea(r: ResumenChat): number {
+  return r.conversaciones.filter((c) => c.con !== SALA_GENERAL && c.activo && estaEnLinea(c.vistoEn, r.ahora)).length;
 }

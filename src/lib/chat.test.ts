@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_TEXTO_CHAT,
   actualizarMensajes,
+  cuantosEnLinea,
+  estaEnLinea,
   leerIdChat,
   limpiarTextoChat,
   ordenarConversaciones,
   porAvisar,
+  textoPresencia,
   totalSinLeer,
   ultimoIdDe,
   unirMensajes,
@@ -21,6 +24,7 @@ const conv = (con: number, nombre: string, sinLeer = 0, ultimo: MensajeChat | nu
   activo: true,
   sinLeer,
   ultimo,
+  vistoEn: null,
 });
 
 describe("chat", () => {
@@ -44,10 +48,10 @@ describe("chat", () => {
   });
 
   it("si llego mas de una pagina empieza de nuevo, sin dejar huecos", () => {
-    expect(actualizarMensajes(null, { mensajes: [msj(1)], hayMas: false })).toEqual({ mensajes: [msj(1)], reinicio: true });
-    expect(actualizarMensajes([msj(1)], { mensajes: [msj(1), msj(2)], hayMas: true })).toEqual({ mensajes: [msj(1), msj(2)], reinicio: false });
-    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8), msj(9)], hayMas: true })).toEqual({ mensajes: [msj(8), msj(9)], reinicio: true });
-    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8)], hayMas: false }).mensajes.map((m) => m.id)).toEqual([1, 8]);
+    expect(actualizarMensajes(null, { mensajes: [msj(1)], hayMas: false, leidos: [] })).toEqual({ mensajes: [msj(1)], reinicio: true });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(1), msj(2)], hayMas: true, leidos: [] })).toEqual({ mensajes: [msj(1), msj(2)], reinicio: false });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8), msj(9)], hayMas: true, leidos: [] })).toEqual({ mensajes: [msj(8), msj(9)], reinicio: true });
+    expect(actualizarMensajes([msj(1)], { mensajes: [msj(8)], hayMas: false, leidos: [] }).mensajes.map((m) => m.id)).toEqual([1, 8]);
   });
 
   it("ordena: general, recientes y despues por nombre", () => {
@@ -56,12 +60,39 @@ describe("chat", () => {
   });
 
   it("avisa solo lo nuevo, ajeno y que no esta abierto", () => {
-    const r = { yo: 1, conversaciones: [conv(0, "General", 2, msj(10)), conv(2, "Ana", 1, msj(8)), conv(3, "Beto", 1, msj(12, 1)), conv(4, "Caro", 0, msj(11))] };
+    const r = { yo: 1, ahora: "2026-12-28T12:00:00.000Z", conversaciones: [conv(0, "General", 2, msj(10)), conv(2, "Ana", 1, msj(8)), conv(3, "Beto", 1, msj(12, 1)), conv(4, "Caro", 0, msj(11))] };
     expect(porAvisar(r, 0, null).map((c) => c.con)).toEqual([0, 2]);
     expect(porAvisar(r, 8, null).map((c) => c.con)).toEqual([0]);
     expect(porAvisar(r, 0, 0).map((c) => c.con)).toEqual([2]);
     expect(totalSinLeer(r.conversaciones)).toBe(4);
     expect(ultimoIdDe(r)).toBe(12);
-    expect(ultimoIdDe({ yo: 1, conversaciones: [] })).toBe(0);
+    expect(ultimoIdDe({ yo: 1, ahora: "2026-12-28T12:00:00.000Z", conversaciones: [] })).toBe(0);
+  });
+
+  it("en linea y ultima vez visto", () => {
+    const ahora = "2026-12-28T18:00:00.000Z"; // 15:00 en la fabrica
+    expect(estaEnLinea("2026-12-28T17:59:45.000Z", ahora)).toBe(true);
+    expect(estaEnLinea(null, ahora)).toBe(false);
+    expect(textoPresencia("2026-12-28T17:59:45.000Z", ahora)).toBe("En línea");
+    expect(textoPresencia("2026-12-28T17:55:00.000Z", ahora)).toBe("Visto hace 5 min");
+    expect(textoPresencia("2026-12-28T12:05:00.000Z", ahora)).toBe("Visto hoy a las 09:05");
+    expect(textoPresencia("2026-12-28T02:30:00.000Z", ahora)).toBe("Visto ayer a las 23:30");
+    expect(textoPresencia("2026-12-20T15:00:00.000Z", ahora)).toBe("Visto el 20/12");
+    expect(textoPresencia(null, ahora)).toBe("");
+  });
+
+  it("cuenta a los otros que estan en linea, sin la sala ni los dados de baja", () => {
+    const ahora = "2026-12-28T18:00:00.000Z";
+    const r = {
+      yo: 1,
+      ahora,
+      conversaciones: [
+        { ...conv(0, "General"), vistoEn: ahora },
+        { ...conv(2, "Ana"), vistoEn: "2026-12-28T17:59:50.000Z" },
+        { ...conv(3, "Beto"), vistoEn: "2026-12-28T17:30:00.000Z" },
+        { ...conv(4, "Caro"), activo: false, vistoEn: ahora },
+      ],
+    };
+    expect(cuantosEnLinea(r)).toBe(1);
   });
 });
