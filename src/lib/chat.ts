@@ -149,7 +149,44 @@ export function textoEscribiendo(nombres: string[], general: boolean): string {
 /** Lo que se muestra de un mensaje en la lista y en los avisos: el texto o, si es solo un archivo, su nombre. */
 export function textoDeMensaje(m: Pick<MensajeChat, "texto" | "archivo">): string {
   if (m.texto) return m.texto;
-  return m.archivo ? `📎 ${m.archivo.nombre}` : "";
+  if (!m.archivo) return "";
+  return esNotaDeVoz(m.archivo) ? "🎤 Nota de voz" : `📎 ${m.archivo.nombre}`;
+}
+
+/** Tope de una nota de voz (a ~32 kbit/s son poco mas de 1 MB, lejos de los 4 MB de un adjunto). */
+export const MAX_SEGUNDOS_VOZ = 300;
+
+/**
+ * Formatos en que se intenta grabar, en orden: MP4 (AAC) primero porque lo reproducen todos,
+ * iPhone incluido; WebM/Ogg (Opus) para los navegadores que no graban MP4.
+ */
+export const FORMATOS_GRABACION = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"] as const;
+
+export function formatoGrabacion(admite: (tipo: string) => boolean): string | undefined {
+  return FORMATOS_GRABACION.find((t) => admite(t));
+}
+
+export type MimeVoz = "audio/mp4" | "audio/webm" | "audio/ogg";
+
+/** Tipo de una nota de voz por su contenido (no por lo que dice el navegador); null si no es audio conocido. */
+export function mimeDeVoz(bytes: Uint8Array): MimeVoz | null {
+  const empieza = (firma: number[], desde = 0) => firma.every((b, i) => bytes[desde + i] === b);
+  if (empieza([0x1a, 0x45, 0xdf, 0xa3])) return "audio/webm"; // EBML (Matroska/WebM)
+  if (empieza([0x4f, 0x67, 0x67, 0x53])) return "audio/ogg"; // OggS
+  if (empieza([0x66, 0x74, 0x79, 0x70], 4)) return "audio/mp4"; // ....ftyp
+  return null;
+}
+
+export const EXTENSION_VOZ: Record<MimeVoz, string> = { "audio/mp4": "m4a", "audio/webm": "webm", "audio/ogg": "ogg" };
+
+export function esNotaDeVoz(archivo: Pick<ArchivoChat, "mime">): boolean {
+  return archivo.mime.startsWith("audio/");
+}
+
+/** 7 -> "0:07"; 75 -> "1:15". */
+export function duracionLegible(segundos: number): string {
+  const s = Math.max(0, Math.floor(segundos));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 export function tamanoLegible(bytes: number): string {

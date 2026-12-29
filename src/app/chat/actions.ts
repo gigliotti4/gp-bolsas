@@ -2,7 +2,7 @@
 
 import { getUsuarioActual } from "@/lib/auth";
 import { ARCHIVO_OT_MAX_BYTES, mimeDeContenido, validarArchivoOt } from "@/lib/archivo-ot";
-import { MAX_TEXTO_CHAT, leerIdChat, limpiarTextoChat } from "@/lib/chat";
+import { EXTENSION_VOZ, MAX_TEXTO_CHAT, leerIdChat, limpiarTextoChat, mimeDeVoz } from "@/lib/chat";
 import { guardarMensaje, marcarEscribiendo, marcarLeidoHasta } from "@/lib/chat-datos";
 
 /** El chat es de todos los usuarios activos: no pide un permiso aparte. */
@@ -24,7 +24,7 @@ export async function marcarLeido(con: number, hasta: number): Promise<void> {
   await marcarLeidoHasta(usuario.id, destino, id);
 }
 
-/** Mensaje con un archivo (PDF, JPG o PNG de hasta 4 MB); el texto es optativo. */
+/** Mensaje con un archivo (PDF, JPG o PNG de hasta 4 MB) o una nota de voz; el texto es optativo. */
 export async function enviarArchivo(formData: FormData): Promise<{ error?: string }> {
   const usuario = await getUsuarioActual();
   const destino = leerIdChat(Number(formData.get("con")));
@@ -38,9 +38,12 @@ export async function enviarArchivo(formData: FormData): Promise<{ error?: strin
   if (problema) return { error: problema };
   const bytes = new Uint8Array(await archivo.arrayBuffer());
   if (bytes.length > ARCHIVO_OT_MAX_BYTES) return { error: "El archivo es demasiado grande." };
-  const mime = mimeDeContenido(bytes);
+  // Nota de voz (`voz=1`): audio grabado en el navegador; si no, un documento o una imagen.
+  const voz = formData.get("voz") === "1" ? mimeDeVoz(bytes) : null;
+  if (formData.get("voz") === "1" && !voz) return { error: "No se pudo leer la grabación. Probá de nuevo." };
+  const mime = voz ?? mimeDeContenido(bytes);
   if (!mime) return { error: "Solo se pueden mandar PDF, JPG o PNG." };
-  const nombre = (archivo.name || "archivo").replace(/[\u0000-\u001f]/g, "").slice(0, 120);
+  const nombre = voz ? `nota-de-voz.${EXTENSION_VOZ[voz]}` : (archivo.name || "archivo").replace(/[\u0000-\u001f]/g, "").slice(0, 120);
   const ok = await guardarMensaje(usuario.id, destino, texto, { nombre, mime, tamano: bytes.length, datos: Buffer.from(bytes).toString("base64") });
   return ok ? {} : { error: "Ese usuario no puede recibir mensajes." };
 }

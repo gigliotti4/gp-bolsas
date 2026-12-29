@@ -1,18 +1,22 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowLeft, Check, CheckCheck, FileText, Paperclip, Send, Smile, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, FileText, Mic, Paperclip, Send, Smile, Volume2, VolumeX, X } from "lucide-react";
 import { avisarEscribiendo, enviarArchivo, enviarMensaje, marcarLeido } from "@/app/chat/actions";
 import { ARCHIVO_OT_ACCEPT } from "@/lib/archivo-ot";
 import {
   AVISO_ESCRIBIENDO_MS,
   EMOJIS_CHAT,
   INTERVALO_CHAT_MS,
+  MAX_SEGUNDOS_VOZ,
   MAX_TEXTO_CHAT,
   SALA_GENERAL,
   actualizarMensajes,
   cuantosEnLinea,
+  duracionLegible,
+  esNotaDeVoz,
   estaEnLinea,
+  formatoGrabacion,
   tamanoLegible,
   textoDeMensaje,
   textoEscribiendo,
@@ -144,6 +148,9 @@ function Conversacion({
   const area = useRef<HTMLTextAreaElement>(null);
   const archivoInput = useRef<HTMLInputElement>(null);
   const ultimoAviso = useRef(-Infinity);
+  /** Segundos de la nota de voz que se esta grabando; null si no se graba. */
+  const [grabando, setGrabando] = useState<number | null>(null);
+  const grabadora = useRef<{ recorder: MediaRecorder; cancelada: boolean } | null>(null);
   const [texto, setTexto] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
@@ -236,7 +243,7 @@ function Conversacion({
     }
   };
 
-  const enviarAdjunto = async (archivo: File) => {
+  const enviarAdjunto = async (archivo: File, voz = false) => {
     if (enviando) return;
     setEnviando(true);
     setError(null);
@@ -244,11 +251,12 @@ function Conversacion({
       const datos = new FormData();
       datos.set("con", String(con));
       datos.set("archivo", archivo);
-      datos.set("texto", texto);
+      if (voz) datos.set("voz", "1");
+      else datos.set("texto", texto);
       const r = await enviarArchivo(datos);
       if (r.error) setError(r.error);
       else {
-        setTexto("");
+        if (!voz) setTexto("");
         alFinal.current = true;
         void traerNuevos.current();
       }
@@ -259,6 +267,61 @@ function Conversacion({
       if (archivoInput.current) archivoInput.current.value = "";
     }
   };
+
+  /** Graba con el microfono; al terminar (`detenerGrabacion`) la manda, salvo que se cancele. */
+  const grabar = async () => {
+    if (grabando !== null || enviando) return;
+    setError(null);
+    if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setError("Este navegador no puede grabar audio.");
+      return;
+    }
+    let microfono: MediaStream;
+    try {
+      microfono = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      setError("No se pudo usar el micrófono. Revisá que el navegador tenga permiso para usarlo.");
+      return;
+    }
+    const tipo = formatoGrabacion((t) => MediaRecorder.isTypeSupported(t));
+    const recorder = new MediaRecorder(microfono, tipo ? { mimeType: tipo, audioBitsPerSecond: 32_000 } : undefined);
+    const partes: Blob[] = [];
+    const estado = { recorder, cancelada: false };
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) partes.push(ev.data);
+    };
+    recorder.onstop = () => {
+      microfono.getTracks().forEach((t) => t.stop());
+      if (grabadora.current === estado) grabadora.current = null;
+      setGrabando(null);
+      if (estado.cancelada || partes.length === 0) return;
+      const mime = recorder.mimeType || partes[0].type || "audio/webm";
+      void enviarAdjunto(new File(partes, "nota-de-voz", { type: mime }), true);
+    };
+    grabadora.current = estado;
+    recorder.start();
+    setGrabando(0);
+  };
+
+  const detenerGrabacion = (cancelar: boolean) => {
+    const g = grabadora.current;
+    if (!g) return;
+    g.cancelada = cancelar;
+    if (g.recorder.state !== "inactive") g.recorder.stop();
+  };
+
+  // Cronometro de la grabacion y tope de duracion.
+  const estaGrabando = grabando !== null;
+  useEffect(() => {
+    if (!estaGrabando) return;
+    const t = setInterval(() => setGrabando((s) => (s === null ? s : s + 1)), 1000);
+    return () => clearInterval(t);
+  }, [estaGrabando]);
+  useEffect(() => {
+    if (grabando !== null && grabando >= MAX_SEGUNDOS_VOZ) detenerGrabacion(false);
+  }, [grabando]);
+  // Si se cierra la conversacion grabando, se descarta.
+  useEffect(() => () => detenerGrabacion(true), []);
 
   /** Mientras se tipea, avisa cada pocos segundos que se esta escribiendo (`ahora`: el timeStamp del evento). */
   const escribir = (valor: string, ahora: number) => {
@@ -407,6 +470,13 @@ function Conversacion({
               }}
             />
           </div>
+          {grabando !== null ? (
+            <div className="flex min-h-[3.5rem] min-w-0 flex-1 items-center gap-3 rounded-btn border border-line px-3" role="status">
+              <span className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-danger" aria-hidden="true" />
+              <span className="font-semibold text-strong">Grabando {duracionLegible(grabando)}</span>
+              <span className="hidden text-xs text-foreground/70 sm:inline">máximo {duracionLegible(MAX_SEGUNDOS_VOZ)}</span>
+            </div>
+          ) : (
           <textarea
             ref={area}
             value={texto}
@@ -424,9 +494,31 @@ function Conversacion({
             placeholder="Escribí un mensaje…"
             className="input min-w-0 flex-1 resize-none"
           />
-          <button type="submit" disabled={enviando || !texto.trim()} className="btn btn-primary">
-            <Send size={16} aria-hidden="true" /> Enviar
-          </button>
+          )}
+          {grabando !== null ? (
+            <>
+              <button
+                type="button"
+                onClick={() => detenerGrabacion(true)}
+                title="Descartar la grabación"
+                aria-label="Descartar la grabación"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-btn text-foreground/70 hover:bg-tint hover:text-danger"
+              >
+                <X size={20} aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => detenerGrabacion(false)} className="btn btn-primary">
+                <Send size={16} aria-hidden="true" /> Enviar
+              </button>
+            </>
+          ) : texto.trim() ? (
+            <button type="submit" disabled={enviando} className="btn btn-primary">
+              <Send size={16} aria-hidden="true" /> Enviar
+            </button>
+          ) : (
+            <button type="button" onClick={() => void grabar()} disabled={enviando} className="btn btn-primary" title="Grabar una nota de voz">
+              <Mic size={16} aria-hidden="true" /> Grabar
+            </button>
+          )}
         </form>
       ) : (
         <p className="border-t border-line p-3 text-sm text-foreground/70">Este usuario está dado de baja: no puede recibir mensajes.</p>
@@ -443,6 +535,14 @@ function sumarLeidos(set: (f: (prev: ReadonlySet<number>) => ReadonlySet<number>
 /** Archivo de un mensaje: las imagenes se ven en la burbuja; el PDF, como un enlace. */
 function Adjunto({ archivo }: { archivo: NonNullable<MensajeChat["archivo"]> }) {
   const url = `/api/chat/archivo/${archivo.id}`;
+  if (esNotaDeVoz(archivo)) {
+    return (
+      <span className="mb-1 flex items-center gap-2">
+        <Mic size={18} aria-hidden="true" className="shrink-0 text-brand" />
+        <audio controls preload="metadata" src={url} className="h-10 w-64 max-w-full" aria-label="Nota de voz" />
+      </span>
+    );
+  }
   if (archivo.mime.startsWith("image/")) {
     return (
       <a href={url} target="_blank" rel="noopener" className="mb-1 block" title={`Abrir ${archivo.nombre}`}>

@@ -3,7 +3,10 @@ import {
   MAX_TEXTO_CHAT,
   actualizarMensajes,
   cuantosEnLinea,
+  duracionLegible,
   estaEnLinea,
+  formatoGrabacion,
+  mimeDeVoz,
   leerIdChat,
   limpiarTextoChat,
   ordenarConversaciones,
@@ -115,5 +118,18 @@ describe("chat", () => {
     expect(textoDeMensaje({ texto: "mirá", archivo })).toBe("mirá");
     expect(tamanoLegible(2048)).toBe("2 KB");
     expect(tamanoLegible(3 * 1024 * 1024 + 300_000)).toBe("3,3 MB");
+  });
+
+  it("notas de voz: tipo por el contenido, formato de grabacion y duracion", () => {
+    expect(mimeDeVoz(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1]))).toBe("audio/webm");
+    expect(mimeDeVoz(new Uint8Array([0x4f, 0x67, 0x67, 0x53, 0]))).toBe("audio/ogg");
+    expect(mimeDeVoz(new Uint8Array([0, 0, 0, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x4d]))).toBe("audio/mp4");
+    expect(mimeDeVoz(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]))).toBeNull();
+    expect(formatoGrabacion((t) => t.startsWith("audio/webm"))).toBe("audio/webm;codecs=opus");
+    expect(formatoGrabacion(() => true)).toBe("audio/mp4");
+    expect(formatoGrabacion(() => false)).toBeUndefined();
+    expect(duracionLegible(7)).toBe("0:07");
+    expect(duracionLegible(75.9)).toBe("1:15");
+    expect(textoDeMensaje({ texto: "", archivo: { id: 1, nombre: "nota-de-voz.m4a", mime: "audio/mp4", tamano: 9 } })).toBe("🎤 Nota de voz");
   });
 });
