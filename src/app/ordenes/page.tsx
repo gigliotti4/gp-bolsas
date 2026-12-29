@@ -106,7 +106,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/ordenes">["se
           {hayFiltros ? "No hay órdenes con esos filtros." : "Todavía no hay órdenes de trabajo. Creá la primera con + Nueva OT."}
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-btn border border-line">
+        <div className="relative overflow-x-auto rounded-btn border border-line">
           <table className="w-full text-left text-sm">
             <thead className="bg-tint text-xs uppercase tracking-wide">
               <tr>
