@@ -5,6 +5,7 @@ import { TurnoAsistente, type EventoSesion, type Llamada } from "./asistente-tur
 import {
   DEMORA_MAXIMA_MS,
   HERRAMIENTA_COTIZAR,
+  HERRAMIENTA_MINIMO,
   HERRAMIENTA_PEDIDO,
   PRESUPUESTO_CHARLA_CENTAVOS,
   motivoRechazoPedido,
@@ -117,6 +118,7 @@ export async function correrTurno(opts: {
 
   const ejecutar = async (ll: Llamada) => {
     if (ll.nombre === HERRAMIENTA_COTIZAR) emitir({ t: "estado", v: "Calculando el precio…" });
+    else if (ll.nombre === HERRAMIENTA_MINIMO) emitir({ t: "estado", v: "Calculando el mínimo…" });
     else if (ll.nombre === HERRAMIENTA_PEDIDO) emitir({ t: "estado", v: "Enviando el pedido…" });
     let r: Awaited<ReturnType<Herramientas["ejecutar"]>>;
     try {

@@ -4,10 +4,13 @@ import type { Llamada } from "./asistente-turno";
 import {
   CONTACTO_GP,
   HERRAMIENTA_COTIZAR,
+  HERRAMIENTA_MINIMO,
   HERRAMIENTA_PEDIDO,
   MAX_PEDIDOS_CONVERSACION,
   leerEntradaHerramienta,
+  leerEntradaMinimo,
   resultadoCotizacion,
+  resultadoMinimo,
   resumenConfirmacion,
 } from "./asistente-web";
 import { agregarMensajes, pedidosDeConversacion } from "./asistente-web-datos";
@@ -37,6 +40,17 @@ export function herramientasAsistente(opts: { conversacionId: number; permitirGu
 
   return {
     async ejecutar(ll: Llamada) {
+      if (ll.nombre === HERRAMIENTA_MINIMO) {
+        const r = leerEntradaMinimo(ll.entrada);
+        if (!r.ok) return { texto: `Datos inválidos: ${r.error}. Preguntale al visitante lo que falte.`, error: true };
+        try {
+          const ctx = await contextoCotizacion();
+          return { texto: resultadoMinimo(r.pedido, cotizarPedido(r.pedido, ctx.tarifas).cantidadTirada) };
+        } catch (e) {
+          if (e instanceof PricingError) return { texto: `No se pudo calcular el mínimo: ${e.message}`, error: true };
+          throw e;
+        }
+      }
       if (ll.nombre === HERRAMIENTA_COTIZAR) {
         const c = await cotizar(ll.entrada, false);
         if ("error" in c) return { texto: c.error, error: true };

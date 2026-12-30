@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   HERRAMIENTAS_ASISTENTE,
+  leerEntradaMinimo,
+  resultadoMinimo,
   MAX_OPCIONES,
   archivoAgente,
   leerEntradaHerramienta,
@@ -41,8 +43,9 @@ describe("definicion del agente", () => {
     }
   });
 
-  it("cotizar corre solo y dejar_pedido lo confirma el visitante", () => {
+  it("cantidad_minima y cotizar corren solos y dejar_pedido lo confirma el visitante", () => {
     expect(HERRAMIENTAS_ASISTENTE.map((h) => [h.name, h.permission_policy.type])).toEqual([
+      ["cantidad_minima", "always_allow"],
       ["cotizar", "always_allow"],
       ["dejar_pedido", "always_ask"],
     ]);
@@ -132,6 +135,16 @@ describe("resultados", () => {
     expect(json.pedido_chico).toBe(false);
     expect(JSON.parse(resultadoCotizacion(r.pedido, cot({ cantidadTirada: 8000 }))).pedido_chico).toBe(true);
     expect(JSON.parse(resultadoCotizacion(r.pedido, cot({ polimero: 0 }))).polimero).toBe("no lleva (sin impresión)");
+  });
+
+  it("el minimo de produccion va con los botones para preguntar la cantidad", () => {
+    const r = leerEntradaMinimo({ producto: "bolsas-de-fondo", ancho: 20, largo: 30, espesor: "estandar" });
+    if (!r.ok) throw new Error(r.error);
+    expect(JSON.parse(resultadoMinimo(r.pedido, 4000))).toMatchObject({
+      minimo: "4.000 unidades",
+      botones: "4.000 unidades | 8.000 unidades | 12.000 unidades",
+    });
+    expect(leerEntradaMinimo({ producto: "bolsas-de-fondo", ancho: 20 })).toMatchObject({ ok: false });
   });
 
   it("las bobinas van por kilo", () => {

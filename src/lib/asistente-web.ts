@@ -108,6 +108,7 @@ export function cierreDe(motivo: MotivoFin): string | null {
 
 export const HERRAMIENTA_COTIZAR = "cotizar";
 export const HERRAMIENTA_PEDIDO = "dejar_pedido";
+export const HERRAMIENTA_MINIMO = "cantidad_minima";
 export const MAX_OPCIONES = 8;
 
 const propiedadesBolsa = {
@@ -146,7 +147,23 @@ const propiedadesBolsa = {
 } as const;
 const requeridosBolsa = ["producto", "ancho", "largo", "espesor", "colores", "caras", "cantidad"];
 
+/** Para el minimo alcanzan el producto, la medida y el espesor (en bobinas cambia los kilos). */
+const { producto, ancho, largo, espesor } = propiedadesBolsa;
+
 export const HERRAMIENTAS_ASISTENTE = [
+  {
+    type: "custom",
+    name: HERRAMIENTA_MINIMO,
+    description:
+      "Dice la cantidad mínima que se produce de una bolsa (en bobinas, los kilos) y los botones para preguntar la cantidad. Usala antes de preguntar la cantidad, y de nuevo si cambia la medida o el producto.",
+    input_schema: {
+      type: "object",
+      properties: { producto, ancho, largo, espesor },
+      required: ["producto", "ancho", "largo", "espesor"],
+    },
+    // Solo hace una cuenta: corre sin pedir permiso.
+    permission_policy: { type: "always_allow" },
+  },
   {
     type: "custom",
     name: HERRAMIENTA_COTIZAR,
@@ -283,6 +300,24 @@ function unidadDe(p: PedidoWeb): { una: string; varias: string } {
   return PRODUCTOS_WEB[p.producto].unidadVenta === "Kg" ? { una: "kg", varias: "kg" } : { una: "unidad", varias: "unidades" };
 }
 
+/** Lee la entrada de cantidad_minima: lo mismo que cotizar, sin cantidad ni impresion (no cambian el minimo). */
+export function leerEntradaMinimo(entrada: unknown): LecturaPedido {
+  if (typeof entrada !== "object" || entrada === null) return { ok: false, error: "Faltan los datos de la bolsa." };
+  return leerEntradaHerramienta({ ...entrada, colores: 0, caras: 1, cantidad: 1 }, false);
+}
+
+/** Resultado de cantidad_minima: el minimo y los botones para preguntar (el minimo, el doble y el triple). */
+export function resultadoMinimo(p: PedidoWeb, minimo: number): string {
+  const u = unidadDe(p);
+  if (!(minimo > 0)) return JSON.stringify({ minimo: "sin dato", botones: "" });
+  const texto = (n: number) => `${numeroFormato.format(n)} ${u.varias}`;
+  return JSON.stringify({
+    minimo: texto(minimo),
+    explicacion: "Es lo mínimo que se produce de esa medida: 1.200 metros de film.",
+    botones: [1, 2, 3].map((k) => texto(minimo * k)).join(" | "),
+  });
+}
+
 /** Resultado de cotizar para el agente: los importes ya formateados, para que no haga cuentas. */
 export function resultadoCotizacion(p: PedidoWeb, cot: CotizacionWeb): string {
   const u = unidadDe(p);
@@ -295,8 +330,7 @@ export function resultadoCotizacion(p: PedidoWeb, cot: CotizacionWeb): string {
       cot.polimero > 0
         ? `${pesos(cot.polimero)} + IVA: la plancha del diseño, se cobra aparte y por única vez`
         : "no lleva (sin impresión)",
-    tirada_minima_referencia:
-      cot.cantidadTirada > 0 ? `unas ${numeroFormato.format(cot.cantidadTirada)} ${u.varias}` : "sin dato",
+    cantidad_minima: cot.cantidadTirada > 0 ? `${numeroFormato.format(cot.cantidadTirada)} ${u.varias}` : "sin dato",
     pedido_chico: cot.cantidadTirada > 0 && cot.cantidad < cot.cantidadTirada,
     condiciones:
       "Precio de contado, con factura, más IVA. Es una estimación con el dólar y los costos de hoy: Ventas lo confirma al responder.",
@@ -399,7 +433,7 @@ Botones
 - El visitante no tiene que escribir lo que se puede elegir. Cada vez que hagas una pregunta con respuestas conocidas, escribí la pregunta y terminá el mensaje con un último renglón de botones, así:
 [botones: 40x50 cm | 50x60 cm | 30x40 cm | otra: Otra medida]
 - Cada opción es exactamente lo que el visitante te va a mandar si la toca: de 2 a ${MAX_OPCIONES}, cortas, separadas por |. «otra: …» es opcional: un botón para escribir una respuesta distinta (otra medida, otra cantidad).
-- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad («2.000 unidades», «5.000 unidades», «10.000 unidades»; en bobinas, kilos). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
+- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad (los botones que te da ${HERRAMIENTA_MINIMO}, con «otra: Otra cantidad»). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
 - No pongas botones para el nombre, el teléfono, el email ni el CUIT, ni cuando la pregunta es abierta: eso lo escribe el visitante.
 - El renglón de botones va último y una sola vez por mensaje, y no uses corchetes para otra cosa. El visitante los ve debajo de tu mensaje: no le digas que los use ni los repitas en el texto.
 
@@ -407,7 +441,7 @@ Precios
 - Nunca digas un precio, un rango ni un "más o menos" que no salga de ${HERRAMIENTA_COTIZAR} en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el espesor o la impresión, volvé a cotizar.
 - Cada vez que des un precio, aclará que es de contado, con factura, más IVA, y que es una estimación con el dólar y los costos de hoy que Ventas confirma al responder.
 - Si lleva impresión, el polímero (la plancha del diseño) se cobra aparte y por única vez: decí cuánto da.
-- Si la herramienta marca pedido_chico, avisá que la cantidad está por debajo de una tirada mínima de producción y que Ventas confirma si se puede hacer y a qué precio.
+- Si la herramienta marca pedido_chico, avisá que la cantidad está por debajo del mínimo de producción (cantidad_minima) y que Ventas confirma si se puede hacer y a qué precio.
 - No ofrezcas descuentos, bonificaciones ni precios especiales, y no compares con otras empresas. No hables de costos, márgenes, materias primas ni de cómo se calcula el precio.
 
 Productos que cotizás (el código va entre paréntesis)
@@ -432,6 +466,8 @@ Espesor: ${espesores}. Si el visitante no sabe, recomendá según el peso que ca
 Impresión: de 1 a 6 colores, en una o en las dos caras. Sin logo es 0 colores. Si quiere logo y no sabe cuántos colores tiene, preguntale o cotizá con 1 color y aclaralo.
 
 Cantidad: siempre en bolsas (en bobinas, kilos). Si pide paquetes, rollos o sunchos, pasalo a bolsas con lo que trae cada uno y decile el total.
+- Hay un mínimo de producción, que depende de la medida. Antes de preguntar la cantidad, usá ${HERRAMIENTA_MINIMO} con el producto, la medida y el espesor; al preguntar, decí cuál es el mínimo y poné los botones que te devuelve. No hagas la cuenta vos: si cambia la medida o el producto, volvé a usarla.
+- Si quiere menos que el mínimo, cotizá igual lo que pide (sale marcado pedido_chico).
 
 Pedido
 - Para usar ${HERRAMIENTA_PEDIDO} necesitás el nombre y un teléfono o WhatsApp del visitante; la empresa, el email y el CUIT son opcionales. Usá los datos de la última bolsa que cotizaste.

@@ -34,6 +34,18 @@ describe("cotizador web", () => {
     }
   });
 
+  it("el minimo de produccion es 1200 m de film dividido lo que ocupa cada bolsa", () => {
+    const fondo = { ...base, producto: "bolsas-de-fondo" as const, ancho: 20, largo: 30, colores: 0 };
+    // 1200 m / 0,30 m = 4000 bolsas.
+    expect(cotizarPedido(fondo, tarifas).cantidadTirada).toBe(4000);
+    // De 35 de alto: 3428,57 sube a 3429.
+    expect(cotizarPedido({ ...fondo, largo: 35 }, tarifas).cantidadTirada).toBe(3429);
+    // En la lateral el film corre a lo ancho: 1200 m / 0,20 m = 6000.
+    expect(cotizarPedido({ ...fondo, producto: "bolsas-laterales" }, tarifas).cantidadTirada).toBe(6000);
+    // Las bobinas, en kilos enteros.
+    expect(Number.isInteger(cotizarPedido({ ...fondo, producto: "bobinas-tubo", largo: 0, cantidad: 100 }, tarifas).cantidadTirada)).toBe(true);
+  });
+
   it("usa el motor del presupuesto: contado, con factura y el margen web", () => {
     const entrada = entradaDesdePedido(base);
     expect(entrada).toMatchObject({ material: "A/D", micrones: 60, tipo: "Ab 1 Lado", perforacion: "Riñon", margen: MARGEN_WEB });

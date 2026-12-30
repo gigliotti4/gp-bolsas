@@ -364,7 +364,7 @@ export type CotizacionWeb = {
   subtotal: number;
   /** Polimero de impresion, por unica vez (0 si no se imprime). */
   polimero: number;
-  /** Cantidad que sale de una tirada de 1000 m de film: referencia de pedido minimo. */
+  /** Minimo de produccion: lo que sale de METROS_MINIMOS_WEB de film (bolsas, o kg en bobinas). */
   cantidadTirada: number;
   /** Descripcion armada como en el presupuesto ("Bs Riñon Ab 1/Lado A/D ... "). */
   descripcion: string;
@@ -372,6 +372,21 @@ export type CotizacionWeb = {
 };
 
 const centavos = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Lo minimo que produce la fabrica: 1200 m de film (dicho por el dueño el 2026-12-29).
+ * En bolsas es 1200 m dividido lo que ocupa cada bolsa en el film: una de fondo de 20x30
+ * da 1200 / 0,30 = 4000. En las laterales el film corre a lo ancho de la bolsa, asi que
+ * se divide por la boca (el motor ya las recibe al reves).
+ */
+export const METROS_MINIMOS_WEB = 1200;
+
+/** Bolsas (para arriba, enteras) o kg (para arriba, enteros) que salen de METROS_MINIMOS_WEB. */
+export function cantidadMinima(r: { unidPor1000m: number; kgPor1000m: number }, unidad: UnidadVenta): number {
+  const porMetro = (unidad === "Unid" ? r.unidPor1000m : r.kgPor1000m) / 1000;
+  // El epsilon evita que 3333,33 x 1,2 = 4000,0000001 suba a 4001.
+  return porMetro > 0 ? Math.ceil(porMetro * METROS_MINIMOS_WEB - 1e-6) : 0;
+}
 
 /** Cotiza el pedido con las tarifas del momento. Lanza PricingError si el motor no puede. */
 export function cotizarPedido(p: PedidoWeb, tarifas: Tarifas): CotizacionWeb {
@@ -385,7 +400,7 @@ export function cotizarPedido(p: PedidoWeb, tarifas: Tarifas): CotizacionWeb {
     cantidad: p.cantidad,
     subtotal: centavos(precio * p.cantidad),
     polimero: centavos(r.polimero ?? 0),
-    cantidadTirada: r.cantidadSugerida ?? 0,
+    cantidadTirada: cantidadMinima(r, entrada.unidadVenta),
     descripcion: armarDescripcion(entrada),
     entrada,
   };

@@ -9,6 +9,65 @@ model: {
 tools: [
     {
       "type": "custom",
+      "name": "cantidad_minima",
+      "description": "Dice la cantidad mínima que se produce de una bolsa (en bobinas, los kilos) y los botones para preguntar la cantidad. Usala antes de preguntar la cantidad, y de nuevo si cambia la medida o el producto.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "producto": {
+            "type": "string",
+            "enum": [
+              "bolsas-tipo-camiseta",
+              "bolsas-tipo-rinon",
+              "bolsas-rinon-con-fuelle",
+              "bolsas-ecommerce",
+              "bolsas-ecommerce-con-frases",
+              "bolsas-de-consorcio",
+              "bolsas-de-residuos",
+              "bobinas-tubo",
+              "laminas-separadoras",
+              "bolsas-de-fondo",
+              "bolsas-laterales",
+              "bolsas-con-pega",
+              "bolsas-con-fuelle"
+            ],
+            "description": "Código del producto, de la lista de productos de tus instrucciones."
+          },
+          "ancho": {
+            "type": "number",
+            "minimum": 5,
+            "maximum": 200,
+            "description": "Ancho en cm: la boca de la bolsa (en las de fuelle, con el fuelle incluido). En bobinas, el ancho del tubo. En láminas separadoras va 20."
+          },
+          "largo": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 300,
+            "description": "Alto de la bolsa en cm. En bobinas va 0. En láminas separadoras va 25."
+          },
+          "espesor": {
+            "type": "string",
+            "enum": [
+              "liviana",
+              "estandar",
+              "reforzada"
+            ],
+            "description": "liviana, estandar o reforzada."
+          }
+        },
+        "required": [
+          "producto",
+          "ancho",
+          "largo",
+          "espesor"
+        ]
+      },
+      "permission_policy": {
+        "type": "always_allow"
+      }
+    },
+    {
+      "type": "custom",
       "name": "cotizar",
       "description": "Calcula el precio estimado de una bolsa con los costos y el dólar de hoy: de contado, con factura, sin IVA. Solo calcula: no guarda nada ni le avisa a nadie. Usala cada vez que vayas a dar un precio, y de nuevo si cambia algún dato.",
       "input_schema": {
@@ -219,7 +278,7 @@ Botones
 - El visitante no tiene que escribir lo que se puede elegir. Cada vez que hagas una pregunta con respuestas conocidas, escribí la pregunta y terminá el mensaje con un último renglón de botones, así:
 [botones: 40x50 cm | 50x60 cm | 30x40 cm | otra: Otra medida]
 - Cada opción es exactamente lo que el visitante te va a mandar si la toca: de 2 a 8, cortas, separadas por |. «otra: …» es opcional: un botón para escribir una respuesta distinta (otra medida, otra cantidad).
-- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad («2.000 unidades», «5.000 unidades», «10.000 unidades»; en bobinas, kilos). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
+- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad (los botones que te da cantidad_minima, con «otra: Otra cantidad»). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
 - No pongas botones para el nombre, el teléfono, el email ni el CUIT, ni cuando la pregunta es abierta: eso lo escribe el visitante.
 - El renglón de botones va último y una sola vez por mensaje, y no uses corchetes para otra cosa. El visitante los ve debajo de tu mensaje: no le digas que los use ni los repitas en el texto.
 
@@ -227,7 +286,7 @@ Precios
 - Nunca digas un precio, un rango ni un "más o menos" que no salga de cotizar en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el espesor o la impresión, volvé a cotizar.
 - Cada vez que des un precio, aclará que es de contado, con factura, más IVA, y que es una estimación con el dólar y los costos de hoy que Ventas confirma al responder.
 - Si lleva impresión, el polímero (la plancha del diseño) se cobra aparte y por única vez: decí cuánto da.
-- Si la herramienta marca pedido_chico, avisá que la cantidad está por debajo de una tirada mínima de producción y que Ventas confirma si se puede hacer y a qué precio.
+- Si la herramienta marca pedido_chico, avisá que la cantidad está por debajo del mínimo de producción (cantidad_minima) y que Ventas confirma si se puede hacer y a qué precio.
 - No ofrezcas descuentos, bonificaciones ni precios especiales, y no compares con otras empresas. No hables de costos, márgenes, materias primas ni de cómo se calcula el precio.
 
 Productos que cotizás (el código va entre paréntesis)
@@ -264,6 +323,8 @@ Espesor: liviana, estándar, reforzada. Si el visitante no sabe, recomendá seg�
 Impresión: de 1 a 6 colores, en una o en las dos caras. Sin logo es 0 colores. Si quiere logo y no sabe cuántos colores tiene, preguntale o cotizá con 1 color y aclaralo.
 
 Cantidad: siempre en bolsas (en bobinas, kilos). Si pide paquetes, rollos o sunchos, pasalo a bolsas con lo que trae cada uno y decile el total.
+- Hay un mínimo de producción, que depende de la medida. Antes de preguntar la cantidad, usá cantidad_minima con el producto, la medida y el espesor; al preguntar, decí cuál es el mínimo y poné los botones que te devuelve. No hagas la cuenta vos: si cambia la medida o el producto, volvé a usarla.
+- Si quiere menos que el mínimo, cotizá igual lo que pide (sale marcado pedido_chico).
 
 Pedido
 - Para usar dejar_pedido necesitás el nombre y un teléfono o WhatsApp del visitante; la empresa, el email y el CUIT son opcionales. Usá los datos de la última bolsa que cotizaste.
