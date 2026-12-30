@@ -263,6 +263,8 @@ const ETIQUETA_COLOR: Record<string, string> = { Cristal: "transparente", Natura
 
 /** Pigmento de un film de color: el 7 % que usan las OT de la planta (blancas y negras, dic-2026). */
 export const MASTER_PCT_WEB = 0.07;
+/** El reciclado ya viene oscuro: lleva 3 % (dicho por el dueño el 2026-12-30). */
+export const MASTER_PCT_RECICLADO_WEB = 0.03;
 /** Micrones que se cotizan solos: lo vendido en iPN va de 15 a 120. */
 export const MICRONES_WEB = { min: 15, max: 120 } as const;
 
@@ -270,7 +272,7 @@ type FilmPedido = { producto: ProductoWeb; espesor: EspesorWeb; micrones?: numbe
 
 /**
  * Material, color y micrones con los que se cotiza: lo que eligio el cliente o, si no, lo del
- * producto. Todo film de color lleva MASTER_PCT_WEB, tambien el habitual del producto (la
+ * producto. Todo film de color lleva MASTER_PCT_WEB (el reciclado, MASTER_PCT_RECICLADO_WEB), tambien el habitual del producto (la
  * e-commerce blanca, la de consorcio negra).
  */
 export function filmDe(p: FilmPedido): { material: string; colorMaster: string; masterPct: number; micrones: number } {
@@ -280,7 +282,8 @@ export function filmDe(p: FilmPedido): { material: string; colorMaster: string; 
   const elegido = { transparente, blanco: "Bco", negro: "Negro", color: "Color" };
   const propio = perfil.colorMaster === "Cristal" || perfil.colorMaster === "Natural" ? transparente : perfil.colorMaster;
   const colorMaster = p.color ? elegido[p.color] : propio;
-  return { material, colorMaster, masterPct: colorMaster === transparente ? 0 : MASTER_PCT_WEB, micrones: p.micrones ?? perfil.micrones[p.espesor] };
+  const pigmento = material === "Rec Tuti" ? MASTER_PCT_RECICLADO_WEB : MASTER_PCT_WEB;
+  return { material, colorMaster, masterPct: colorMaster === transparente ? 0 : pigmento, micrones: p.micrones ?? perfil.micrones[p.espesor] };
 }
 
 /** "baja densidad, azul": el film para leer. */

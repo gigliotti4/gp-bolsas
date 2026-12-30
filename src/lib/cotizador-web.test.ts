@@ -182,7 +182,7 @@ describe("material, espesor y color elegidos", () => {
     expect(precio({ material: "alta_densidad" })).toBeGreaterThan(precio({}));
     // El color habitual del producto tambien: la e-commerce blanca, las negras.
     expect(item({ producto: "bolsas-ecommerce" })).toMatchObject({ colorMaster: "Bco", masterPct: 0.07 });
-    expect(item({ producto: "bolsas-de-consorcio" })).toMatchObject({ material: "Rec Tuti", colorMaster: "Negro", masterPct: 0.07 });
+    expect(item({ producto: "bolsas-de-consorcio" })).toMatchObject({ material: "Rec Tuti", colorMaster: "Negro", masterPct: 0.03 });
     expect(item({ producto: "bolsas-de-residuos" })).toMatchObject({ colorMaster: "Negro", masterPct: 0.07 });
     expect(item({ producto: "bolsas-tipo-rinon" }).masterPct).toBe(0);
     expect(item({ producto: "bolsas-de-consorcio", material: "baja_densidad" })).toMatchObject({ material: "B/D", colorMaster: "Negro", masterPct: 0.07 });
