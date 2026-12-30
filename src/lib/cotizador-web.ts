@@ -72,8 +72,7 @@ export type PerfilProductoWeb = {
 /**
  * Perfiles por slug del sitio. Micrones: los tres valores mas usados en iPN para
  * ese tipo de bolsa (el del medio es el mas comun). Material: el mas vendido.
- * El color propio del producto no suma pigmento (el precio es estimado); el que elige el
- * cliente si, ver `filmDe`.
+ * Todo film que no es transparente cobra el pigmento (dicho por el dueño el 2026-12-30), ver `filmDe`.
  */
 export const PRODUCTOS_WEB = {
   "bolsas-tipo-camiseta": {
@@ -271,8 +270,8 @@ type FilmPedido = { producto: ProductoWeb; espesor: EspesorWeb; micrones?: numbe
 
 /**
  * Material, color y micrones con los que se cotiza: lo que eligio el cliente o, si no, lo del
- * producto. Con el material y el color propios del producto el precio es el del cotizador del
- * sitio (sin pigmento); cualquier otro film de color lleva MASTER_PCT_WEB.
+ * producto. Todo film de color lleva MASTER_PCT_WEB, tambien el habitual del producto (la
+ * e-commerce blanca, la de consorcio negra).
  */
 export function filmDe(p: FilmPedido): { material: string; colorMaster: string; masterPct: number; micrones: number } {
   const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
@@ -281,8 +280,7 @@ export function filmDe(p: FilmPedido): { material: string; colorMaster: string; 
   const elegido = { transparente, blanco: "Bco", negro: "Negro", color: "Color" };
   const propio = perfil.colorMaster === "Cristal" || perfil.colorMaster === "Natural" ? transparente : perfil.colorMaster;
   const colorMaster = p.color ? elegido[p.color] : propio;
-  const sinPigmento = colorMaster === transparente || (material === perfil.material && colorMaster === propio);
-  return { material, colorMaster, masterPct: sinPigmento ? 0 : MASTER_PCT_WEB, micrones: p.micrones ?? perfil.micrones[p.espesor] };
+  return { material, colorMaster, masterPct: colorMaster === transparente ? 0 : MASTER_PCT_WEB, micrones: p.micrones ?? perfil.micrones[p.espesor] };
 }
 
 /** "baja densidad, azul": el film para leer. */
