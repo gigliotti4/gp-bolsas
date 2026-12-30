@@ -6,7 +6,7 @@ import type { LucideIcon } from "lucide-react";
 import { accionEtapa, type EtapaState } from "@/app/produccion/actions";
 import { ETIQUETA_ACCION, type AccionEtapa } from "@/lib/ot/etapas";
 import { ETIQUETA_UNIDAD, UNIDADES_POR_SECTOR, type Sector, type UnidadProducido } from "@/lib/ot/opciones";
-import { ETIQUETA_MOTIVO, MOTIVOS_PARADA, type TipoCarga } from "@/lib/ot/tramos";
+import { ETIQUETA_MOTIVO, MOTIVOS_PARADA, scrapObligatorio, type TipoCarga } from "@/lib/ot/tramos";
 import { FUERA_DE_PLANTA } from "@/lib/maquinas";
 
 const ICONO: Record<AccionEtapa, LucideIcon> = {
@@ -102,6 +102,7 @@ export function AccionesEtapa({
   };
   // Terminar una pausada: lo producido ya se cargo al pausar, solo se agrega si quedo algo.
   const producidoOpcional = carga === "terminar" && acciones.includes("reanudar");
+  const conScrapObligatorio = carga !== null && scrapObligatorio(sector, carga);
 
   if (acciones.length === 0 && !state) return null;
 
@@ -219,8 +220,14 @@ export function AccionesEtapa({
               </label>
             )}
             <label className="etiqueta">
-              Scrap (kg)
-              <input name="scrap" inputMode="decimal" placeholder="0" className={input} />
+              Scrap (kg){conScrapObligatorio ? " · obligatorio" : ""}
+              <input
+                name="scrap"
+                inputMode="decimal"
+                placeholder={conScrapObligatorio ? undefined : "0"}
+                required={conScrapObligatorio}
+                className={input}
+              />
             </label>
           </div>
           {carga === "pausar" && (

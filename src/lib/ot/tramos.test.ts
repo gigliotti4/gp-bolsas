@@ -40,6 +40,13 @@ describe("leerCarga", () => {
     const opc = leerCarga(campos({ producido: null, scrap: null }), { sector: "extrusion", tipo: "terminar", unidadEtapa: "kg", producidoOpcional: true });
     expect(opc.ok && opc.carga).toMatchObject({ producido: 0, scrap: 0 });
   });
+  it("al terminar impresion el scrap es obligatorio, pero 0 vale", () => {
+    const ctx = { sector: "impresion" as const, tipo: "terminar" as const, unidadEtapa: "m" as const, producidoOpcional: true };
+    expect(leerCarga(campos({ unidad: "m", scrap: null }), ctx)).toMatchObject({ ok: false });
+    expect(leerCarga(campos({ unidad: "m", scrap: 0 }), ctx).ok).toBe(true);
+    expect(leerCarga(campos({ unidad: "m", scrap: null, motivo: "descanso" }), { ...ctx, tipo: "pausar" }).ok).toBe(true);
+    expect(leerCarga(campos({ scrap: null }), { sector: "extrusion", tipo: "terminar", unidadEtapa: "kg" }).ok).toBe(true);
+  });
   it("numeros negativos o ilegibles se rechazan", () => {
     expect(leerCarga(campos({ producido: -1 }), { sector: "extrusion", tipo: "turno", unidadEtapa: null }).ok).toBe(false);
     expect(leerCarga(campos({ scrap: Number.NaN }), { sector: "extrusion", tipo: "turno", unidadEtapa: null }).ok).toBe(false);

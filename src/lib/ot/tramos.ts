@@ -65,10 +65,22 @@ const cargaBase = z.object({
  * (lo producido se suma). Terminar una etapa pausada no obliga a cargar nada:
  * lo producido ya se cargo al pausar.
  */
+/**
+ * Al terminar impresion el scrap es obligatorio (0 vale): ahi se carga la perdida
+ * total de la etapa, pesando lo que se tiro (decidido el 2026-12-30). En el resto
+ * vacio es 0.
+ */
+export function scrapObligatorio(sector: Sector, tipo: TipoCarga): boolean {
+  return sector === "impresion" && tipo === "terminar";
+}
+
 export function leerCarga(
   campos: { producido: number | null; unidad: string; scrap: number | null; motivo: string; nota: string },
   ctx: { sector: Sector; tipo: TipoCarga; unidadEtapa: UnidadProducido | null; producidoOpcional?: boolean },
 ): { ok: true; carga: Carga } | { ok: false; error: string } {
+  if (scrapObligatorio(ctx.sector, ctx.tipo) && campos.scrap === null) {
+    return { ok: false, error: "Cargá el scrap de impresión: pesá lo que se tiró. Si no hubo, poné 0." };
+  }
   const r = cargaBase.safeParse({
     producido: campos.producido ?? (ctx.producidoOpcional ? 0 : undefined),
     unidad: campos.unidad || ctx.unidadEtapa || UNIDADES_POR_SECTOR[ctx.sector][0],
