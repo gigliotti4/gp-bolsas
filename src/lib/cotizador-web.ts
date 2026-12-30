@@ -364,8 +364,10 @@ export type CotizacionWeb = {
   subtotal: number;
   /** Polimero de impresion, por unica vez (0 si no se imprime). */
   polimero: number;
-  /** Minimo de produccion: lo que sale de METROS_MINIMOS_WEB de film (bolsas, o kg en bobinas). */
+  /** Minimo de produccion que se le dice al cliente, ya redondeado (bolsas, o kg en bobinas). */
   cantidadTirada: number;
+  /** Pide menos de lo que sale de METROS_MINIMOS_WEB de film (sin el redondeo). */
+  debajoDelMinimo: boolean;
   /** Descripcion armada como en el presupuesto ("Bs Riñon Ab 1/Lado A/D ... "). */
   descripcion: string;
   entrada: ItemEntrada;
@@ -374,18 +376,34 @@ export type CotizacionWeb = {
 const centavos = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * Lo minimo que produce la fabrica: 1200 m de film (dicho por el dueño el 2026-12-29).
- * En bolsas es 1200 m dividido lo que ocupa cada bolsa en el film: una de fondo de 20x30
- * da 1200 / 0,30 = 4000. En las laterales el film corre a lo ancho de la bolsa, asi que
+ * Lo minimo que produce la fabrica: 1000 m de film (confirmado por el dueño el 2026-12-30).
+ * Es el mismo de gpbolsas-web (MM_MINIMO en src/scripts/asistente-recorrido.ts), igual que
+ * REDONDEO_COMERCIAL: si cambia uno, cambiar el otro.
+ * En bolsas es 1000 m dividido lo que ocupa cada bolsa en el film: una de fondo de 20x30
+ * da 1000 / 0,30 = 3333. En las laterales el film corre a lo ancho de la bolsa, asi que
  * se divide por la boca (el motor ya las recibe al reves).
  */
-export const METROS_MINIMOS_WEB = 1200;
+export const METROS_MINIMOS_WEB = 1000;
 
-/** Bolsas (para arriba, enteras) o kg (para arriba, enteros) que salen de METROS_MINIMOS_WEB. */
+/** El minimo que se dice sube al multiplo del `paso` del primer tramo que lo incluye: 3333 -> 3500. */
+export const REDONDEO_COMERCIAL: readonly { hasta: number; paso: number }[] = [
+  { hasta: 10_000, paso: 500 },
+  { hasta: 50_000, paso: 1_000 },
+  { hasta: Infinity, paso: 5_000 },
+];
+
+export function redondeoComercial(n: number): number {
+  const { paso } = REDONDEO_COMERCIAL.find((t) => n <= t.hasta)!;
+  return Math.ceil(n / paso) * paso;
+}
+
+/** Bolsas completas o kg (para arriba, enteros) que salen de METROS_MINIMOS_WEB. */
 export function cantidadMinima(r: { unidPor1000m: number; kgPor1000m: number }, unidad: UnidadVenta): number {
   const porMetro = (unidad === "Unid" ? r.unidPor1000m : r.kgPor1000m) / 1000;
-  // El epsilon evita que 3333,33 x 1,2 = 4000,0000001 suba a 4001.
-  return porMetro > 0 ? Math.ceil(porMetro * METROS_MINIMOS_WEB - 1e-6) : 0;
+  if (!(porMetro > 0)) return 0;
+  const n = porMetro * METROS_MINIMOS_WEB;
+  // El epsilon evita que un 4999,9999999 pierda una bolsa o que un 40,0000001 sume un kilo.
+  return unidad === "Unid" ? Math.floor(n + 1e-6) : Math.ceil(n - 1e-6);
 }
 
 /** Cotiza el pedido con las tarifas del momento. Lanza PricingError si el motor no puede. */
@@ -394,13 +412,16 @@ export function cotizarPedido(p: PedidoWeb, tarifas: Tarifas): CotizacionWeb {
   const r = calcularItem(entrada, tarifas, { conFactura: CON_FACTURA_WEB });
   const precio = centavos(precioVenta(r, entrada.unidadVenta, CONDICION_WEB));
   if (!(precio > 0)) throw new PricingError("No se pudo calcular el precio de esa bolsa.");
+  const minimo = cantidadMinima(r, entrada.unidadVenta);
   return {
     precio,
     unidadVenta: entrada.unidadVenta,
     cantidad: p.cantidad,
     subtotal: centavos(precio * p.cantidad),
     polimero: centavos(r.polimero ?? 0),
-    cantidadTirada: cantidadMinima(r, entrada.unidadVenta),
+    // En kilos no se redondea: son cantidades chicas.
+    cantidadTirada: entrada.unidadVenta === "Unid" ? redondeoComercial(minimo) : minimo,
+    debajoDelMinimo: p.cantidad < minimo,
     descripcion: armarDescripcion(entrada),
     entrada,
   };

@@ -19,7 +19,8 @@ import { PRODUCTOS_WEB, SLUGS_PRODUCTO_WEB, type CotizacionWeb } from "./cotizad
 
 const bolsa = { producto: "bolsas-tipo-camiseta", ancho: 40, largo: 50, espesor: "estandar", colores: 1, caras: 1, cantidad: 5000 };
 const cot = (c: Partial<CotizacionWeb> = {}): CotizacionWeb =>
-  ({ precio: 158.98, unidadVenta: "Unid", cantidad: 5000, subtotal: 794900, polimero: 273828.69, cantidadTirada: 2000, descripcion: "", entrada: {}, ...c }) as CotizacionWeb;
+  ({ precio: 158.98, unidadVenta: "Unid", cantidad: 5000, subtotal: 794900, polimero: 273828.69, cantidadTirada: 2000,
+    debajoDelMinimo: false, descripcion: "", entrada: {}, ...c }) as CotizacionWeb;
 
 describe("definicion del agente", () => {
   it("el archivo de ant apply esta al dia (correr scripts/generar-agente-asistente.ts)", () => {
@@ -133,16 +134,16 @@ describe("resultados", () => {
     expect(json.subtotal).toBe("$ 794.900,00 + IVA por 5.000 unidades");
     expect(json.polimero).toMatch(/^\$ 273\.828,69 \+ IVA/);
     expect(json.pedido_chico).toBe(false);
-    expect(JSON.parse(resultadoCotizacion(r.pedido, cot({ cantidadTirada: 8000 }))).pedido_chico).toBe(true);
+    expect(JSON.parse(resultadoCotizacion(r.pedido, cot({ cantidadTirada: 8000, debajoDelMinimo: true }))).pedido_chico).toBe(true);
     expect(JSON.parse(resultadoCotizacion(r.pedido, cot({ polimero: 0 }))).polimero).toBe("no lleva (sin impresión)");
   });
 
   it("el minimo de produccion va con los botones para preguntar la cantidad", () => {
     const r = leerEntradaMinimo({ producto: "bolsas-de-fondo", ancho: 20, largo: 30, espesor: "estandar" });
     if (!r.ok) throw new Error(r.error);
-    expect(JSON.parse(resultadoMinimo(r.pedido, 4000))).toMatchObject({
-      minimo: "4.000 unidades",
-      botones: "4.000 unidades | 8.000 unidades | 12.000 unidades",
+    expect(JSON.parse(resultadoMinimo(r.pedido, 3500))).toMatchObject({
+      minimo: "3.500 unidades",
+      botones: "3.500 unidades | 7.000 unidades | 10.500 unidades",
     });
     expect(leerEntradaMinimo({ producto: "bolsas-de-fondo", ancho: 20 })).toMatchObject({ ok: false });
   });
@@ -180,7 +181,7 @@ describe("pedidoAsistenteSchema", () => {
     expect(pedidoAsistenteSchema.safeParse({ mensaje: "  " }).success).toBe(false);
     expect(pedidoAsistenteSchema.safeParse({ conversacion: token, mensaje: "x", confirmar: { evento: "sevt_1", aceptar: true } }).success).toBe(false);
     expect(pedidoAsistenteSchema.safeParse({ confirmar: { evento: "sevt_1", aceptar: true } }).success).toBe(false);
-    expect(pedidoAsistenteSchema.safeParse({ mensaje: "x".repeat(1001) }).success).toBe(false);
+    expect(pedidoAsistenteSchema.safeParse({ mensaje: "x".repeat(1801) }).success).toBe(false);
     expect(pedidoAsistenteSchema.safeParse({ conversacion: "corto", mensaje: "x" }).success).toBe(false);
     expect(pedidoAsistenteSchema.safeParse({ conversacion: token, confirmar: { evento: "toolu_1", aceptar: true } }).success).toBe(false);
   });

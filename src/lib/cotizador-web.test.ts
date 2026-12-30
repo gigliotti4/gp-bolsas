@@ -5,6 +5,7 @@ import {
   PRODUCTOS_WEB,
   SLUGS_PRODUCTO_WEB,
   cotizarPedido,
+  redondeoComercial,
   entradaDesdePedido,
   pedidoWebSchema,
   resumenPedido,
@@ -34,14 +35,15 @@ describe("cotizador web", () => {
     }
   });
 
-  it("el minimo de produccion es 1200 m de film dividido lo que ocupa cada bolsa", () => {
+  it("el minimo de produccion es 1000 m de film dividido lo que ocupa cada bolsa, redondeado", () => {
     const fondo = { ...base, producto: "bolsas-de-fondo" as const, ancho: 20, largo: 30, colores: 0 };
-    // 1200 m / 0,30 m = 4000 bolsas.
-    expect(cotizarPedido(fondo, tarifas).cantidadTirada).toBe(4000);
-    // De 35 de alto: 3428,57 sube a 3429.
-    expect(cotizarPedido({ ...fondo, largo: 35 }, tarifas).cantidadTirada).toBe(3429);
-    // En la lateral el film corre a lo ancho: 1200 m / 0,20 m = 6000.
-    expect(cotizarPedido({ ...fondo, producto: "bolsas-laterales" }, tarifas).cantidadTirada).toBe(6000);
+    // 1000 m / 0,30 m = 3333 bolsas: se dicen 3500, pero 3333 ya alcanza.
+    expect(cotizarPedido({ ...fondo, cantidad: 3333 }, tarifas)).toMatchObject({ cantidadTirada: 3500, debajoDelMinimo: false });
+    expect(cotizarPedido({ ...fondo, cantidad: 3332 }, tarifas).debajoDelMinimo).toBe(true);
+    expect(cotizarPedido({ ...fondo, largo: 40 }, tarifas).cantidadTirada).toBe(2500);
+    // En la lateral el film corre a lo ancho: 1000 m / 0,20 m = 5000.
+    expect(cotizarPedido({ ...fondo, producto: "bolsas-laterales" }, tarifas).cantidadTirada).toBe(5000);
+    expect([3333, 10_000, 10_001, 50_001].map(redondeoComercial)).toEqual([3500, 10_000, 11_000, 55_000]);
     // Las bobinas, en kilos enteros.
     expect(Number.isInteger(cotizarPedido({ ...fondo, producto: "bobinas-tubo", largo: 0, cantidad: 100 }, tarifas).cantidadTirada)).toBe(true);
   });

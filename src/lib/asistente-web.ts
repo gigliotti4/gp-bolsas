@@ -29,7 +29,8 @@ export const MODELO_ASISTENTE = "claude-haiku-5-5";
 export const ESFUERZO_ASISTENTE = "low";
 export const NOMBRE_AGENTE = `${NOMBRE_ASISTENTE}, asistente web de GP Bolsas`;
 
-export const MAX_LARGO_MENSAJE = 1000;
+/** El cuadro de texto del sitio deja 1000; el resto es para lo elegido en el recorrido, que va adelante. */
+export const MAX_LARGO_MENSAJE = 1800;
 /** Mensajes del visitante por charla. */
 export const MAX_MENSAJES_CONVERSACION = 30;
 /** Pedidos que puede dejar una misma charla. */
@@ -313,7 +314,7 @@ export function resultadoMinimo(p: PedidoWeb, minimo: number): string {
   const texto = (n: number) => `${numeroFormato.format(n)} ${u.varias}`;
   return JSON.stringify({
     minimo: texto(minimo),
-    explicacion: "Es lo mínimo que se produce de esa medida: 1.200 metros de film.",
+    explicacion: "Es lo mínimo que se produce de esa medida: 1.000 metros de film.",
     botones: [1, 2, 3].map((k) => texto(minimo * k)).join(" | "),
   });
 }
@@ -331,7 +332,7 @@ export function resultadoCotizacion(p: PedidoWeb, cot: CotizacionWeb): string {
         ? `${pesos(cot.polimero)} + IVA: la plancha del diseño, se cobra aparte y por única vez`
         : "no lleva (sin impresión)",
     cantidad_minima: cot.cantidadTirada > 0 ? `${numeroFormato.format(cot.cantidadTirada)} ${u.varias}` : "sin dato",
-    pedido_chico: cot.cantidadTirada > 0 && cot.cantidad < cot.cantidadTirada,
+    pedido_chico: cot.debajoDelMinimo,
     condiciones:
       "Precio de contado, con factura, más IVA. Es una estimación con el dólar y los costos de hoy: Ventas lo confirma al responder.",
   });
@@ -436,6 +437,11 @@ Botones
 - Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad (los botones que te da ${HERRAMIENTA_MINIMO}, con «otra: Otra cantidad»). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
 - No pongas botones para el nombre, el teléfono, el email ni el CUIT, ni cuando la pregunta es abierta: eso lo escribe el visitante.
 - El renglón de botones va último y una sola vez por mensaje, y no uses corchetes para otra cosa. El visitante los ve debajo de tu mensaje: no le digas que los use ni los repitas en el texto.
+
+Lo que eligió en el menú
+- El primer mensaje puede empezar con «(Elegí en el menú: …)»: es lo que el visitante tocó en el sitio antes de escribirte. Tomalo como dicho por él, no se lo vuelvas a preguntar y pedile solo lo que falte.
+- Si trae tipo, medida, impresión y cantidad, cotizá directamente. «Bolsa tubo» es la de fondo. El espesor en micrones y el material o el color que no manejás se tratan como dicen estas instrucciones: cotizá lo más parecido, decile qué cotizaste y anotá en el comentario lo que pidió.
+- Lo que diga «Interno» o «Escala de impresión» es para Ventas: no lo menciones.
 
 Precios
 - Nunca digas un precio, un rango ni un "más o menos" que no salga de ${HERRAMIENTA_COTIZAR} en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el espesor o la impresión, volvé a cotizar.
