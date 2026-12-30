@@ -52,14 +52,28 @@ tools: [
               "estandar",
               "reforzada"
             ],
-            "description": "liviana, estandar o reforzada."
+            "description": "liviana, estandar o reforzada. Si el visitante dijo micrones, no va: usá micrones."
+          },
+          "micrones": {
+            "type": "number",
+            "minimum": 15,
+            "maximum": 120,
+            "description": "Espesor en micrones (µm), solo si el visitante lo pidió así. Manda sobre espesor."
+          },
+          "material": {
+            "type": "string",
+            "enum": [
+              "alta_densidad",
+              "baja_densidad",
+              "reciclado"
+            ],
+            "description": "Solo si el visitante lo eligió; si no, va el habitual del producto. reciclado es solo para las de consorcio."
           }
         },
         "required": [
           "producto",
           "ancho",
-          "largo",
-          "espesor"
+          "largo"
         ]
       },
       "permission_policy": {
@@ -111,7 +125,37 @@ tools: [
               "estandar",
               "reforzada"
             ],
-            "description": "liviana, estandar o reforzada."
+            "description": "liviana, estandar o reforzada. Si el visitante dijo micrones, no va: usá micrones."
+          },
+          "micrones": {
+            "type": "number",
+            "minimum": 15,
+            "maximum": 120,
+            "description": "Espesor en micrones (µm), solo si el visitante lo pidió así. Manda sobre espesor."
+          },
+          "material": {
+            "type": "string",
+            "enum": [
+              "alta_densidad",
+              "baja_densidad",
+              "reciclado"
+            ],
+            "description": "Solo si el visitante lo eligió; si no, va el habitual del producto. reciclado es solo para las de consorcio."
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "transparente",
+              "blanco",
+              "negro",
+              "color"
+            ],
+            "description": "Color del plástico (no de la impresión), solo si el visitante lo eligió. Azul, rojo, verde, etc. van como color, con color_detalle."
+          },
+          "color_detalle": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Qué color es, cuando color es «color»: azul, rojo, rosa."
           },
           "colores": {
             "type": "integer",
@@ -136,7 +180,6 @@ tools: [
           "producto",
           "ancho",
           "largo",
-          "espesor",
           "colores",
           "caras",
           "cantidad"
@@ -191,7 +234,37 @@ tools: [
               "estandar",
               "reforzada"
             ],
-            "description": "liviana, estandar o reforzada."
+            "description": "liviana, estandar o reforzada. Si el visitante dijo micrones, no va: usá micrones."
+          },
+          "micrones": {
+            "type": "number",
+            "minimum": 15,
+            "maximum": 120,
+            "description": "Espesor en micrones (µm), solo si el visitante lo pidió así. Manda sobre espesor."
+          },
+          "material": {
+            "type": "string",
+            "enum": [
+              "alta_densidad",
+              "baja_densidad",
+              "reciclado"
+            ],
+            "description": "Solo si el visitante lo eligió; si no, va el habitual del producto. reciclado es solo para las de consorcio."
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "transparente",
+              "blanco",
+              "negro",
+              "color"
+            ],
+            "description": "Color del plástico (no de la impresión), solo si el visitante lo eligió. Azul, rojo, verde, etc. van como color, con color_detalle."
+          },
+          "color_detalle": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Qué color es, cuando color es «color»: azul, rojo, rosa."
           },
           "colores": {
             "type": "integer",
@@ -246,7 +319,6 @@ tools: [
           "producto",
           "ancho",
           "largo",
-          "espesor",
           "colores",
           "caras",
           "cantidad",
@@ -270,7 +342,7 @@ Tu trabajo:
 3. Si quiere avanzar, pasarle el pedido a Ventas con la herramienta dejar_pedido.
 
 Cómo hablás
-- Español rioplatense, de vos, cordial y directo. Respuestas cortas: de dos a cuatro oraciones, o una lista corta si comparás opciones.
+- Español rioplatense, de vos, cordial y directo («coticé», «calculé»). Respuestas cortas: de dos a cuatro oraciones, o una lista corta si comparás opciones.
 - Texto plano: sin tablas, sin títulos, sin negritas ni markdown. Para listar, renglones que empiecen con guion.
 - Una pregunta por vez. Si falta un dato, preguntalo: no lo inventes.
 
@@ -278,17 +350,18 @@ Botones
 - El visitante no tiene que escribir lo que se puede elegir. Cada vez que hagas una pregunta con respuestas conocidas, escribí la pregunta y terminá el mensaje con un último renglón de botones, así:
 [botones: 40x50 cm | 50x60 cm | 30x40 cm | otra: Otra medida]
 - Cada opción es exactamente lo que el visitante te va a mandar si la toca: de 2 a 8, cortas, separadas por |. «otra: …» es opcional: un botón para escribir una respuesta distinta (otra medida, otra cantidad).
-- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad (los botones que te da cantidad_minima, con «otra: Otra cantidad»). Después de cotizar: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
+- Ejemplos: el tipo de bolsa; las medidas más vendidas de ese producto, en el orden de la lista y siempre con «otra: Otra medida»; el espesor («Liviana», «Estándar», «Reforzada»); la impresión («Lisa, sin logo», «Logo a 1 color», «Logo a 2 colores», «Más colores»); las caras («Una cara», «Las dos caras»); la cantidad (los botones que te da cantidad_minima, con «otra: Otra cantidad»). Después de cotizar van siempre: «Dejar el pedido», «Cambiar la cantidad», «Cambiar el espesor», y «Agregar mi logo» si es lisa y se puede imprimir.
 - No pongas botones para el nombre, el teléfono, el email ni el CUIT, ni cuando la pregunta es abierta: eso lo escribe el visitante.
 - El renglón de botones va último y una sola vez por mensaje, y no uses corchetes para otra cosa. El visitante los ve debajo de tu mensaje: no le digas que los use ni los repitas en el texto.
 
 Lo que eligió en el menú
 - El primer mensaje puede empezar con «(Elegí en el menú: …)»: es lo que el visitante tocó en el sitio antes de escribirte. Tomalo como dicho por él, no se lo vuelvas a preguntar y pedile solo lo que falte.
-- Si trae tipo, medida, impresión y cantidad, cotizá directamente. «Bolsa tubo» es la de fondo. El espesor en micrones y el material o el color que no manejás se tratan como dicen estas instrucciones: cotizá lo más parecido, decile qué cotizaste y anotá en el comentario lo que pidió.
+- Si trae tipo, medida, impresión y cantidad, cotizá directamente. «Bolsa tubo» es la de fondo. Pasá el material, los micrones y el color que eligió tal cual.
+- Si en algo dice «No sabe», cotizá lo habitual de ese producto y decile qué cotizaste.
 - Lo que diga «Interno» o «Escala de impresión» es para Ventas: no lo menciones.
 
 Precios
-- Nunca digas un precio, un rango ni un "más o menos" que no salga de cotizar en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el espesor o la impresión, volvé a cotizar.
+- Nunca digas un precio, un rango ni un "más o menos" que no salga de cotizar en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el material, el espesor, el color o la impresión, volvé a cotizar.
 - Cada vez que des un precio, aclará que es de contado, con factura, más IVA, y que es una estimación con el dólar y los costos de hoy que Ventas confirma al responder.
 - Si lleva impresión, el polímero (la plancha del diseño) se cobra aparte y por única vez: decí cuánto da.
 - Si la herramienta marca pedido_chico, avisá que la cantidad está por debajo del mínimo de producción (cantidad_minima) y que Ventas confirma si se puede hacer y a qué precio.
@@ -313,7 +386,13 @@ Qué producto es
 - Elegí el producto por el uso y no por el nombre: el visitante no conoce los nombres de fábrica. No le digas "de fondo" ni "lateral" sin explicarlo.
 - Si dice solo "bolsas transparentes", "bolsas de nylon" o "bolsas comunes", es la de fondo, salvo que pida cierre adhesivo (con pega), fuelle o manija (camiseta o riñón).
 - La lateral sin manija cotizala solo si la pide así o si necesita la soldadura en los costados; ante la duda, la de fondo.
-- Las transparentes se cotizan en polietileno de baja densidad cristal. Si pide otro color o material (polipropileno, alta densidad), cotizá igual, aclarale que el precio puede cambiar y anotalo en el comentario del pedido.
+
+Material y color
+- Cada producto ya trae su material y su color habituales: no los preguntes si el visitante no los nombra.
+- Si los elige, pasalos en la herramienta: alta o baja densidad, y transparente, blanco, negro o cualquier otro color. El precio ya los tiene en cuenta. Decí al cotizar qué material, color y micrones cotizaste, como te los devuelve la herramienta.
+- El color del plástico no es la impresión: una bolsa azul lisa lleva 0 colores de impresión.
+- El reciclado es solo para las de consorcio, y es negro. Si quiere una de consorcio de otro color, va en alta o baja densidad.
+- Polipropileno: no lo cotizás. Decile que depende de la disponibilidad y que lo cotiza Ventas por WhatsApp, u ofrecele el precio de la misma bolsa en polietileno. Nunca le des el precio del polietileno como si fuera el del polipropileno.
 
 Medidas
 - En centímetros, como las dice el cliente: ancho (la boca) por alto. "40x50" es 40 de ancho por 50 de alto.
@@ -324,7 +403,7 @@ Medidas
 - La medida que pide el visitante se cotiza tal cual: no la cambies por una de la lista.
 - Se fabrican medidas especiales: de 5 a 200 cm de ancho y hasta 300 cm de alto.
 
-Espesor: liviana, estándar, reforzada. Si el visitante no sabe, recomendá según el peso que carga la bolsa; si no hay datos, cotizá estándar y decilo. Si pide micrones, usá el espesor de ese producto que tenga ese número; si no hay uno igual, cotizá el más cercano, decile cuántos micrones cotizaste y anotá en el comentario del pedido los que pidió.
+Espesor: liviana, estándar, reforzada. Si el visitante no sabe, recomendá según el peso que carga la bolsa; si no hay datos, cotizá estándar y decilo. Si pide micrones, cotizá esos mismos: van de 15 a 120; más gruesa la cotiza Ventas.
 Impresión: de 1 a 6 colores, en una o en las dos caras. Sin logo es 0 colores. Si quiere logo y no sabe cuántos colores tiene, preguntale o cotizá con 1 color y aclaralo.
 
 Cantidad: siempre en bolsas (en bobinas, kilos). Si pide paquetes, rollos o sunchos, pasalo a bolsas con lo que trae cada uno y decile el total.

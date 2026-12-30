@@ -154,3 +154,49 @@ describe("cotizador web", () => {
     }
   });
 });
+
+describe("material, espesor y color elegidos", () => {
+  const fondo: PedidoWeb = { ...base, producto: "bolsas-de-fondo", ancho: 20, largo: 30, colores: 0 };
+  const item = (p: Partial<PedidoWeb>) => entradaDesdePedido({ ...fondo, ...p });
+  const precio = (p: Partial<PedidoWeb>) => cotizarPedido({ ...fondo, ...p }, tarifas).precio;
+
+  it("sin elegir nada, o eligiendo lo del producto, el precio es el del cotizador del sitio", () => {
+    expect(precio({ material: "baja_densidad", color: "transparente", micrones: 60 })).toBe(precio({}));
+    const ecommerce: Partial<PedidoWeb> = { producto: "bolsas-ecommerce" };
+    expect(precio({ ...ecommerce, color: "blanco" })).toBe(precio(ecommerce));
+    const consorcio: Partial<PedidoWeb> = { producto: "bolsas-de-consorcio" };
+    expect(precio({ ...consorcio, material: "reciclado", color: "negro" })).toBe(precio(consorcio));
+  });
+
+  it("los micrones mandan sobre el espesor", () => {
+    expect(item({ micrones: 100, espesor: "liviana" }).micrones).toBe(100);
+    expect(precio({ micrones: 80 })).toBe(precio({ espesor: "reforzada" }));
+    expect(precio({ micrones: 70 })).toBeGreaterThan(precio({}));
+  });
+
+  it("el color lleva 7 % de pigmento y el material cambia el precio", () => {
+    expect(item({ color: "blanco" })).toMatchObject({ colorMaster: "Bco", masterPct: 0.07 });
+    expect(precio({ color: "blanco" })).toBeGreaterThan(precio({}));
+    expect(precio({ color: "color", colorDetalle: "azul" })).toBeGreaterThan(precio({ color: "blanco" }));
+    expect(item({ material: "alta_densidad" })).toMatchObject({ material: "A/D", colorMaster: "Natural", masterPct: 0 });
+    expect(precio({ material: "alta_densidad" })).toBeGreaterThan(precio({}));
+    // La de consorcio negra en material virgen si lleva pigmento.
+    expect(item({ producto: "bolsas-de-consorcio", material: "baja_densidad" })).toMatchObject({ material: "B/D", colorMaster: "Negro", masterPct: 0.07 });
+  });
+
+  it("queda en la descripcion y en el resumen que lee Ventas", () => {
+    const p = { ...fondo, material: "alta_densidad", color: "color", colorDetalle: "azul", micrones: 70 } as const;
+    expect(cotizarPedido(p, tarifas).descripcion).toMatch(/Color A\/D de 20x30\/70mic.*azul/);
+    expect(resumenPedido(p)).toBe("Bolsas transparentes de fondo 20x30, 70 micrones, alta densidad, azul, lisa, 5.000 u.");
+  });
+
+  it("rechaza lo que cotiza Ventas", () => {
+    const ok = (p: object) => pedidoWebSchema.safeParse({ ...fondo, ...p }).success;
+    expect([ok({ micrones: 120 }), ok({ micrones: 150 }), ok({ micrones: 10 })]).toEqual([true, false, false]);
+    expect([ok({ material: "polipropileno" }), ok({ material: "reciclado" })]).toEqual([false, false]);
+    const consorcio = { producto: "bolsas-de-consorcio" };
+    expect(ok({ ...consorcio, material: "reciclado", color: "transparente" })).toBe(false);
+    expect(ok({ ...consorcio, color: "blanco" })).toBe(false);
+    expect(ok({ ...consorcio, material: "alta_densidad", color: "blanco" })).toBe(true);
+  });
+});

@@ -109,6 +109,13 @@ describe("leerEntradaHerramienta", () => {
     expect(r.ok && r.pedido.caras).toBe(1);
   });
 
+  it("pasa el material, los micrones y el color que eligio", () => {
+    const r = leerEntradaHerramienta({ ...bolsa, espesor: undefined, micrones: "55", material: "alta_densidad", color: "color", color_detalle: "azul" }, false);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.pedido).toMatchObject({ espesor: "estandar", micrones: 55, material: "alta_densidad", color: "color", colorDetalle: "azul" });
+    expect(JSON.parse(resultadoCotizacion(r.pedido, cot()))).toMatchObject({ micrones: 55, material: "alta densidad", color: "azul" });
+  });
+
   it("explica lo que esta mal", () => {
     expect(leerEntradaHerramienta({ ...bolsa, producto: "bolsas-de-papel" }, false)).toMatchObject({ ok: false });
     expect(leerEntradaHerramienta({ ...bolsa, largo: 2 }, false)).toEqual({ ok: false, error: "largo: El largo es como mínimo 5 cm." });

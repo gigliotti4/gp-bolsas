@@ -72,7 +72,8 @@ export type PerfilProductoWeb = {
 /**
  * Perfiles por slug del sitio. Micrones: los tres valores mas usados en iPN para
  * ese tipo de bolsa (el del medio es el mas comun). Material: el mas vendido.
- * El master (color) no se cobra en la web: el precio es estimado.
+ * El color propio del producto no suma pigmento (el precio es estimado); el que elige el
+ * cliente si, ver `filmDe`.
  */
 export const PRODUCTOS_WEB = {
   "bolsas-tipo-camiseta": {
@@ -251,6 +252,48 @@ export const SLUGS_PRODUCTO_WEB = Object.keys(PRODUCTOS_WEB) as [ProductoWeb, ..
 /** Productos con frases ya impresas de fabrica. */
 const FRASES_IMPRESAS: ReadonlySet<ProductoWeb> = new Set(["bolsas-ecommerce-con-frases"]);
 
+/** Lo que el cliente puede elegir del film (solo el asistente). El polipropileno lo cotiza Ventas. */
+export const MATERIALES_WEB = ["alta_densidad", "baja_densidad", "reciclado"] as const;
+export type MaterialWeb = (typeof MATERIALES_WEB)[number];
+export const COLORES_WEB = ["transparente", "blanco", "negro", "color"] as const;
+export type ColorWeb = (typeof COLORES_WEB)[number];
+
+const MATERIAL_MOTOR: Record<MaterialWeb, string> = { alta_densidad: "A/D", baja_densidad: "B/D", reciclado: "Rec Tuti" };
+const ETIQUETA_MATERIAL: Record<string, string> = { "A/D": "alta densidad", "B/D": "baja densidad", "Rec Tuti": "reciclado" };
+const ETIQUETA_COLOR: Record<string, string> = { Cristal: "transparente", Natural: "transparente", Bco: "blanco", Negro: "negro", Color: "color" };
+
+/** Pigmento de un film de color: el 7 % que usan las OT de la planta (blancas y negras, dic-2026). */
+export const MASTER_PCT_WEB = 0.07;
+/** Micrones que se cotizan solos: lo vendido en iPN va de 15 a 120. */
+export const MICRONES_WEB = { min: 15, max: 120 } as const;
+
+type FilmPedido = { producto: ProductoWeb; espesor: EspesorWeb; micrones?: number; material?: MaterialWeb; color?: ColorWeb; colorDetalle?: string };
+
+/**
+ * Material, color y micrones con los que se cotiza: lo que eligio el cliente o, si no, lo del
+ * producto. Con el material y el color propios del producto el precio es el del cotizador del
+ * sitio (sin pigmento); cualquier otro film de color lleva MASTER_PCT_WEB.
+ */
+export function filmDe(p: FilmPedido): { material: string; colorMaster: string; masterPct: number; micrones: number } {
+  const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
+  const material = p.material ? MATERIAL_MOTOR[p.material] : perfil.material;
+  const transparente = material === "A/D" ? "Natural" : "Cristal";
+  const elegido = { transparente, blanco: "Bco", negro: "Negro", color: "Color" };
+  const propio = perfil.colorMaster === "Cristal" || perfil.colorMaster === "Natural" ? transparente : perfil.colorMaster;
+  const colorMaster = p.color ? elegido[p.color] : propio;
+  const sinPigmento = colorMaster === transparente || (material === perfil.material && colorMaster === propio);
+  return { material, colorMaster, masterPct: sinPigmento ? 0 : MASTER_PCT_WEB, micrones: p.micrones ?? perfil.micrones[p.espesor] };
+}
+
+/** "baja densidad, azul": el film para leer. */
+export function textoFilm(p: FilmPedido): { material: string; color: string } {
+  const f = filmDe(p);
+  return {
+    material: ETIQUETA_MATERIAL[f.material] ?? f.material,
+    color: f.colorMaster === "Color" && p.colorDetalle ? p.colorDetalle : (ETIQUETA_COLOR[f.colorMaster] ?? f.colorMaster),
+  };
+}
+
 /** Texto opcional: vacio queda como ausente. */
 const textoOpcional = (max: number) =>
   z
@@ -289,6 +332,16 @@ export const pedidoWebSchema = z
     ancho: z.number().min(5, "El ancho es como mínimo 5 cm.").max(200, "El ancho es como máximo 200 cm."),
     largo: z.number().min(0).max(300, "El largo es como máximo 300 cm."),
     espesor: z.enum(ESPESORES_WEB),
+    /** Pedido en micrones: manda sobre `espesor`. */
+    micrones: z
+      .number()
+      .min(MICRONES_WEB.min, `El espesor es como mínimo ${MICRONES_WEB.min} micrones.`)
+      .max(MICRONES_WEB.max, `De más de ${MICRONES_WEB.max} micrones lo cotiza Ventas.`)
+      .optional(),
+    material: z.enum(MATERIALES_WEB).optional(),
+    color: z.enum(COLORES_WEB).optional(),
+    /** Nombre del color cuando `color` es "color" (azul, rosa). */
+    colorDetalle: textoOpcional(40),
     colores: z.number().int().min(0).max(6),
     caras: z.number().int().min(1).max(2),
     cantidad: z.number().positive("La cantidad debe ser mayor a 0.").max(10_000_000),
@@ -302,6 +355,15 @@ export const pedidoWebSchema = z
     }
     if (perfil.unidadVenta === "Unid" && !Number.isInteger(p.cantidad)) {
       ctx.addIssue({ code: "custom", path: ["cantidad"], message: "La cantidad va sin decimales." });
+    }
+    if (p.material === "reciclado") {
+      if (perfil.material !== "Rec Tuti") {
+        ctx.addIssue({ code: "custom", path: ["material"], message: "En reciclado se cotizan solo las bolsas de consorcio; el resto lo ve Ventas." });
+      } else if (p.color && p.color !== "negro") {
+        ctx.addIssue({ code: "custom", path: ["color"], message: "La reciclada es negra: para otro color va en alta o baja densidad." });
+      }
+    } else if (!p.material && perfil.material === "Rec Tuti" && p.color && p.color !== "negro") {
+      ctx.addIssue({ code: "custom", path: ["material"], message: "Para una de consorcio que no sea negra elegí alta o baja densidad." });
     }
   });
 export type PedidoWeb = z.infer<typeof pedidoWebSchema>;
@@ -331,16 +393,19 @@ export function entradaDesdePedido(p: PedidoWeb): ItemEntrada {
   const bolsa = perfil.medidaFija ?? { ancho: p.ancho, largo: perfil.sinLargo ? 0 : p.largo };
   const medida = esLateral(perfil) ? { ancho: bolsa.largo, largo: bolsa.ancho } : bolsa;
   const { colores, caras } = impresionDe(p);
+  const film = filmDe(p);
   return {
     categoria: perfil.categoria,
     tipo: perfil.tipo,
     unidadVenta: perfil.unidadVenta,
     ancho: medida.ancho,
     largo: medida.largo,
-    micrones: perfil.micrones[p.espesor],
-    material: perfil.material,
-    masterPct: 0,
-    colorMaster: perfil.colorMaster,
+    micrones: film.micrones,
+    material: film.material,
+    masterPct: film.masterPct,
+    colorMaster: film.colorMaster,
+    // La descripcion dice "Color": cual es va aparte.
+    ...(film.colorMaster === "Color" && p.colorDetalle ? { aclaracion: p.colorDetalle } : {}),
     colores,
     caras,
     confeccion: "",
@@ -428,12 +493,17 @@ export function cotizarPedido(p: PedidoWeb, tarifas: Tarifas): CotizacionWeb {
 }
 
 /** Resumen corto del pedido para listados ("Bolsas tipo riñón 40x50, estándar, 1 color 1 cara, 5.000 u."). */
-export function resumenPedido(p: Pick<PedidoWeb, "producto" | "ancho" | "largo" | "espesor" | "colores" | "caras" | "cantidad">): string {
+export function resumenPedido(
+  p: Pick<PedidoWeb, "producto" | "ancho" | "largo" | "espesor" | "micrones" | "material" | "color" | "colorDetalle" | "colores" | "caras" | "cantidad">,
+): string {
   const perfil: PerfilProductoWeb = PRODUCTOS_WEB[p.producto];
   const medida = perfil.medidaFija ?? { ancho: p.ancho, largo: p.largo };
   const medidaTexto = perfil.sinLargo ? `${medida.ancho} cm de ancho` : `${medida.ancho}x${medida.largo}`;
   const { colores, caras } = impresionDe(p);
   const impresion = colores === 0 ? "lisa" : `${colores} color${colores > 1 ? "es" : ""} ${caras} cara${caras > 1 ? "s" : ""}`;
   const cantidad = `${p.cantidad.toLocaleString("es-AR")} ${perfil.unidadVenta === "Kg" ? "kg" : "u."}`;
-  return `${perfil.nombre} ${medidaTexto}, ${ETIQUETA_ESPESOR[p.espesor].toLowerCase()}, ${impresion}, ${cantidad}`;
+  const espesor = p.micrones ? `${p.micrones.toLocaleString("es-AR")} micrones` : ETIQUETA_ESPESOR[p.espesor].toLowerCase();
+  const film = textoFilm(p);
+  const elegido = [p.material && film.material, p.color && film.color].filter(Boolean).map((x) => `${x}, `).join("");
+  return `${perfil.nombre} ${medidaTexto}, ${espesor}, ${elegido}${impresion}, ${cantidad}`;
 }
