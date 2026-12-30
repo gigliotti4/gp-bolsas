@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   CONDICION_WEB,
+  CON_FACTURA_WEB,
+  condicionDePedido,
   MARGEN_WEB,
   PRODUCTOS_WEB,
   SLUGS_PRODUCTO_WEB,
@@ -27,6 +29,20 @@ const base: PedidoWeb = {
 };
 
 describe("cotizador web", () => {
+  it("cotiza como las planillas: 30 dias sin factura (calculado con el Excel, dolar 1655)", () => {
+    const t = tarifasDesdeUsd(PARAMETROS_USD_DEFECTO, 1655);
+    const lisa = { ...base, colores: 0 };
+    expect(cotizarPedido({ ...lisa, producto: "bolsas-de-fondo", ancho: 20, largo: 30 }, t).precio).toBe(73.06);
+    expect(cotizarPedido({ ...lisa, producto: "bolsas-ecommerce", ancho: 35, largo: 45 }, t).precio).toBe(275.35);
+    expect(cotizarPedido({ ...lisa, producto: "bolsas-de-consorcio", ancho: 80, largo: 110 }, t).precio).toBe(674.66);
+    expect(cotizarPedido({ ...lisa, producto: "laminas-separadoras", ancho: 20, largo: 25 }, t).precio).toBe(25.37);
+  });
+
+  it("un pedido de antes del cambio sigue de contado y con factura", () => {
+    expect(condicionDePedido({})).toEqual({ condicion: "Contado", conFactura: true });
+    expect(condicionDePedido({ condicion: CONDICION_WEB, conFactura: CON_FACTURA_WEB })).toEqual({ condicion: "30 dias", conFactura: false });
+  });
+
   it("cotiza todos los productos del sitio con precio positivo", () => {
     for (const producto of SLUGS_PRODUCTO_WEB) {
       const c = cotizarPedido({ ...base, producto }, tarifas);
@@ -53,7 +69,7 @@ describe("cotizador web", () => {
     expect(entrada).toMatchObject({ material: "A/D", micrones: 60, tipo: "Ab 1 Lado", perforacion: "Riñon", margen: MARGEN_WEB });
     // Bolsa lateral: el motor recibe alto (ancho del film) x ancho de la bolsa.
     expect([entrada.ancho, entrada.largo]).toEqual([50, 40]);
-    const r = calcularItem(entrada, tarifas, { conFactura: true });
+    const r = calcularItem(entrada, tarifas, { conFactura: CON_FACTURA_WEB });
     expect(cotizarPedido(base, tarifas).precio).toBeCloseTo(precioVenta(r, "Unid", CONDICION_WEB), 2);
   });
 

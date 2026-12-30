@@ -25,10 +25,19 @@ import {
  * Al visitante solo le llega el precio final: nunca las tarifas ni el desglose.
  */
 
-/** Condicion de venta con la que se muestra el precio en la web. */
-export const CONDICION_WEB: Condicion = "Contado";
-/** El precio web es con factura (+ IVA aparte): el IVA del material es credito fiscal. */
-export const CON_FACTURA_WEB = true;
+/**
+ * El precio web es el de las planillas de la fabrica: 30 dias y "Sin Factura", que suma al costo
+ * el IVA de compra del material (referencia fijada por el dueño el 2026-12-30). Va + IVA, como
+ * dice el presupuesto del Excel ("NO INCLUYE IVA").
+ */
+export const CONDICION_WEB: Condicion = "30 dias";
+export const CON_FACTURA_WEB = false;
+
+/** Condicion con la que se cotizo un pedido web; los de antes del 2026-12-30 no la traen: iban de contado y con factura. */
+export type CondicionPedidoWeb = { condicion?: Condicion; conFactura?: boolean };
+export function condicionDePedido(p: CondicionPedidoWeb): { condicion: Condicion; conFactura: boolean } {
+  return { condicion: p.condicion ?? "Contado", conFactura: p.conFactura ?? true };
+}
 /** Rentabilidad del precio web: la misma que propone el editor de presupuestos. */
 export const MARGEN_WEB = 0.15;
 
@@ -422,7 +431,7 @@ export function entradaDesdePedido(p: PedidoWeb): ItemEntrada {
 }
 
 export type CotizacionWeb = {
-  /** Precio por unidad (o por kg), con factura, sin IVA, condicion contado. */
+  /** Precio por unidad (o por kg), + IVA, en CONDICION_WEB. */
   precio: number;
   unidadVenta: UnidadVenta;
   cantidad: number;

@@ -26,7 +26,7 @@ import { ESTADOS_NOTA_VENTA, UNIDADES_NOTA_VENTA } from "../lib/nota-venta";
 import type { Permiso } from "../lib/permisos";
 import { ACCIONES_HISTORIAL, ENTIDADES_HISTORIAL, type CambioHistorial } from "../lib/historial";
 import { ESTADOS_PEDIDO_WEB, ORIGENES_PEDIDO_WEB, ROLES_MENSAJE_ASISTENTE } from "../lib/pedidos-web-estados";
-import type { PedidoWeb } from "../lib/cotizador-web";
+import type { CondicionPedidoWeb, PedidoWeb } from "../lib/cotizador-web";
 import { TIPOS_ARCHIVO_PEDIDO } from "../lib/archivos-pedido";
 
 /** admin: el duenio. vendedor: presupuestos y clientes. operario: tablet de un sector. */
@@ -942,12 +942,12 @@ export const pedidosWeb = pgTable(
     creadoEn: timestamp("creado_en").notNull().defaultNow(),
     estado: text("estado", { enum: ESTADOS_PEDIDO_WEB }).notNull().default("nuevo"),
     /** Lo que mando el sitio, sin el contacto. */
-    pedido: jsonb("pedido").$type<Omit<PedidoWeb, "contacto">>().notNull(),
+    pedido: jsonb("pedido").$type<Omit<PedidoWeb, "contacto"> & CondicionPedidoWeb>().notNull(),
     /** Item del motor con el que se cotizo (precarga el editor de presupuestos). */
     entrada: jsonb("entrada").$type<ItemEntrada>().notNull(),
     descripcion: text("descripcion").notNull(),
     resumen: text("resumen").notNull(),
-    /** Precio que vio el visitante: con factura, sin IVA, condicion contado. */
+    /** Precio que vio el visitante, + IVA; la condicion va en `pedido` (`condicionDePedido`). */
     precio: doublePrecision("precio").notNull(),
     unidadVenta: text("unidad_venta").notNull(),
     cantidad: doublePrecision("cantidad").notNull(),

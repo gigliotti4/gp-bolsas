@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { clientes, pedidosWeb, pedidosWebArchivos, presupuestos, usuarios, vendedores, type PedidoWebFila } from "@/db/schema";
 import type { ArchivoPedido, TipoArchivoPedido } from "./archivos-pedido";
 import { cuitBuscable, type ClienteDelCuit } from "./cliente-de-pedido";
-import { resumenPedido, type CotizacionWeb, type PedidoWeb } from "./cotizador-web";
+import { CONDICION_WEB, CON_FACTURA_WEB, resumenPedido, type CotizacionWeb, type PedidoWeb } from "./cotizador-web";
 import type { ContextoCotizacion } from "./parametros";
 import type { EstadoPedidoWeb } from "./pedidos-web-estados";
 import { avisarPedidoWeb } from "./push-avisos";
@@ -28,7 +28,7 @@ export async function guardarPedidoWeb(
         origen: asistente ? "asistente" : "cotizador",
         conversacionId: asistente?.conversacionId ?? null,
         eventoAsistente: asistente?.evento ?? null,
-        pedido: resto,
+        pedido: { ...resto, condicion: CONDICION_WEB, conFactura: CON_FACTURA_WEB },
         entrada: cot.entrada,
         descripcion: cot.descripcion,
         resumen: resumenPedido(pedido),

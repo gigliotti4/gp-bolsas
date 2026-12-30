@@ -240,13 +240,23 @@ describe("reglas del motor", () => {
     expect(() => calcularItem({ ...base, categoria: "bolsa", largo: 0, unidadVenta: "Kg" }, t, SIN_FACTURA)).toThrow(/largo/);
   });
 
-  it("la lamina es una sola capa: pesa la mitad que un tubo del mismo ancho", () => {
+  it("la bobina de lamina es una sola capa: pesa la mitad que un tubo del mismo ancho", () => {
     // Bob Lamina 54/70 de Sigas: el ancho que se carga es el de la lamina, como en la OT.
-    const tubo = calcularItem({ ...base, tipo: "Tubo" }, t, SIN_FACTURA);
-    const lamina = calcularItem({ ...base, tipo: "Lamina" }, t, SIN_FACTURA);
+    const tubo = calcularItem({ ...base, categoria: "bobina", tipo: "Tubo" }, t, SIN_FACTURA);
+    const lamina = calcularItem({ ...base, categoria: "bobina", tipo: "Lamina" }, t, SIN_FACTURA);
     expect(lamina.kgPor1000m).toBeCloseTo(tubo.kgPor1000m / 2, 10);
     // Por kg el precio es el mismo; por unidad, la mitad de material.
     expect(lamina.desglose.material).toBeCloseTo(tubo.desglose.material / 2, 6);
+  });
+
+  it("la lamina cortada se cobra como en el Excel, con los kg del tubo, pero pesa lo real", () => {
+    const bolsa: ItemEntrada = { ...base, categoria: "bolsa", ancho: 20, largo: 25 };
+    const tubo = calcularItem({ ...bolsa, tipo: "Tubo" }, t, SIN_FACTURA);
+    const lamina = calcularItem({ ...bolsa, tipo: "Lamina" }, t, SIN_FACTURA);
+    expect(lamina.kgPor1000m).toBeCloseTo(tubo.kgPor1000m / 2, 10);
+    for (const unidad of ["Unid", "Kg"] as const) {
+      expect(precioVenta(lamina, unidad, "30 dias")).toBeCloseTo(precioVenta(tubo, unidad, "30 dias"), 6);
+    }
   });
 
   it("abierta al medio salen dos bolsas por ancho: mismo kg por metro, el doble de bolsas", () => {

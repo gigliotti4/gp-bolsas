@@ -1,5 +1,5 @@
 import type { PedidoWebFila } from "@/db/schema";
-import { CON_FACTURA_WEB, CONDICION_WEB } from "@/lib/cotizador-web";
+import { condicionDePedido } from "@/lib/cotizador-web";
 import type { Condicion } from "@/lib/pricing/types";
 import type { PresupuestoCompleto } from "@/lib/presupuestos";
 import type { InicialEditor } from "./nuevo/EditorPresupuesto";
@@ -53,8 +53,7 @@ export function inicialDesdePedidoWeb(p: PedidoWebFila, clienteId: number | null
     clienteId,
     pedidoWebId: p.id,
     ...alta,
-    condicion: CONDICION_WEB,
-    conFactura: CON_FACTURA_WEB,
+    ...condicionDePedido(p.pedido),
     validezDias: 7,
     notas: contacto.join("\n"),
     // Cliente nuevo de la web: si se imprime, se cobra el polimero (el diseño es nuevo). Con un cliente

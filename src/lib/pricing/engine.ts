@@ -71,6 +71,9 @@ export function calcularItem(
   // como en la OT. Abierto al medio salen dos bolsas por ancho de film.
   const coef = buscar(t.coefMaterial, item.material, "Coeficiente del material");
   const kg = item.ancho * item.micrones * coef * (item.tipo === "Lamina" ? 0.5 : 1);
+  // La lamina cortada se cobra como en el Excel, con los kg del tubo del mismo ancho (decidido por el
+  // dueño el 2026-12-30). El peso (`kgPor1000m`) sigue siendo el real; la bobina de lamina no cambia.
+  const kgCobrados = item.tipo === "Lamina" && !bobina ? kg * 2 : kg;
   const bolsas = item.largo > 0 ? (100000 / item.largo) * (item.abiertoMedio ? 2 : 1) : 0;
   const bobinas = bobina && item.metrosBobina ? 1000 / item.metrosBobina : 0;
   const unid = bobinas > 0 ? bobinas : bolsas;
@@ -81,9 +84,9 @@ export function calcularItem(
   // Material. Sin factura se suma el IVA de compra al costo.
   const precioKg = buscar(t.precioMaterialKg, item.material, "Material");
   const iva = opciones.conFactura ? 1 : t.ivaMaterial;
-  const material = kg * precioKg * iva;
+  const material = kgCobrados * precioKg * iva;
 
-  const fason = kg * (item.ancho <= 20 ? t.fasonMenos20Kg : t.fasonMas20Kg);
+  const fason = kgCobrados * (item.ancho <= 20 ? t.fasonMenos20Kg : t.fasonMas20Kg);
 
   const impresion =
     item.colores > 0
@@ -97,7 +100,7 @@ export function calcularItem(
   const precioMaster = item.colorMaster
     ? buscar(t.masterKg, item.colorMaster, "Master color")
     : 0;
-  const master = precioMaster === 0 ? 0 : kg * item.masterPct * precioMaster;
+  const master = precioMaster === 0 ? 0 : kgCobrados * item.masterPct * precioMaster;
 
   const confeccion = item.confeccion
     ? (buscar(t.confeccionPor1000u, item.confeccion, "Confeccion") * bolsas) / 1000
@@ -127,9 +130,9 @@ export function calcularItem(
   const costoConMargen = conMargen + item.extra;
   const total = costoConMargen * (1 + t.costoFijo);
 
-  // Por unidad: total / unidades. Por kg: costo con margen (sin costo fijo) / kg.
+  // Por unidad: total / unidades. Por kg: costo con margen (sin costo fijo) / kgCobrados.
   const costoUnidad = unid === 0 ? 0 : total / unid;
-  const costoKg = costoConMargen / kg;
+  const costoKg = costoConMargen / kgCobrados;
 
   // Cantidad para los metros a producir, como la columna "Aprox" del Excel.
   const metros = item.metros !== undefined && item.metros > 0 ? item.metros : METROS_POR_DEFECTO;

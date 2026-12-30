@@ -191,7 +191,7 @@ export const HERRAMIENTAS_ASISTENTE = [
     type: "custom",
     name: HERRAMIENTA_COTIZAR,
     description:
-      "Calcula el precio estimado de una bolsa con los costos y el dólar de hoy: de contado, con factura, sin IVA. Solo calcula: no guarda nada ni le avisa a nadie. Usala cada vez que vayas a dar un precio, y de nuevo si cambia algún dato.",
+      "Calcula el precio estimado de una bolsa con los costos y el dólar de hoy: a 30 días, sin IVA. Solo calcula: no guarda nada ni le avisa a nadie. Usala cada vez que vayas a dar un precio, y de nuevo si cambia algún dato.",
     input_schema: { type: "object", properties: propiedadesBolsa, required: requeridosBolsa },
     // Solo lee precios: corre sin pedir permiso.
     permission_policy: { type: "always_allow" },
@@ -361,7 +361,7 @@ export function resultadoCotizacion(p: PedidoWeb, cot: CotizacionWeb): string {
     cantidad_minima: cot.cantidadTirada > 0 ? `${numeroFormato.format(cot.cantidadTirada)} ${u.varias}` : "sin dato",
     pedido_chico: cot.debajoDelMinimo,
     condiciones:
-      "Precio de contado, con factura, más IVA. Es una estimación con el dólar y los costos de hoy: Ventas lo confirma al responder.",
+      "Precio a 30 días, más IVA. Es una estimación con el dólar y los costos de hoy: Ventas lo confirma al responder.",
   });
 }
 
@@ -473,7 +473,8 @@ Lo que eligió en el menú
 
 Precios
 - Nunca digas un precio, un rango ni un "más o menos" que no salga de ${HERRAMIENTA_COTIZAR} en esta charla. No hagas cuentas con los precios: si cambia la cantidad, la medida, el material, el espesor, el color o la impresión, volvé a cotizar.
-- Cada vez que des un precio, aclará que es de contado, con factura, más IVA, y que es una estimación con el dólar y los costos de hoy que Ventas confirma al responder.
+- Cada vez que des un precio, aclará que es a 30 días, más IVA, y que es una estimación con el dólar y los costos de hoy que Ventas confirma al responder.
+- Si pregunta por pago de contado, otro plazo o la factura, decile que la condición la confirma Ventas; no calcules otro precio.
 - Si lleva impresión, el polímero (la plancha del diseño) se cobra aparte y por única vez: decí cuánto da.
 - Si la herramienta marca pedido_chico, avisá que la cantidad está por debajo del mínimo de producción (cantidad_minima) y que Ventas confirma si se puede hacer y a qué precio.
 - No ofrezcas descuentos, bonificaciones ni precios especiales, y no compares con otras empresas. No hables de costos, márgenes, materias primas ni de cómo se calcula el precio.
